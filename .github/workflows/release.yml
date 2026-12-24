@@ -1,0 +1,27 @@
+# Publishes the version in package.json to npm when a release is made on GitHub. npm is told of this
+# repository and this file once ("trusted publisher" on the package's settings page): no token is
+# kept anywhere, and npm shows on the package's page which commit each version was built from.
+name: release
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: npm
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test -- --testTimeout=60000
+      - run: npm run build
+      - name: The release and package.json name the same version
+        run: test "v$(node -p "require('./package.json').version")" = "${{ github.event.release.tag_name }}"
+      - run: npm publish --access public

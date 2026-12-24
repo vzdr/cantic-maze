@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.next-shop/
+.worker-shop/
+.readers/
+*.tgz
+php/cantic-decoy/rules.json
+php/cantic-decoy/known.json
+php/test/vectors.json

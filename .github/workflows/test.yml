@@ -1,0 +1,52 @@
+name: test
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [20, 22, 24]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test -- --testTimeout=60000
+      - run: npm run build
+  php:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        php: ["7.4", "8.4", "8.5"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: sh php/build.sh
+      - name: What the JavaScript plugin decides, for the one in PHP to be held against
+        run: node php/test/vectors.mjs
+      - run: docker run --rm -v "$PWD/php":/p php:${{ matrix.php }}-cli php /p/test/run.php
+      - run: docker run --rm -v "$PWD/php":/p php:${{ matrix.php }}-cli php /p/test/http.php
+      - run: docker run --rm -v "$PWD/php":/p php:${{ matrix.php }}-cli php /p/test/hosts.php
+  servers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: sh php/copy-in.sh
+      - name: Apache with PHP in it, and nginx with PHP beside it
+        run: node php/test/servers.mjs

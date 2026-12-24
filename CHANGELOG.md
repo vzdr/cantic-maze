@@ -1,0 +1,154 @@
+# Changes
+
+## 0.10.0
+
+- **The first request counts.** Until now something had to show itself before it was shut out, so an attack that was right at its first try got through. Now what is sent with a request is looked at as well, on your own machine: forms, files' names, JSON, XML and GraphQL. A trick in it never reaches your website. Of 73,924 recorded requests with a known trick in them, 36 in 100 were recognised one by one before, and 97 in 100 are now, when a program sends them.
+- **A form is read in every way that a website could read it.** Compressed, in letters of two bytes, under the name of a picture, with the trick behind 200,000 letters or sent three seconds late: we wrote the same field in 123 ways and sent each to Express, multer, busboy, formidable, multiparty, Koa, Fastify, Hono and what Node has itself. None gets past the plugin. Nothing of an ordinary upload waits longer for it. `npm run readers` sends all of them again. On Next.js 14, 15 and 16 and in Cloudflare's own engine it is the same.
+- **It works behind a server that says nothing of its visitors.** What reached your website from its own machine or a private network was never judged, and behind many an nginx or load balancer that is everything there is. Now a trick is refused there as well. Nobody can be held until your visitors can be told apart, and your page tells you how that is done. Once it is known what stands in front, your own programs inside are left alone, as before.
+- A search box, a name or a title is looked at too, and counts where a trick is all that stands there. So does the name of a field. In the place of a key a trick is seen whoever shows it, and in a cookie or another header where a program sends it.
+- **Your real visitors were played through it, a million requests of them.** Others recorded what 692 people's browsers sent to well-known websites. Version 0.9.0 shut out 18 of those people. This one shuts out nobody, and refuses 8 of the 1,040,242 requests. What went wrong: a trick was seen in `---`, in "boys'", in what a page says of its own buttons, and in ordinary Korean, Chinese and Japanese letters on older websites. `npm run real` plays all of it again.
+- 51 million titles of Wikipedia articles, in twelve languages, were typed into a field as well. 32 would be refused, and all of them are names of system files or pieces of an attack. `npm run titles`.
+- **Tried on other people's work.** Before it went out this version was put in front of the tests of Node itself and of more than forty libraries, sixteen versions of Next.js from 13.5 to 16.5, forty-seven plugins for WordPress, and a dozen grown applications such as Ghost, Directus, n8n, NocoDB, Parse Server and Etherpad, each with it and without. Thirty million links from all over the web and sixty made-up days with 200,000 visitors were played through it as well. The next twelve lines come from that.
+- **Nobody is held for your website's own fault.** A new version that is broken for some minutes, an old app that asks for what you took away last year, thirty colleagues whose sign-ins ran out over the weekend, a partner's system that asks for things that are gone: none of that adds up to a hunt any more. If the plugin was wrong about somebody, it lets them go by itself once others are told the same.
+- **A front end on a server of its own is no hunter, with a key or without one.** It asks your API for whatever its visitors ask it for, dead links, odd searches and every scanner's guesses along with them. What one of them tries is refused, and the others get what is there.
+- **People with your app on one mobile network are not taken for one who guesses.** Thousands of telephones have one address there. Where a broken version of your website forgets all of their sign-ins at once, they sign in again, and that is all.
+- Somebody who is held for a colleague's doing is let go by their own sign-in, as soon as your website takes it, and so is a system with a key of its own. They notice nothing.
+- Whoever is held sees your website with all that its pages are made of. Before, a script of more than half a megabyte was kept from them: an application of one page stayed empty, and nobody could sign in there to end it.
+- Git, package registries, file servers and calendars go by the plugin like browsers do. They speak more of HTTP than browsers, ask without a sign-in first, and look for things before they put them there. A Mac looks for `.DS_Store` in every folder it opens, and is no intruder for that.
+- A piece of a page that is meant to run in other people's browsers counts in a form that somebody fills in who is not signed in, whoever sends it. Before, it was enough to say that one is a browser. The code of a film, a song or a map in such a form is none.
+- A list that is named for people or their orders, and that nobody in a browser was given any of in a week, is kept back by itself, and you are told. Before, the first who asked for it in a browser got it.
+- Real links with an odd end, on some sixty of 344,000 websites, were taken for tricks. They are not any more.
+- Nothing that somebody sends keeps your website busy: long names, thousands of odd letters, data that is only written like JSON and what comes out of a small packed file are read once. Every pattern the plugin looks for is tried with the texts that are hardest for it before a version goes out. Whoever is new on your website costs a third of what they did.
+- What your website answers a tool goes out in the same moment in which it is said. Before, short answers could come a second late on newer versions of Node. A chat begins with its first word.
+- On Next.js 15.5 photos and documents arrive whole. Before, whatever was larger than some 100 KB could end in an error. And an app's live connection goes on where your website hands it to a server behind it.
+- We can have the plugin hold nobody, on every website that is connected to us, within a minute or so: for the day on which a version of ours turns out to be wrong about people.
+- Somebody who is not signed in puts no program on your website any more: not through a form for pictures, not under a name such as photo.phtml, and not in the place of a form.
+- **Doors that stand open.** Most of what is stolen from websites is handed out by them. The plugin notices when an address of yours gives people's details or a key to whoever asks. How to reach your shops, halls and offices is there for everybody, and it tells that from how to reach your customers. You are told at once, and one press on your page shuts it for everybody who is not signed in, without a change to your code. From the second day on a tool that is not signed in gets nothing there anyway. In the first day the plugin learns which programs of your own read there, and goes on letting them.
+- Where something hunted, such a door is on guard for a day, whoever comes next and under whatever name. A list that people in their browsers are given on your pages stays open to them, however many hunt there.
+- Somebody who signs in with a name and a password and then reads one person's record after another with a tool is stopped after ten, and after four where something hunted before. A system with a key of its own, or one that fetches a token, is not.
+- What is done with a sign-in is held against that sign-in alone. A thousand people may use the same app from one address, and a partner's system is refused one request for one odd word and only held at the third. Before, one such word shut it out for a day.
+- An app that goes on trying last year's password is not taken for somebody who guesses any more, however often it tries. And a partner's system goes on with its key where something else hunts from the same network address.
+- A key that somebody made up, shown often enough on pages that everybody may see, kept a tool from ever being held. It does not any more.
+- Forms arrive on AWS Lambda behind `serverless-express` as well. Before, your code could find nothing in them with the plugin in front.
+- With `CANTIC_HUNT=watch` your private page and `check` say that nobody is held. Before, the page spoke of holding all the same.
+- `remove` takes the plugin's own file out after every formatter. Before, one that keeps its lines short made it leave a piece behind, and the website could not be built. What you made a part of your own code is left whole and named to you, and your site key is no longer shown.
+- A link with an odd word in it is one thing, however many requests a page makes of it. Before, it could cost somebody their sign-in for an hour.
+- Whoever is signed in may name files and programs of their machines, and keep whole database questions and programs.
+- The lock holds without us. While our service cannot be reached there is no maze, and what hunts is shut out all the same, also right after your website was started.
+- A hole that became known this morning can be kept from every website by newer signs alone, within the hour and without an update. The first one is in: the hole in React's server functions, CVE-2025-55182.
+- The installer and `check` ask npm whether your version of Next.js has a critical hole, and say so before anything else. No plugin can stop those.
+- A server of your own that asks on behalf of many visitors is never held for what one of them does. The plugin remembers which servers those are for a month, on every copy of your website and after a new start, on Vercel and with the older kind of proxy file too. Before, one visitor who hunted could shut out all of them.
+- An address inside an address is read by its own fields: what somebody searched for on your website stays a search when your statistics are told of the page.
+- The Cloudflare Worker is played through in Cloudflare's own engine now, with the same visitors as the others and the same results. Before, that was only tried out in a stand-in.
+- A trick that is written in an odd way, with a dot or a slash in more bytes than it needs or in text that is not UTF-8, is read as a server would read it.
+- On a website with its languages in its settings for Next.js (`i18n`), the start page of each reaches the plugin as well. Before, nobody asked it there. `update` puts that right, also where the plugin stands in front of a proxy file of yours.
+- The installer stops before it changes anything where the plugin could do nothing, or only harm. That is so where Next.js runs behind a server of your own that speaks HTTP/2: there it answers every request with an error as soon as a website has a proxy file. It is so where a website lives under a path of a larger one, however that is written, and where nothing runs in Node.js: in an app for phones, a library, a website that Astro, SvelteKit, Docusaurus or VitePress makes into plain files, or one of SvelteKit's or Astro's on Vercel, Netlify or Cloudflare.
+- On Next.js, what people send to an API of yours arrives whole up to the limit as well, and not only files from a form. Before, Next.js cut off all beyond 10 MB there without a word to anybody.
+- **Every server in Node, with one line.** `import("@cantic/decoy/start").catch(console.error);` in the file that starts your server has the plugin in front of whatever web server your program starts: Koa, Hono, Nest, Fastify, SvelteKit, Nuxt or your own, over HTTP, HTTPS and HTTP/2. The installer puts it in where it is certain which file that is, and `remove` takes it out. Your website starts without it where the package cannot be had. Of Node's own tests for its web servers, 916 files on Node 26 and 778 on Node 25, all but one say the same with it as with `app.use(decoyNode())`. That one asks for the memory of a request to be free in the very next moment. It is, a moment later.
+- For a server that is nowhere in your code, such as React Router's own, n8n or Directus, Node loads the plugin first: `node --import @cantic/decoy/start`. That needs the package in `node_modules` where it runs, or Node does not start at all.
+- `decoyServer(answer)` makes one web server with the plugin in front of it. A Fastify plugin, as the README had it before, was never asked about most addresses.
+- On Remix 2 whoever is held sees what a stranger would see. Before, every page was "service unavailable" for them, because Remix puts parts of its own in the place of Node's.
+- A Cloudflare Worker that is your website itself, and not something in front of it, can have the plugin around its own answers: `withDecoy({ origin })` is given your settings and the rest of what Cloudflare hands a Worker.
+- Where your website is only just started and the service has not seen it yet, the plugin asks for its list again after 2 seconds, then 4, 8 and 16. Before, it rested for half a minute, and `check` told you that something in front of your website was in the way of robots.txt. Now `check` looks again before it says so.
+- The installer goes by your own tools. Where your website has Biome or Prettier, those put its files into your way of writing, and Biome says itself where it is to be left in peace. The word that keeps ESLint quiet is only there where your ESLint does find fault. A file of yours that they were content with before is put right by them, so that a build which begins with a check still goes through.
+- The installer says more of what it knows: that mending a hole in Next.js is a step to another major version, which folder your website is in where this one has none, what there is for a website that is not in JavaScript, and that `remove` took the package out.
+- An API that answers every address with something of its own has no robots.txt, and gets one. Before, the ways in were written below its JSON.
+- Your `package.json` gets one line more, and `remove` gives it back to the letter. A package manager writes the whole file anew, with its lists in the order of the alphabet: that is put right now. So is a `.gitignore` whose last line has no end.
+- On Next.js 13 and 14 any middleware file ends the live connections (WebSocket) that a rewrite hands on, or that a server of your own keeps. Where your code speaks of such connections the installer leaves them out of the matcher, but for where a middleware of your own runs. What that costs is in the README, under "What it does not do". Where a rewrite leads away and nothing speaks of them, you are asked.
+- Still nothing about an ordinary visitor leaves your website. Of the doors our service is told the address, whether it gave people's details or a key, and what a tool calls itself. Not who asked, and nothing of what your website said.
+
+## 0.9.0
+
+- On Next.js the plugin now sees how your website answers, as it does everywhere else. On a server of your own it hears of it from Node. Where that cannot be, on a host like Vercel or with the older kind of proxy file, it sends on to your website what may be news, once, and passes the answer back. Before, somebody who hunts under the name of a person's browser was noticed there late or not at all: of twelve ways to hunt, three to seven got what they came for. Now none of fifteen does, on Node and on Next.js 14, 15 and 16.
+- Setting it up is one line: `npx @cantic/decoy@latest yourwebsite.com`. It installs the package from npm by its name. Until now it came from an address of ours, and npm 12 no longer takes a package from an address: a website that has it that way is moved over by `npx @cantic/decoy@latest update`.
+- `--dry-run` shows every change the installer would make, `package.json` and the lock file too, and makes none. `remove` takes out what was put in, also after a formatter has been over it. Whatever you changed yourself stays, with what loads it, and is named to you. Before, it could leave a website that did not start.
+- The installer changes no function of yours any more. Your layout gets two lines, and a small file of the plugin's stands beside it. Before, it made the layout wait for something, and some websites could not be built after that.
+- It asks git whether the file with your site key is kept out of your repository. Where it is in there already, it says so first of all, and what to do.
+- Files that people send to a Next.js website arrive whole up to the largest size your own code speaks of, 30 MB at the least and 100 at the most. Before, it was 100 for everybody, and all of it is held in memory, whoever sends it.
+- It works in a folder with a space in its name. Before, only the very first run did there.
+- Where the package cannot be installed, the installer leaves your code alone. Before, it changed it all the same, and a website put live like that would not have started. A package manager that waits some days with anything new is not got around.
+- A website that has a middleware or proxy file already keeps it, unchanged. The installer moves it to a file beside it and puts the plugin in front, so that logins, the API and pages behind a login are looked after too.
+- `check` names the addresses of your website that the plugin is never asked about. Whoever is caught can still use those. Your private page shows them too.
+- Scanners that look for holes with good intentions, such as the ones for payment cards, see your website as it is, by the network addresses they publish. No made-up file ends up in a report about you. Your own scanner you name in `CANTIC_SCANNERS`.
+- Whoever asks for your website by its number and not by its name is shown nothing of the maze: maps of the internet are made that way.
+- Somebody who is held and signs up is told that something in the form is wrong, in the words of the sign-in beside it. Before, the address was suddenly not there.
+- Tokens, codes and mail addresses in an address are taken out before the maze service is told of a held visitor's request: in its query by their names, and in the address itself by their look, such as what comes after /reset-password/.
+- Nothing you have under your API is asked for beside what your visitors ask for. Before, the plugin asked first whether there was anything at an address such as /api/jobs/invoices, and on some websites that ran the job once more.
+- What a website tells an outsider is no word to somebody who may be signed in. Where it hides from others what only its staff may see, staff are shown it, and never the maze.
+- People at the same network address as something that goes by another browser's name with every request stay signed in, if they were there before it.
+- More is kept back from somebody who is held, where your website shows it to anyone: lists of people under names such as customer-list or getAllUsers, and what the usual databases say of a mistake.
+- The word on the plugin's own questions to your website is worth something for two minutes, and is taken out before your code runs. Before, a page that shows all it was sent could show it to a visitor, who could have used it to get past the plugin.
+- On a website put together from kept parts (`cacheComponents`), your pages are cached as they were before the plugin. The line it added to the layout had each of them made anew every hour. `update` puts that right.
+- Somebody held is refused in the language your website turns people away in.
+- On your private page you can let one visitor go: a customer's app that was caught, say. Whoever else is held stays so. Only something that has been quiet for so long that nothing but its cookie gives it away starts afresh.
+- The installer finds its way in a repository of several packages: which package manager, which Next.js, which folder. It takes no word such as "uninstall" for a website's address, puts no older version in the place of a newer one, and stops before anything is changed where the plugin could never run: a website that is exported as plain files, an app without a server, a Next.js older than 13.1.
+- The link to your private page is kept on your computer as soon as there is one. Before, it was lost when the installer was stopped halfway.
+- The log says once when `CANTIC_SITE_KEY` is not set where your website runs. Without it the plugin does nothing: before, `createDecoy` with an empty key stopped a Node server from starting.
+- Where the plugin does not see how your website answered, such as on Vercel, a request passes your proxy file twice only where its answer may be news. That was so for every request of an app with many users. A proxy of your own runs once, and what it gives along, such as a sign-in made new, arrives.
+- The maze service asks your website once a week which addresses it has, and not every six hours.
+- `CANTIC_LOG=1` writes down all that goes along with a question as well, such as the plugin's version.
+- No page waits for the maze service any more, also where you put the hidden markup into your pages yourself (`tunnelsHtml`).
+- At most four megabytes are read of anything the maze service answers. Something else that answers in its place, such as a company's own network, is told to you in the log.
+- Files that people send are cut off by Next.js at 10 MB on a website with a proxy file. Whoever put the plugin in by hand is told so as well.
+- When the maze service cannot be reached at the very first try, nothing is written into your log. It tries again by itself.
+
+## 0.8.0
+
+- Something that is held gets the answer that any stranger gets, from your website itself: the same words, headers, length and order, on Next.js 14, 15 and 16, on Express and on any Node server. We compare the two over some 150 requests in nine setups.
+- On a Next.js server of your own, what goes through the plugin is written with the same capitals and in the same order as what Next.js answers itself, says how long it is where that does, and is compressed only where that is. Before, the headers came in small letters and by the alphabet, for programs that nobody holds as well.
+- Nothing is added to your pages for it any more. The link that only a held visitor was shown is gone.
+- What it sends to change something is refused in your website's own words. The maze service is only told of it. A sign-in is answered by your website, which is given one that cannot be right.
+- An address under your API that is named like people's business, such as orders, customers or invoices, in several languages, is told to nobody who is held. Tables, redirects and pages of one record are looked at too.
+- A link that works once is never opened before its visitor does. Payments, calls from other services, CORS preflights, mailed links, staff tools with keys of their own and people coming back from paying are left alone.
+- An app that asks for settings you removed is not bait any more. Whoever only touched a name that sounds like something worth stealing may still sign in.
+- A person's browser is held for an hour, and whoever used it is known by a cookie for the rest of the day. So a colleague with the very same browser is free again sooner.
+- What is caught on one copy of your website is known on the others within half a minute.
+- On Next.js, files that people send arrive whole. Next.js cuts off what is larger than 10 MB where a website has a proxy, and the installer raises that.
+- The installer finds its place in files that load things over several lines, inside an `if` or in a function, and is not misled by what is commented out. It says so where the plugin cannot run: in a website that is exported as plain files.
+- Websites in CommonJS work on Node 20 without a flag. HTTP/2, websites that listen at a file, and compressed answers are handled.
+- Ordinary words are signs less often: names of products, filters, pictures two folders up, `javascript:void(0)`.
+- On Cloudflare no page waits for the maze service.
+- The maze is written anew. Its settings use the names your kind of website uses, its logs are quiet at night, its servers and buckets are called after a company and not by random letters, and an order is followed by its invoice the next morning. It is a different company for every website, as before.
+- A file of the maze's is handed out the way your web server hands out a file. Whoever only asks about it is told how long it is, a part of it can be had, and somebody who has it already is told so.
+- A page of the maze goes to a program without a header that was the same on every website. A person's browser still gets it, so that no saved password is filled in there.
+- In WordPress and on every other website in PHP, something that is held gets a stranger's answer as well, from your website itself. We compare the two on eight small shops and two WordPress websites, inside Apache and beside nginx.
+- A request of something that is held, with a form, a key or anything else in it that a stranger's does not have, does not reach a PHP website. That goes for code that reads past every plugin, too (`filter_input`, `getallheaders`). The website is sent a clean request in its place, from your own server. On a host that does not let a website open itself, whatever would change something is refused, and a request for a page is emptied as far as PHP allows.
+- Carts and session data that a PHP website writes down at the very end of a request are saved, for everybody. Before, a cart like that never held more than one thing.
+- Pages of Symfony, Laravel and Drupal inside Apache reach something that is held. Before, they never did.
+- An answer of a PHP website that the plugin has changed says how long it really is.
+- PHP hosts that forbid `curl_exec` are handled. The plugin asks for its list there in another way, and something that is held gets an answer.
+
+## 0.7.3
+
+- Something that was shut out is known again when it comes back under another address or name: by a mark it was given, by a link only it was shown, or by a key it took from the maze.
+- What your website answers something that is held is looked through first. A list of customers, a password or the text of an error does not go out to it, even where your website shows it to anyone.
+- Nothing a visitor says about itself lets it off any more. Whatever has the shape of a browser is counted as well, by higher bars.
+- A program is held for its first sure sign, a person's browser for three different ones. A picture or a link that somebody planted never costs a person their own visit.
+- What is made for something that is held says that nothing on the way may keep it, so no cache shows it to anybody else. An nginx that is told to keep pages whatever they say goes by it, too.
+- There is much less bait, and it is not there to be believed. Whoever touches it has shown what it is.
+- The signs to look for are one file, and newer ones arrive by themselves, signed and tried out first.
+- There is a plugin for WordPress, and for every other website in PHP. It protects a website from the moment it is activated, by itself. The maze and the private page come with one press.
+- Visitors are told apart behind a web server that puts their address in the place of its own and passes the header on as well.
+- A new list from the maze service reaches the website within a second or two, not five minutes.
+- On a Next.js host the plugin does not know, set `CANTIC_SITE_URL`. The plugin asks your website nothing at an address that only a visitor's request names.
+- A size in inches is no attack, and the same value on ten pages is one thing and not ten. A header your host adds to every request, and dead links that people follow from elsewhere, hold nobody.
+- A long page is read to its end before it goes out to something that is held. Addresses in every alphabet stay the addresses they are, also in `CANTIC_NEVER`.
+- Letting everybody go also forgets what they were counted for.
+- A private address in a forwarding header no longer keeps anything from being held.
+
+## 0.6.0
+
+- Search engines are never counted, never held and never shown the maze, by the network addresses they publish.
+- A person is no longer held for a program on the same network that goes by the name of their browser. Old browsers, and services that call the website, are not held for what somebody else at their address did.
+- Whoever is held only for being refused a lot may still sign in, and is let go once that works. An old sign-in that is refused everywhere counts once.
+- A made-up key that was taken from the maze is recognised on the website's own addresses.
+- `CANTIC_LOG=1` writes down everything that is sent to the maze service.
+
+## 0.5.1
+
+- Visitors are told apart behind servers of the website's own on any hosting, with nothing to set.
+- Ways into the maze are left in a page's source the way developers leave things behind, not as hidden links.
+
+## 0.2.2
+
+- The first published version.

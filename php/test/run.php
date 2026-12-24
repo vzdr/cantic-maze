@@ -1,0 +1,487 @@
+<?php
+// Holds the PHP plugin to what the JavaScript plugin says (vectors.json, made by vectors.mjs), and
+// plays the stories that are PHP's own: what a stranger's request looks like, what is written, and
+// that nothing that goes wrong takes the website down.
+//
+//   php php/test/run.php [how many differences to show]
+
+namespace Cantic\Decoy;
+
+error_reporting(E_ALL);
+// A few hundred days are a lot to have in mind at once.
+ini_set('memory_limit', '1G');
+set_error_handler(static function ($level, $said, $file, $line) {
+    if ((error_reporting() & $level) !== 0) {
+        throw new \ErrorException($said, 0, $level, $file, $line);
+    }
+    return false;
+});
+$root = dirname(__DIR__) . '/cantic-decoy';
+foreach (['Rules', 'Signs', 'Reading', 'Sent', 'Visitors', 'Whose', 'Leaks', 'Held', 'Store', 'Scales', 'View', 'Inert', 'Beside', 'Given', 'Decoy', 'Input', 'Later', 'Look', 'Outgoing', 'Site'] as $part) {
+    require "$root/lib/$part.php";
+}
+
+/** What was asked, what of it was wrong, and how much of that is shown. It lies where no story can write over it by a name of its own. */
+final class Checked
+{
+    public static $all = 0;
+    public static $wrong = [];
+    public static $shown = 12;
+}
+Checked::$shown = (int) ($argv[1] ?? Checked::$shown);
+function check(string $what, $is, $should): void
+{
+    Checked::$all++;
+    if ($is !== $should) {
+        Checked::$wrong[] = "$what\n      is:     " . substr((string) json_encode($is, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), 0, 300) . "\n      should: " . substr((string) json_encode($should, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), 0, 300);
+    }
+}
+
+/** Whether the plugin's patterns run with the machine code that PHP makes of them (Patterns.php). Without it each of them takes a few times as long. */
+function hasMachineCode(): bool
+{
+    return (bool) ini_get('pcre.jit') && !function_exists(__NAMESPACE__ . '\preg_match');
+}
+
+$vectors = json_decode((string) file_get_contents(__DIR__ . '/vectors.json'), true);
+$small = $vectors['small'];
+
+$signsOf = static function (array $entries): array {
+    $said = array_map(static function (array $entry): string {
+        return implode(' ', array_filter([$entry['sign'], $entry['header'] ?? null, isset($entry['isPassedOn']) ? 'passed on' : null, $entry['about'] ?? null], 'is_string'));
+    }, $entries);
+    sort($said, SORT_STRING);
+    return $said;
+};
+foreach ($small['signs'] as [$method, $target, $headers, $should]) {
+    check("signs of $method " . substr($target, 0, 80) . ' ' . json_encode($headers), $signsOf(Signs::of($method, $target, $headers)), $should);
+}
+// Every pattern in the rules means the same in both languages.
+foreach ($small['patterns'] as [$where, $tried]) {
+    $pattern = Rules::current();
+    foreach (explode('.', $where) as $name) {
+        $pattern = is_object($pattern) ? $pattern->$name : $pattern[$name];
+    }
+    foreach ($tried as [$text, $should]) {
+        check("$where finds " . json_encode($text), preg_match($pattern, $text), (int) $should);
+    }
+}
+// What newer rules are tried on is the same as well, but for what a WordPress is asked and sent.
+$own = (new \ReflectionClass(Rules::class))->getConstants();
+foreach (['addresses' => 'ORDINARY_ADDRESSES', 'values' => 'ORDINARY_VALUES', 'sent' => 'ORDINARY_SENT', 'sentByPages' => 'ORDINARY_SENT_BY_PAGES'] as $name => $list) {
+    check("what is ordinary: $name", array_values(array_filter($small['ordinary'][$name], static function ($one) use ($own, $list): bool {
+        return !in_array($one, $own[$list], true);
+    })), []);
+}
+foreach ($small['plain'] as [$text, $should]) {
+    check("plain: $text", preg_match(Rules::current()->signs['plain'], $text), (int) $should);
+}
+foreach ($small['allItSays'] as [$text, $should]) {
+    check('all it says: ' . substr($text, 0, 60), Signs::isAllItSays($text, Rules::current()), $should);
+}
+// What was found in it is the same, in whatever order it was taken apart.
+$found = static function (array $entries): array {
+    // What a field said is remembered as far as two hundred letters, which here are bytes.
+    $said = array_map(static function (array $entry): string {
+        return substr(implode(' ', array_values($entry)), 0, 200);
+    }, $entries);
+    sort($said, SORT_STRING);
+    return $said;
+};
+$seen = static function (array $entries) use ($found): array {
+    return $found(array_map(static function (array $entry): array {
+        return [$entry['sign'], $entry['about']];
+    }, $entries));
+};
+$by = static function (bool $isBare, bool $isTool, bool $isPassingOn): string {
+    return $isPassingOn ? ' by a service that calls the website' . ($isTool ? ', with a tool' : '') : ($isBare ? '' : ' by somebody signed in') . ($isTool ? ' to a tool' : '');
+};
+foreach ($small['sent'] as [$type, $sent, $isCut, $isBare, $isTool, $isPassingOn, $should]) {
+    check("signs in what was sent, as $type" . $by($isBare, $isTool, $isPassingOn) . ($isCut ? ', cut off' : '') . ': ' . substr($sent, 0, 120), $seen(Sent::signs($type, $sent, $isCut, $isBare, $isTool, $isPassingOn)), $found($should));
+}
+// Every way that we know of to write one form, looked at the way a request is.
+foreach ($small['ways'] as [$name, $type, $how, $packed, $each]) {
+    foreach ($each as $at => $should) {
+        $request = new Request('POST', '/api/contacts', array_filter(['content-type' => $type, 'content-encoding' => $how], 'strlen'), '203.0.113.9');
+        $request->sent = (string) gzdecode((string) base64_decode($packed));
+        check("a way to write a form: $name," . $by(...$small['senders'][$at]), $seen(Sent::in($request, ...$small['senders'][$at])), $found($should));
+    }
+}
+$inIt = static function (string $type, string $text, int $size): array {
+    [$reading, $fields, $files, $names] = [new Reading($type, Rules::current()), [], [], []];
+    $pieces = $size === 0 || $text === '' ? [$text] : str_split($text, $size);
+    foreach ($pieces as $at => $piece) {
+        $taken = $reading->read($piece, $at === count($pieces) - 1);
+        foreach ($taken->fields as [$name, $value]) {
+            $fields["$name=$value"] = true;
+        }
+        $files += array_flip($taken->files);
+        $names += $taken->names;
+    }
+    return array_map(static function (array $all): array {
+        $all = array_map('strval', array_keys($all));
+        sort($all, SORT_STRING);
+        return $all;
+    }, [$fields, $files, $names]);
+};
+foreach ($small['read'] as [$type, $text, $size, $fields, $files, $names]) {
+    [$isFields, $isFiles, $isNames] = $inIt($type, $text, $size);
+    $where = "in $type" . ($size === 0 ? '' : ", in pieces of $size") . ': ' . substr($text, 0, 120);
+    if ($type === 'text/xml') {
+        // Of XML PHP sees more (stories/sent.php): all that JavaScript does, and in the place of a short form what that stands for.
+        [$fields, $isFields] = [str_replace('&x;', "it's", $fields), array_values(array_intersect($isFields, str_replace('&x;', "it's", $fields)))];
+    }
+    if ($size === 0) {
+        [$whole, $itsNames] = [$fields, $names];
+    } elseif ($type === 'application/json' && strpos($text, '{\\"') !== false) {
+        // In pieces PHP takes JSON in JSON apart as well: all that stands in the whole has to be there.
+        [$fields, $isFields, $names, $isNames] = [$whole, array_values(array_intersect($whole, $isFields)), $itsNames, array_values(array_intersect($itsNames, $isNames))];
+    }
+    check("what stands $where", $isFields, $fields);
+    check("which files stand $where", $isFiles, $files);
+    check("which names stand $where", $isNames, array_values(array_filter($names, static function (string $name): bool {
+        // What stands under a number is one of many to PHP, and goes by no name of its own.
+        return preg_match('/^\d+$/D', $name) !== 1;
+    })));
+}
+foreach ($small['noText'] as [$type, $first, $should]) {
+    check("is no text, as $type: " . bin2hex((string) base64_decode($first)), Reading::isNoText($type, (string) base64_decode($first)), $should);
+}
+foreach ($small['words']['all'] as [$said, $each]) {
+    foreach ($each as $at => $inNames) {
+        [$headers, $isBare, $isTool] = $small['words']['who'][$at];
+        foreach ($inNames as $nth => $should) {
+            $field = $small['words']['names'][$nth] . '=' . rawurlencode($said);
+            $signs = array_column(Sent::signs('application/x-www-form-urlencoded', $field, false, $isBare, $isTool), 'sign');
+            sort($signs, SORT_STRING);
+            check("ordinary words as {$small['words']['names'][$nth]}, by " . ($headers['user-agent'] ?? '') . ": $said", [$signsOf(Signs::of('GET', "/shop?$field", $headers)), $signs], $should);
+        }
+    }
+}
+foreach ($small['through'] as [$text, $asked]) {
+    foreach ($asked as [$method, $target, $headers, $sent, $should]) {
+        check("goes through a known hole: $method $target " . json_encode($headers) . " $sent", Signs::goesThroughKnownHole($method, $target, $headers, $sent, $text === null ? null : Rules::read($text)), $should);
+    }
+}
+foreach ($small['newer'] as [$what, $text, $should]) {
+    try {
+        $against = Rules::speaksAgainst(Rules::read($text), Rules::current());
+        $is = $against === null ? 'taken' : (strpos($against, 'they see a hunt in ') === 0 ? 'a hunt' : (strpos($against, Rules::TOO_SLOW) === 0 ? 'too slow' : 'too much'));
+    } catch (\Throwable $error) {
+        $is = 'unreadable';
+    }
+    check("newer rules with $what", $is, $should);
+}
+foreach ($small['shapes'] as [$path, $should]) {
+    check("shape of $path", Signs::shapeOf($path), $should);
+}
+foreach (['lures' => 'isLure', 'api' => 'isApi', 'signIn' => 'isSignIn', 'byThemselves' => 'isAskedForByItself'] as $name => $question) {
+    foreach ($small[$name] as [$path, $should]) {
+        check("$question $path", Signs::$question($path), $should);
+    }
+}
+foreach ($small['callback'] as [$path, $should]) {
+    check("callback $path", Signs::isCallback('POST', $path), $should);
+}
+foreach ($small['carriesSignIn'] as [$headers, $should]) {
+    check('carries a sign-in ' . json_encode($headers), Signs::carriesSignIn($headers), $should);
+}
+foreach ($small['tool'] as [$headers, $should]) {
+    check('tool ' . json_encode($headers), Signs::toolMark($headers), $should);
+}
+foreach ($small['old'] as [$headers, $marked, $should]) {
+    check('old browser ' . json_encode($headers), Signs::isOldBrowsers($headers, $marked), $should);
+}
+foreach ($small['browser'] as [$headers, $should]) {
+    check('browser ' . json_encode($headers), [Signs::isBrowsers($headers), Signs::isPartOfAPage($headers), Signs::isOpenedLink('GET', $headers), Signs::isNavigation($headers)], $should);
+}
+foreach ($small['anothers'] as [$headers, $should]) {
+    check("another's doing " . json_encode($headers), Signs::isAnothersDoing($headers, ['shop.example.com', '']), $should);
+}
+foreach ($small['keys'] as [[$query, $headers], $should]) {
+    check("keys in $query " . json_encode($headers), Signs::keysIn($headers, $query, 128), $should);
+}
+foreach ($small['signedIn'] as [$path, $status, $cookies, $should]) {
+    check("signed in by $path $status", Signs::isSignedInBy($path, $status, $cookies), $should);
+}
+foreach ($small['addresses'] as [$address, [$public, $cloudflare, $network]]) {
+    check("address $address", [Visitors::isPublic($address), Visitors::isCloudflare($address)], [$public, $cloudflare]);
+    if ($network !== '') {
+        check("network of $address", Visitors::network($address), $network);
+    }
+}
+foreach ($small['connected'] as [$connected, $headers, $should]) {
+    check("connected from $connected " . json_encode($headers), Visitors::told($connected, array_filter($headers), 0), $should);
+}
+foreach ($small['front'] as [$asked, $connected, $headers, $should]) {
+    check("front $asked from $connected " . json_encode($headers), Visitors::frontSeen($asked, $connected, $headers, 0), $should);
+}
+foreach ($small['leaks'] as [$path, $type, $text, $host, $isPublic, $should]) {
+    check("gives away $path " . ($isPublic ? '(public) ' : '') . "$type " . substr($text, 0, 50), Leaks::givesAway($path, $type, $text, $host, $isPublic), $should);
+}
+foreach ($small['peoples'] as [$path, $api, $record, $type, $text, $should]) {
+    check("people's $path $type " . substr($text, 0, 50), Leaks::isPeoples($path, $api, $record, $type, $text), $should);
+}
+foreach ($small['whose'] as [$path, $text, $should]) {
+    check("what is no shop's at $path: " . substr($text, 0, 200), substr(hash('sha256', Whose::withoutPlaces($text, $path)), 0, 16), $should);
+}
+foreach ($small['tried'] as [, $typed, , $other, $areAlike]) {
+    check('one and the same sign-in: ' . substr($typed, 0, 120) . ' and ' . substr($other, 0, 120), Sent::triedIn($typed) === Sent::triedIn($other), $areAlike);
+}
+foreach ($small['loot'] as [$path, $type, $text, $search, $isTold, $should, $isOfSeveral]) {
+    check("more people than one at $path$search: " . substr(trim($text), 0, 90), Leaks::tellsOfSeveral($text, 'shop.acme-store.com', $search), $isOfSeveral);
+    check("loot at $path$search" . ($isTold ? ', told of' : '') . " $type " . substr(trim($text), 0, 90), Leaks::lootIn($path, $type, $text, 'shop.acme-store.com', $search, $isTold), $should);
+}
+foreach ($small['mayHoldLoot'] as [$path, $api, $should]) {
+    check("may hold loot $path " . ($api ? 'under an API' : ''), Leaks::mayHoldLoot($path, $api), $should);
+}
+foreach ($small['lookedThrough'] as [$type, $should]) {
+    check("looked at before it goes out: $type", Leaks::isLookedThrough($type), $should);
+}
+$cut = static function (string $address): array {
+    return explode('?', $address, 2) + [1 => ''];
+};
+foreach ($small['nobodys'] as [$headers, $address, $should]) {
+    check("nobody's $address " . json_encode($headers), Signs::isNobodys($headers, $cut($address)[1]), $should);
+}
+foreach ($small['doors'] as [$path, $should]) {
+    check("the door at $path", Signs::doorNamed($path), $should);
+}
+foreach ($small['ownKeys'] as [$headers, $address, $should]) {
+    check("a key at $address " . json_encode($headers), Signs::keyMark($headers, $cut($address)[1]) !== '', $should);
+}
+foreach ($small['keysSent'] as [$sent, $should]) {
+    check('a key in what was sent: ' . substr($sent, 0, 90), Signs::showsKeyIn($sent), $should);
+}
+foreach ($small['moreThanWords'] as [$address, $should]) {
+    check('more than words: ' . substr($address, 0, 90), Signs::moreThanWords(...$cut($address)), $should);
+}
+foreach ($small['shownToAll'] as [$address, $should]) {
+    check('shown to everybody: ' . substr($address, 0, 90), Signs::isShownToAll($address), $should);
+}
+foreach ($small['inTheThingsName'] as [$method, $target, $headers, $should]) {
+    $found = array_map(static function (array $entry): array {
+        return [$entry['sign'], $entry['isPassedOn'] ?? false];
+    }, Signs::inTheThingsName(Signs::of($method, $target, $headers), $method, $target, $headers, false));
+    sort($found);
+    check("in the name of a thing: $method $target " . json_encode($headers), $found, $should);
+}
+foreach ($small['guesses'] as [$one, $other, $should]) {
+    check('whether the same is guessing: ' . json_encode([$one, $other]), Signs::guessMark($one) === Signs::guessMark($other), $should);
+}
+foreach ($small['askedAsStranger'] as [$search, $should]) {
+    check('what a stranger would ask with: ' . substr($search, 0, 90), Signs::strangersSearch((string) substr($search, 1)), $should);
+}
+foreach ($small['ofMany'] as [$name, $should]) {
+    check("one of many: $name", Signs::isOneOfMany($name), $should);
+}
+foreach ($small['inShort'] as [$target, $should]) {
+    check('an address in short: ' . substr($target, 0, 90), (new Request('GET', $target, ['host' => 'shop.example.com'], ''))->inShort(), $should);
+}
+foreach ($small['shelves'] as [$path, $should]) {
+    check('a shelf: ' . substr($path, 0, 90), Signs::shelfOf($path), $should);
+}
+foreach ($small['named'] as [$path, $should]) {
+    check("has a name of its own: " . substr($path, 0, 90), Signs::isNamedByItself($path), $should);
+}
+foreach ($small['lists'] as [$path, $should]) {
+    check("a list of people: $path", Signs::isAListOfPeople($path), $should);
+}
+foreach ($small['asRuled'] as [$name, $should]) {
+    check("as the rules have it: $name", Signs::asRuled($name), $should);
+}
+foreach ($small['toldOf'] as [$address, $should]) {
+    check("was told of $address", Signs::wasToldOf(...$cut($address)), $should);
+}
+foreach ($small['tools'] as [$headers, $should]) {
+    check('a tool ' . json_encode($headers), [Signs::isTool($headers), Signs::toolMark($headers), Signs::looksOfTool($headers)], $should);
+}
+foreach ($small['told'] as [$query, $should]) {
+    check("told of ?$query", Signs::withoutSecrets($query), $should);
+}
+foreach ($small['toldPaths'] as [$path, $should]) {
+    check("told of $path", Signs::pathWithoutSecrets($path), $should);
+}
+foreach ($small['kinds'] as [$type, $should]) {
+    check("kind $type", [Leaks::isPage($type), Leaks::isStream($type), Leaks::isText($type)], $should);
+}
+$sorted = static function (array $of): array {
+    sort($of, SORT_STRING);
+    return $of;
+};
+foreach ($small['inert'] as $number => [$type, $text, $mazes, $should]) {
+    check("page $number of the maze's can do nothing: $type " . substr($text, 520, 120), Inert::isPage($type, $text, static function (string $address) use ($mazes): bool {
+        return strncmp($address, $mazes, strlen($mazes)) === 0;
+    }), $should);
+}
+foreach ($small['robots'] as [$original, $paths, $should]) {
+    check('robots.txt with ' . implode(' ', $paths) . ": $original", Decoy::withRules($original, $paths), $should);
+}
+foreach ($small['links'] as [$page, $at, $host, $should]) {
+    check("links in a page at $at of $host", $sorted(array_map('strval', array_keys(Held::linksIn($page, $at, $host)))), $sorted($should));
+}
+foreach ($small['byLink'] as [$written, $should]) {
+    check("said by the link $written", Held::saidByLink($written, '/en/list', 'shop.example'), $should);
+}
+$linked = Held::linksIn($small['links'][0][0], '/shop/list', 'shop.example');
+foreach ($small['searches'] as [$at, $search, $links, $should]) {
+    check("harmless at $at with links $links: " . substr($search, 0, 90), Held::harmlessPart((string) substr($search, 1), $at, [[], $linked, null][$links]), (string) substr($should, 1));
+}
+foreach ($small['places'] as [$sent, $links, $plain, $names, $spelled]) {
+    check("asked for in the place of " . substr($sent, 0, 90) . ", with links $links", Held::placeOf($sent, $links ? $linked : [], static function (string $part): string {
+        return 'c' . substr(hash('sha256', $part), 0, 9);
+    }), ['plain' => $plain, 'names' => $names, 'spelled' => $spelled]);
+}
+foreach (['writtenOut' => 'writtenOut', 'agents' => 'plainAgent', 'preferences' => 'preferencesIn', 'proofs' => 'proofCookies'] as $name => $question) {
+    foreach ($small[$name] as [$given, $should]) {
+        check("$question " . substr($given, 0, 90), Held::$question($given), $should);
+    }
+}
+foreach ($small['newCookies'] as [$given, $has, $should]) {
+    check("new cookies beside $has", Held::newCookies($given, $has), $should);
+}
+foreach ($small['refusals'] as [$words, $status, $path, $should]) {
+    check("a refusal, $status, like " . ($words['body'] ?? 'none'), Held::refusalLike($words, $status, $path, 1798000000.123), $should);
+}
+foreach ($small['said'] as [$text, $names, $method, $isHtml, $should]) {
+    check("said to $method " . ($isHtml ? 'on a page: ' : ': ') . $text, Held::saidOf($text, $names, $method, $isHtml), $should);
+}
+foreach ($small['signIns'] as [$type, $body, $should]) {
+    $made = Held::wrongSignIn($type, $body, static function (): string {
+        return 'made-up';
+    });
+    check("wrong for $type " . substr($body, 0, 90), $made, $should);
+}
+foreach ($small['strangers'] as [$headers, $address, $site, $should]) {
+    $kept = Held::strangersHeaders($headers, $address, $site, false);
+    ksort($kept);
+    ksort($should);
+    check("a stranger's headers for $address at $site, from " . substr((string) json_encode($headers), 0, 120), $kept, $should);
+}
+$known = Visitors::known($small['known']['ranges']);
+foreach ($small['known']['asked'] as [$address, $should]) {
+    check("known $address", Visitors::isKnown($known, $address), $should);
+}
+
+// ---- whole days: after each request, who answered it
+
+/** Keeps everything in memory: a day at a website in no time. */
+final class Memory implements Store
+{
+    public $kept = [];
+    public $writes = 0;
+    private $now;
+
+    public function __construct(callable $now)
+    {
+        $this->now = $now;
+    }
+
+    public function get(string $name): ?array
+    {
+        $entry = $this->kept[$name] ?? null;
+        return $entry !== null && $entry[0] > ($this->now)() ? $entry[1] : null;
+    }
+
+    public function put(string $name, array $value, int $seconds): void
+    {
+        $this->writes++;
+        $this->kept[$name] = [($this->now)() + $seconds, $value];
+    }
+
+    public function change(string $name, callable $change, int $seconds): array
+    {
+        $value = $change($this->get($name) ?? []);
+        $this->put($name, $value, $seconds);
+        return $value;
+    }
+
+    public function forget(string $name): void
+    {
+        unset($this->kept[$name]);
+    }
+
+    public function drop(string $kind): void
+    {
+        foreach (array_keys($this->kept) as $name) {
+            if (strncmp((string) $name, $kind, strlen($kind)) === 0) {
+                unset($this->kept[$name]);
+            }
+        }
+    }
+}
+
+$clock = 0;
+$now = static function () use (&$clock) {
+    return $clock;
+};
+/** What the maze service says of the website's addresses, of what stands in front of it, for how long its list is good, and whom other copies of the plugin hold. */
+[$doors, $front, $ttl, $elsewhere, $light] = [null, null, 3600, [], []];
+/** Stands in for the maze service. */
+$service = static function (string $method, string $address, array $headers, ?string $body) use (&$doors, &$front, &$ttl, &$elsewhere, &$light) {
+    if (substr($address, -8) === '/v1/pack') {
+        return ['status' => 200, 'body' => json_encode(['version' => '1', 'mode' => 'active', 'ttlSeconds' => $ttl, 'traps' => ['/.env', '/.git/config', '/.DS_Store'], 'prefixes' => [], 'headers' => new \stdClass(), 'advertise' => ['robots' => [], 'links' => [], 'comments' => []], 'hunt' => true, 'watch' => false, 'held' => $elsewhere, 'light' => $light, 'lets' => true, 'known' => '1', 'site' => 'https://shop.example.com/', 'front' => $front, 'doors' => $doors])];
+    }
+    if (substr($address, -8) === '/v1/door') {
+        return ['status' => 200, 'body' => '{}'];
+    }
+    if (strpos($address, '/v1/known/') !== false) {
+        return ['status' => 200, 'body' => '{"version":"1","ranges":["66.249.64.0/19"]}'];
+    }
+    $said = json_decode((string) $body, true);
+    return ['status' => 200, 'body' => json_encode($said['observe'] ? ['pass' => true] : ['pass' => false, 'status' => $said['held'] && $said['method'] !== 'GET' ? 403 : 200, 'headers' => [['content-type', 'text/plain']], 'bodyBase64' => 'eA=='])];
+};
+$agree = 0;
+foreach ($vectors['days'] as $day => ['began' => $clock, 'doors' => $doors, 'front' => $front, 'ttl' => $ttl, 'held' => $elsewhere, 'light' => $light, 'leftOut' => $leftOut, 'steps' => $steps]) {
+    $store = new Memory($now);
+    $options = ['key' => $vectors['siteKey'], 'connected' => true, 'send' => $service, 'freshRules' => false, 'sessionCookies' => $leftOut, 'warn' => 'strlen'];
+    (new Decoy($store, $options, $now))->refresh();
+    foreach ($steps as $number => $step) {
+        [$at, $name, $address, $method, $target, $headers, $status, $should, $sent, $type, $text] = $step;
+        $clock = $at;
+        $isNews = isset($step[11]);
+        $elsewhere = $step[11] ?? $elsewhere;
+        // As in life: everything but what is in the store is forgotten between two requests.
+        $decoy = new Decoy($store, $options, $now);
+        ($isNews || $decoy->isStale()) && $decoy->refresh();
+        $request = new Request($method, $target, $headers + ['host' => 'shop.example.com'], $address);
+        $request->sent = $sent;
+        $outcome = $decoy->handle($request, static function () use ($step, $status): int {
+            return $step[13] ?? $status;
+        });
+        // Where the website says itself that there is nothing, the maze may answer in its place.
+        if ($status === 404 && ($outcome === null || $outcome->do === Outcome::OUTSIDE)) {
+            $outcome = $decoy->nothingThere($request) ?? $outcome;
+        }
+        if ($outcome !== null && $outcome->do !== Outcome::ANSWER) {
+            // What goes out is what the website shows a stranger.
+            $decoy->showed(...($step[14] ?? [$status, $type ?: 'text/html']));
+        }
+        $isLooked = $outcome === null && $text !== null && $decoy->isDue($request);
+        $isSample = $isLooked && $decoy->isSample($request);
+        $isKept = $isLooked && $status < 300 && Leaks::isLookedThrough($type) && $decoy->keepsBack($request, $type, $vectors['texts'][$text], 'shop.example.com', $isSample) !== null;
+        if ($outcome === null) {
+            $decoy->answered($request, $status, [], null, '', false, $step[12] ?? false, $type);
+        }
+        $is = $outcome !== null ? 'plugin' : ($isKept ? 'kept' : 'website');
+        $agree += $is === $should ? 1 : 0;
+        Checked::$all++;
+        if ($is !== $should) {
+            Checked::$wrong[] = "day $day, request $number: $name, $method $target from $address, answered $status\n      is:     $is\n      should: $should";
+            // From the first difference on the two days are not the same day any more.
+            break;
+        }
+    }
+}
+echo count($vectors['days']) . " days, $agree requests decided alike\n";
+[$doors, $front, $ttl, $elsewhere, $light] = [null, null, 3600, [], []];
+
+foreach (glob(__DIR__ . '/stories/*.php') ?: [] as $story) {
+    require $story;
+}
+
+echo PHP_VERSION . ': ' . (Checked::$all - count(Checked::$wrong)) . ' of ' . Checked::$all . " right\n";
+foreach (array_slice(Checked::$wrong, 0, Checked::$shown) as $one) {
+    echo "  WRONG $one\n";
+}
+exit(Checked::$wrong === [] ? 0 : 1);

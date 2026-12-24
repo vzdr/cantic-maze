@@ -1,0 +1,249 @@
+// Cloudflare Workers: the whole Worker is one line.
+//
+//   export { default } from "@cantic/decoy/cloudflare";       // reads the CANTIC_SITE_KEY secret
+//
+// Put the Worker on a route in front of the site. It needs no change to the site itself. A Worker that is the site has the plugin around its own answers:
+//
+//   export default withDecoy({ origin: (request, env, ctx) => site.fetch(request, env, ctx) });
+
+import { createDecoy, type Decoy, type DecoyContext, type DecoyOptions, type Follow, huntSetting, KEPT_BACK_MS, listed } from "./core.js";
+import { INNER_HEADER, ownAddress, sentAnswer, strangersHeaders } from "./inner.js";
+import { lookedAt } from "./leaks.js";
+import { piecesFrom, withoutKey } from "./small.js";
+import { dropped } from "./view.js";
+
+export interface WorkerEnv {
+    CANTIC_SITE_KEY?: string;
+    CANTIC_ENDPOINT?: string;
+    /** Addresses that are never handed over, separated by commas: "/api/,/account". */
+    CANTIC_NEVER?: string;
+    CANTIC_SCANNERS?: string;
+    /** Names of cookies whose requests are never handed over, separated by commas. */
+    CANTIC_SESSION_COOKIES?: string;
+    /** "off" leaves the website's own addresses alone: nobody is held. */
+    CANTIC_HUNT?: string;
+    /** "off" looks at the first 128 KB of what is sent and no further. On Cloudflare's free plan a request may take ten milliseconds, and large uploads take about that. */
+    CANTIC_FOLLOW?: string;
+    CANTIC_LOG?: string;
+}
+
+export interface WorkerDecoyOptions extends Partial<DecoyOptions> {
+    /** How to reach the real site. Defaults to passing the request on to the origin. A Worker that is the site itself answers here, with all that it was given. */
+    origin?: (request: Request, env: any, ctx: any) => Response | Promise<Response>;
+    /** Whether the rest of what is sent is looked at as well where it is longer than 128 KB (the CANTIC_FOLLOW setting does the same). */
+    follow?: boolean;
+}
+
+/** The part of Cloudflare's HTMLRewriter this file uses. */
+interface Rewriter {
+    on(selector: string, handlers: { element(element: { append(content: string, options: { html: boolean }): void }): void }): Rewriter;
+    transform(response: Response): Response;
+}
+
+export interface WorkerContext {
+    waitUntil?(task: Promise<unknown>): void;
+}
+
+/**
+ * A request as the website is given it, where the plugin has to see the rest of what is sent with it before that. It breaks off where the plugin
+ * says so, and wasEnded says whether it did.
+ */
+function followedBy(request: Request, { known, look }: Follow): { request: Request; wasEnded: () => boolean } {
+    const length = Number(request.headers.get("content-length") ?? "");
+    const isSaid = Number.isInteger(length) && length > 0;
+    const { FixedLengthStream: OfLength } = globalThis as { FixedLengthStream?: new (length: number) => TransformStream<Uint8Array, Uint8Array> };
+    // A website that was told how much there is to come still is.
+    const { readable, writable } = isSaid && OfLength !== undefined ? new OfLength(length) : new TransformStream<Uint8Array, Uint8Array>();
+    const to = writable.getWriter();
+    // A body that breaks off ends there for Cloudflare as if that was all of it, and the website would take it for whole. This ends the request itself.
+    const stop = new AbortController();
+    let isEnded = false;
+    /** What the website is not given before it was looked at. */
+    let keptBack: Uint8Array[] = [];
+    let due: ReturnType<typeof setTimeout> | undefined;
+    const give = (isCaught: boolean | null) => {
+        if (isCaught === null) {
+            // Whoever sends little pieces may wait for what the website says to them.
+            due ??= setTimeout(() => give(look(new Uint8Array(0), false, true)), KEPT_BACK_MS);
+            return;
+        }
+        clearTimeout(due);
+        due = undefined;
+        const pieces = isCaught ? [] : keptBack;
+        keptBack = [];
+        if (isCaught) {
+            isEnded = true;
+            stop.abort(new Error("Cantic Decoy: what is sent here goes no further."));
+            void to.abort(stop.signal.reason).catch(() => undefined);
+        }
+        pieces.forEach((piece) => void to.write(piece).catch(() => undefined));
+    };
+    const pass = async () => {
+        const pieces = piecesFrom(request.body as ReadableStream<Uint8Array>, isSaid);
+        let [at, isThrough] = [0, false];
+        for (;;) {
+            const { done, value: piece = new Uint8Array(0) } = await pieces.read();
+            if (isEnded) {
+                return;
+            }
+            const later = piece.subarray(Math.max(0, known - at));
+            at += piece.length;
+            if (piece.length > 0) {
+                keptBack.push(piece);
+            }
+            // Whoever was told how much there is to come takes it for whole with its last byte, and does not wait for its end.
+            const isLast = done || (isSaid && at >= length);
+            if (!isThrough && (later.length > 0 || isLast)) {
+                give(look(later, isLast));
+            } else {
+                give(false);
+            }
+            isThrough ||= isLast;
+            if (done) {
+                await (isEnded ? undefined : to.close());
+                return;
+            }
+            await to.ready;
+        }
+    };
+    void pass().catch((error: unknown) => {
+        // Whoever sent it is gone in the middle of it.
+        stop.abort(error);
+        return to.abort(error).catch(() => undefined);
+    });
+    const signal = request.signal === undefined || AbortSignal.any === undefined ? stop.signal : AbortSignal.any([request.signal, stop.signal]);
+    return { request: new Request(request, { body: readable, signal, duplex: "half" } as RequestInit), wasEnded: () => isEnded };
+}
+
+export function withDecoy(options: WorkerDecoyOptions = {}) {
+    let decoy: Decoy | null = null;
+    const sayWithoutKey = withoutKey(options.warn);
+    return {
+        async fetch(request: Request, env: WorkerEnv = {}, ctx?: WorkerContext): Promise<Response> {
+            const origin = async (incoming: Request): Promise<Response> => (options.origin === undefined ? fetch(incoming) : options.origin(incoming, env, ctx));
+            const siteKey = options.siteKey ?? env.CANTIC_SITE_KEY ?? "";
+            if (siteKey.trim() === "") {
+                sayWithoutKey();
+                return origin(request);
+            }
+            /** A page with the ways into the maze in it, as everybody is shown it. */
+            const withTunnels = async (page: Response): Promise<Response> => {
+                const RewriterClass = (globalThis as { HTMLRewriter?: new () => Rewriter }).HTMLRewriter;
+                const tunnels = decoy !== null && RewriterClass !== undefined && (page.headers.get("content-type") ?? "").includes("text/html") ? await decoy.tunnelsHtml() : "";
+                return tunnels === "" || RewriterClass === undefined ? page : new RewriterClass().on("body", { element: (body) => body.append(tunnels, { html: true }) }).transform(page);
+            };
+            let mazeResponse: Response | null = null;
+            let context: DecoyContext = {};
+            try {
+                decoy ??= createDecoy({
+                    kind: "cloudflare",
+                    ...options,
+                    siteKey,
+                    endpoint: options.endpoint ?? env.CANTIC_ENDPOINT,
+                    never: options.never ?? listed(env.CANTIC_NEVER),
+                    sessionCookies: options.sessionCookies ?? listed(env.CANTIC_SESSION_COOKIES),
+                    scanners: options.scanners ?? listed(env.CANTIC_SCANNERS),
+                    hunt: options.hunt ?? huntSetting(env.CANTIC_HUNT),
+                    log: options.log ?? env.CANTIC_LOG === "1",
+                });
+                const waitUntil = typeof ctx?.waitUntil === "function" ? (task: Promise<unknown>) => ctx.waitUntil?.(task) : undefined;
+                // The website is behind this Worker: it is asked directly.
+                const own = async (pathname: string, search = "") => {
+                    try {
+                        const address = ownAddress(new URL(request.url), pathname, search);
+                        if (address === null) {
+                            return null;
+                        }
+                        const asked = await origin(new Request(address, { headers: { "user-agent": request.headers.get("user-agent") ?? "" }, redirect: "manual" }));
+                        dropped(asked.body);
+                        return asked.status;
+                    } catch {
+                        return null;
+                    }
+                };
+                // What an outsider is shown: the website's answer to what a stranger's request says.
+                const outside: DecoyContext["outside"] = async (pathname, method, search, as) => {
+                    const address = ownAddress(new URL(request.url), pathname, search);
+                    try {
+                        if (address === null) {
+                            return null;
+                        }
+                        const shown = await origin(new Request(address, { method, headers: strangersHeaders(request.headers, as), redirect: "manual" }));
+                        // A stranger's page has the ways into the maze in it.
+                        return method === "GET" ? await withTunnels(shown) : shown;
+                    } catch {
+                        return null;
+                    }
+                };
+                const send: DecoyContext["send"] = (pathname, type, body, as, action) =>
+                    sentAnswer(new URL(request.url), pathname, type, body, as, action, "", request.headers, ((address: string, init: RequestInit) => {
+                        // Behind a Worker nothing has to be let past the plugin.
+                        const headers = new Headers(init.headers);
+                        headers.delete(INNER_HEADER);
+                        return origin(new Request(address, { ...init, headers }));
+                    }) as typeof fetch);
+                // A Worker is told whose request it is by Cloudflare itself.
+                const clientIp = request.headers.get("cf-connecting-ip") ?? "";
+                context = { clientIp, vouched: clientIp !== "", waitUntil, own, outside, send, answers: true };
+                mazeResponse = await decoy.handle(request, context);
+            } catch {
+                // Whatever goes wrong here, the site itself must keep working.
+                return origin(request);
+            }
+            if (mazeResponse !== null) {
+                return mazeResponse;
+            }
+
+            const url = new URL(request.url);
+            const isRobots = request.method === "GET" && url.pathname === "/robots.txt";
+            // "It is as it was when you last asked" is said of the website's own file, and not of what is added to it.
+            const plain = new Headers(request.headers);
+            ["if-none-match", "if-modified-since", "range"].forEach((name) => plain.delete(name));
+            const follow = (options.follow ?? env.CANTIC_FOLLOW !== "off") ? decoy.follow(context) : null;
+            const followed = follow === null || request.body === null ? null : followedBy(request, follow);
+            const response = await origin(isRobots ? new Request(request, { headers: plain }) : (followed?.request ?? request)).catch((error: unknown) => {
+                if (followed?.wasEnded() === true) {
+                    return new Response(null, { status: 400 });
+                }
+                throw error;
+            });
+            // It has not gone out yet: where it is the maze's to answer after all, it does.
+            const instead = await decoy.instead(request, context, response.status);
+            if (instead !== null) {
+                dropped(response.body);
+                return instead;
+            }
+            const look = decoy.lookAt(context);
+            const looked = look === null ? null : lookedAt(response, look).catch(() => null);
+            if (looked !== null && look?.isSample === true) {
+                // It is only to be known what it says: nobody waits for that.
+                context.waitUntil?.(looked);
+            }
+            const other = look?.isSample === true ? null : await looked;
+            if (other !== null) {
+                dropped(response.body);
+                return other;
+            }
+            // How the website answered is told to the plugin, which counts it for a program.
+            const told = decoy.answered(request, context, response.status, response.headers.getSetCookie(), response.headers.has("www-authenticate"), response.headers.get("content-type") ?? "");
+            ctx?.waitUntil?.(told);
+            // Whatever else the website says of it, that it moved or that it cannot be had, is said as it is.
+            if (isRobots && (response.status === 200 || response.status === 404 || response.status === 410)) {
+                // A site without a robots.txt still gets one that points into the maze.
+                const original = response.ok ? await response.text() : "";
+                const merged = await decoy.robots(original);
+                if (merged === original) {
+                    return response.ok ? new Response(original, response) : response;
+                }
+                if (!response.ok) {
+                    dropped(response.body);
+                }
+                return new Response(merged, { status: 200, headers: { "content-type": "text/plain; charset=utf-8" } });
+            }
+
+            return request.method === "GET" ? withTunnels(response) : response;
+        },
+    };
+}
+
+export default withDecoy();

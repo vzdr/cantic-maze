@@ -1,0 +1,122 @@
+{
+  "name": "@cantic/decoy",
+  "version": "0.10.0",
+  "description": "Shuts whoever hunts your website for a way in out of it, without telling them, and leads them into a maze of fakes. Visitors never notice.",
+  "keywords": [
+    "security",
+    "deception",
+    "honeypot",
+    "ai-agents",
+    "nextjs",
+    "express",
+    "cloudflare-workers",
+    "middleware"
+  ],
+  "homepage": "https://maze.cantic.ai",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vzdr/cantic-decoy.git"
+  },
+  "bugs": "https://github.com/vzdr/cantic-decoy/issues",
+  "author": "Cantic Ltd",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": [
+    "./dist/start.js",
+    "./dist/cjs/start.js"
+  ],
+  "files": [
+    "dist"
+  ],
+  "main": "./dist/cjs/core.js",
+  "types": "./dist/cjs/core.d.ts",
+  "typesVersions": {
+    "*": {
+      "next": [
+        "./dist/cjs/next.d.ts"
+      ],
+      "node": [
+        "./dist/cjs/node.d.ts"
+      ],
+      "start": [
+        "./dist/cjs/start.d.ts"
+      ],
+      "cloudflare": [
+        "./dist/cjs/cloudflare.d.ts"
+      ]
+    }
+  },
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/core.d.ts",
+        "default": "./dist/core.js"
+      },
+      "require": {
+        "types": "./dist/cjs/core.d.ts",
+        "default": "./dist/cjs/core.js"
+      }
+    },
+    "./next": {
+      "import": {
+        "types": "./dist/next.d.ts",
+        "default": "./dist/next.js"
+      },
+      "require": {
+        "types": "./dist/cjs/next.d.ts",
+        "default": "./dist/cjs/next.js"
+      }
+    },
+    "./cloudflare": {
+      "import": {
+        "types": "./dist/cloudflare.d.ts",
+        "default": "./dist/cloudflare.js"
+      },
+      "require": {
+        "types": "./dist/cjs/cloudflare.d.ts",
+        "default": "./dist/cjs/cloudflare.js"
+      }
+    },
+    "./node": {
+      "import": {
+        "types": "./dist/node.d.ts",
+        "default": "./dist/node.js"
+      },
+      "require": {
+        "types": "./dist/cjs/node.d.ts",
+        "default": "./dist/cjs/node.js"
+      }
+    },
+    "./start": {
+      "import": {
+        "types": "./dist/start.d.ts",
+        "default": "./dist/start.js"
+      },
+      "require": {
+        "types": "./dist/cjs/start.d.ts",
+        "default": "./dist/cjs/start.js"
+      }
+    }
+  },
+  "scripts": {
+    "rules": "node scripts/rules.mjs",
+    "compare": "npm run build && node demo/next-shop.mjs .next-shop && node demo/worker-shop.mjs .worker-shop && node demo/compare.mjs RESULTS.md .next-shop .worker-shop",
+    "real": "npm run build && node demo/real.mjs",
+    "titles": "npm run build && node demo/titles.mjs",
+    "readers": "npm run build && npm install --prefix .readers --no-save --no-audit --no-fund express@5 express4@npm:express@4 multer@2 busboy@1 formidable@3 multiparty@4 co-body@6 fastify@5 hono@5 json5@2 && node demo/readers.mjs .readers",
+    "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json && tsc -p tsconfig.cjs.json && node scripts/mark-runnable.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0",
+    "vitest": "^5.1.2"
+  },
+  "bin": {
+    "cantic-decoy": "./dist/cli.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

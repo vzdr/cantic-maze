@@ -1,0 +1,6 @@
+{
+    "extends": "./tsconfig.json",
+    "compilerOptions": { "rootDir": "src", "outDir": "dist/cjs", "module": "CommonJS", "moduleResolution": "node10" },
+    "include": ["src"],
+    "exclude": ["src/cli.ts", "src/project.ts", "src/wiring.ts", "src/code.ts", "src/changes.ts", "src/folders.ts", "src/manifest.ts", "src/scripts.ts"]
+}
