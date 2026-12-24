@@ -3,8 +3,8 @@
 
 import { describe, expect, it } from "vitest";
 
-import { withDecoy } from "../src/cloudflare.js";
-import { createDecoy, type DecoyContext, type Pack } from "../src/core.js";
+import { withMaze } from "../src/cloudflare.js";
+import { createMaze, type MazeContext, type Pack } from "../src/core.js";
 import { isNobodys, wasToldOf } from "../src/hunt.js";
 import { isLookedThrough, lookedAt, lootIn, mayHoldLoot } from "../src/leaks.js";
 import { ENDPOINT, fakeMaze, mazeCalls, pack, quiet, settled, SITE_KEY, visit, warmed, within } from "./helpers.js";
@@ -40,11 +40,11 @@ const usual: Says = ({ pathname, searchParams }, isSignedIn) => {
     }
 };
 
-function shop(says: Says = usual, current: Partial<Pack> = {}, options: Partial<Parameters<typeof createDecoy>[0]> = {}) {
+function shop(says: Says = usual, current: Partial<Pack> = {}, options: Partial<Parameters<typeof createMaze>[0]> = {}) {
     let clock = 1_800_000_000_000;
     const maze = fakeMaze(pack({ lets: true, ...current }));
     maze.mazeResponse = () => Response.json({ pass: true });
-    const decoy = warmed(createDecoy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, now: () => clock, ...quiet, ...options }));
+    const plugin = warmed(createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, now: () => clock, ...quiet, ...options }));
     const reached: string[] = [];
     const looked: string[] = [];
     const answer = (url: URL, isSignedIn: boolean) => {
@@ -53,17 +53,17 @@ function shop(says: Says = usual, current: Partial<Pack> = {}, options: Partial<
     };
     const ask = async (from: string, address: string, headers: Record<string, string> = TOOL, method = "GET", body?: string) => {
         const request = visit(address, headers, method, body);
-        const context: DecoyContext = { clientIp: from, answers: true, own: async (pathname, search = "") => answer(new URL(pathname + search, request.url), false).status, outside: async (pathname, _method, search) => answer(new URL(pathname + search, request.url), false) };
-        const instead = await decoy.handle(request, context);
+        const context: MazeContext = { clientIp: from, answers: true, own: async (pathname, search = "") => answer(new URL(pathname + search, request.url), false).status, outside: async (pathname, _method, search) => answer(new URL(pathname + search, request.url), false) };
+        const instead = await plugin.handle(request, context);
         if (instead !== null) {
             return { by: "plugin", status: instead.status, text: await instead.text() };
         }
         const isSignedIn = /good/.test(`${headers.cookie} ${headers.authorization} ${headers["x-api-key"]}`);
         const shown = answer(new URL(request.url), isSignedIn);
         reached.push(`${method} ${address}`);
-        const look = decoy.lookAt(context);
+        const look = plugin.lookAt(context);
         const other = look === null ? null : (looked.push(address), await lookedAt(shown, look));
-        await decoy.answered(request, context, other?.status ?? shown.status);
+        await plugin.answered(request, context, other?.status ?? shown.status);
         return other === null ? { by: "shop", status: shown.status, text: await shown.text() } : { by: "plugin", status: other.status, text: await other.text() };
     };
     const told = () => maze.calls.filter((call) => call.path === "/v1/door").map((call) => call.body);
@@ -76,7 +76,7 @@ function shop(says: Says = usual, current: Partial<Pack> = {}, options: Partial<
             }
         }
     };
-    return { ask, decoy, maze, reached, looked, told, customers, pass: (ms: number) => (clock += ms) };
+    return { ask, plugin, maze, reached, looked, told, customers, pass: (ms: number) => (clock += ms) };
 }
 
 const KNOWS = { doors: { knows: true } };
@@ -610,13 +610,13 @@ describe("the same server, where the plugin does not see how the website answere
     function start() {
         const maze = fakeMaze(pack(KNOWS));
         maze.mazeResponse = () => Response.json({ pass: true });
-        const decoy = warmed(createDecoy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, ...quiet }));
+        const plugin = warmed(createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, ...quiet }));
         /** Whether the website was given a request, and answered it itself. */
         const isTheirs = async (address: string, headers: Record<string, string>, method = "GET", body?: string) => {
             const request = visit(address, headers, method, body);
             let isGiven = false;
             const answer = () => Response.json({}, { status: headers.cookie === undefined ? 401 : 200 });
-            const shown = await decoy.handle(request, { clientIp: "198.51.100.70", outside: async () => Response.json({}, { status: 401 }), through: async () => ((isGiven = true), answer()) });
+            const shown = await plugin.handle(request, { clientIp: "198.51.100.70", outside: async () => Response.json({}, { status: 401 }), through: async () => ((isGiven = true), answer()) });
             return shown === null || isGiven;
         };
         const tricks = async () => {
@@ -669,12 +669,12 @@ describe("an answer that is only looked at to know what it says", () => {
         const maze = fakeMaze(pack(KNOWS));
         maze.mazeResponse = () => Response.json({ pass: true });
         const later: Promise<unknown>[] = [];
-        const worker = withDecoy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, origin: async () => slowly(), ...quiet });
-        const decoy = createDecoy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, ...quiet });
-        await Promise.all([worker.fetch(visit("/", { ...BROWSER, "cf-connecting-ip": "198.51.100.99" }), {}), decoy.matches("/")]);
+        const worker = withMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, origin: async () => slowly(), ...quiet });
+        const plugin = createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, ...quiet });
+        await Promise.all([worker.fetch(visit("/", { ...BROWSER, "cf-connecting-ip": "198.51.100.99" }), {}), plugin.matches("/")]);
         const ways: Record<string, () => Promise<Response | null>> = {
             "on Cloudflare": () => worker.fetch(visit("/api/customers", { ...BROWSER, "cf-connecting-ip": "198.51.100.7" }), {}, { waitUntil: (task) => void later.push(task) }),
-            "sent on": () => decoy.handle(visit("/api/customers", BROWSER), { clientIp: "198.51.100.7", answers: true, through: async () => slowly(), waitUntil: (task) => void later.push(task) }),
+            "sent on": () => plugin.handle(visit("/api/customers", BROWSER), { clientIp: "198.51.100.7", answers: true, through: async () => slowly(), waitUntil: (task) => void later.push(task) }),
         };
         for (const [where, ask] of Object.entries(ways)) {
             const [before, started] = [maze.calls.filter((call) => call.path === "/v1/door").length, performance.now()];
@@ -700,11 +700,11 @@ describe("on a platform that does not show the plugin the answers", () => {
     it("a tool's request goes to the website once, and what comes back is looked at before it goes on", async () => {
         const maze = fakeMaze(pack(KNOWS));
         maze.mazeResponse = () => Response.json({ pass: true });
-        const decoy = warmed(createDecoy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, ...quiet }));
+        const plugin = warmed(createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, ...quiet }));
         const sent: string[] = [];
-        const ask = (address: string, headers: Record<string, string>, more: Partial<DecoyContext> = {}, from = "203.0.113.9") => {
+        const ask = (address: string, headers: Record<string, string>, more: Partial<MazeContext> = {}, from = "203.0.113.9") => {
             const request = visit(address, headers);
-            return decoy.handle(request, { clientIp: from, outside: async () => new Response("{}", { status: 404 }), through: async () => (sent.push(address), Response.json(usual(new URL(request.url), false)[1])), ...more });
+            return plugin.handle(request, { clientIp: from, outside: async () => new Response("{}", { status: 404 }), through: async () => (sent.push(address), Response.json(usual(new URL(request.url), false)[1])), ...more });
         };
         expect((await ask("/api/customers", TOOL))?.status).toBe(401);
         expect(sent).toEqual(["/api/customers"]);

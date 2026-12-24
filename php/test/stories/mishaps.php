@@ -3,7 +3,7 @@
 // comes by while a new version of the website is broken. Who is held for that, and for how long, is played for both languages (vectors.mjs, "mishaps"). This
 // is what PHP has of its own in it: how little of it is written down, and how seldom, and what the service is told.
 
-namespace Cantic\Decoy;
+namespace Cantic\Maze;
 
 $clock = 1800000000;
 $isBroken = false;
@@ -221,13 +221,13 @@ foreach ([true, false] as $isRight) {
     [$site, $words] = [$inOffice(true, $inWordPress), 0];
     $waits = [];
     foreach ([$ana, $luis, $office] as $who) {
-        $waits[] = $site->decoy()->awaitsWord(new Request('GET', '/', $who, '192.0.2.82'));
+        $waits[] = $site->maze()->awaitsWord(new Request('GET', '/', $who, '192.0.2.82'));
     }
     check('where the website can say so at once it is asked of nobody but a colleague who is held, at whatever address: ' . ($isRight ? 'right' : 'wrong'), [$waits, $words, $site->ask('192.0.2.82', '/api/news', $ana), $words, count($keptAs($site, 'h')), $site->ask('192.0.2.82', '/pricing?x=1', $ana)], [[true, false, false], 0, $isRight ? 'shop' : 'plugin', 1, $isRight ? 0 : 1, $isRight ? 'shop' : 'plugin']);
 }
 $words = 0;
 $site = $shop(['doors' => ['knows' => true]], $inWordPress, $opens);
-check('and never of whoever is not held', [$site->ask('192.0.2.82', '/api/news', $ana), $site->decoy()->awaitsWord(new Request('GET', '/', $ana, '192.0.2.82')), $words], ['shop', false, 0]);
+check('and never of whoever is not held', [$site->ask('192.0.2.82', '/api/news', $ana), $site->maze()->awaitsWord(new Request('GET', '/', $ana, '192.0.2.82')), $words], ['shop', false, 0]);
 
 // ---- a system with a key of its own
 

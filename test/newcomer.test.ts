@@ -1,11 +1,17 @@
 // What somebody found who put it on a company's website for the first time, with nothing but its README to go by.
 // Each test here says what should be so, and failed when it was written.
 
+import * as http from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { FROM_A_PAGE, mazeCalls, type OnNode, onNode, pack, settled, type Shop, shut, SITE_KEY } from "./helpers.js";
+import { withMaze } from "../src/cloudflare.js";
+import { mazeProxy } from "../src/next.js";
+import { mazeNode } from "../src/node.js";
+
+import { ENDPOINT, fakeMaze, FROM_A_PAGE, mazeCalls, type OnNode, onNode, pack, quiet, settled, type Shop, shut, SITE_KEY } from "./helpers.js";
 
 const JSON_TYPE = { "content-type": "application/json" };
 const [APP, PYTHON, CURL, PARTNER] = ["AcmeApp/5.2 (iPhone; iOS 26.1)", "python-requests/2.32.3", "curl/8.7.1", "Office-Sync/3.0"].map((name) => ({ "user-agent": name, accept: "*/*" }));
@@ -246,5 +252,47 @@ describe("whoever wants to see first what it would do", () => {
         expect(asked.map(({ set }) => set)).toEqual([said]);
         await ask("/api/products?id=1%27+OR+%271%27%3D%271", CURL);
         expect((await ask("/api/customers", CURL)).status).toBe(hunt === undefined || hunt === true ? 401 : 200);
+    });
+});
+
+describe("a website that is live with the plugin, and has no key where it runs", () => {
+    const CHECK = "/.well-known/cantic-decoy-check-0123456789abcdef";
+    const SAID = "cantic-maze: no key";
+    const OTHERS = ["/", "/.env", "/.well-known/security.txt", "/.well-known/cantic", "/api/customers?of=/.well-known/cantic-decoy-check-0123456789abcdef"];
+    const quietly = { siteKey: "", warn: () => undefined };
+
+    it("says so to our service's check, and is as if it were not there to everything else: on a server in Node", async () => {
+        const plugin = mazeNode(quietly);
+        const server = http.createServer((req, res) => void plugin(req, res, () => res.writeHead(404).end("the website's own")));
+        await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+        const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+        try {
+            const said = await fetch(at + CHECK);
+            expect([said.status, await said.text(), said.headers.get("cache-control")]).toEqual([200, SAID, "no-store"]);
+            for (const other of OTHERS) {
+                expect(await (await fetch(at + other)).text(), other).toBe("the website's own");
+            }
+        } finally {
+            server.close();
+        }
+    });
+
+    it("says so on Next.js as well, and at Cloudflare", async () => {
+        const next = mazeProxy(quietly);
+        const worker = withMaze({ ...quietly, origin: async () => new Response("the website's own", { status: 404 }) });
+        const asked = (path: string) => new Request(`https://shop.example.com${path}`);
+        expect(await (await next(asked(CHECK)))?.text()).toBe(SAID);
+        expect(await (await worker.fetch(asked(CHECK))).text()).toBe(SAID);
+        for (const other of OTHERS) {
+            expect(await next(asked(other)), other).toBeUndefined();
+            expect(await (await worker.fetch(asked(other))).text(), other).toBe("the website's own");
+        }
+    });
+
+    it("says nothing of the kind once it has its key", async () => {
+        const maze = fakeMaze(pack());
+        const plugin = mazeProxy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, ...quiet });
+        const answer = await plugin(new Request(`https://shop.example.com${CHECK}`));
+        expect(answer === undefined ? "" : await answer.text()).not.toContain(SAID);
     });
 });

@@ -15,7 +15,7 @@ import * as zlib from "node:zlib";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { decoyNode } from "../src/node.js";
+import { mazeNode } from "../src/node.js";
 import { ENDPOINT, fakeMaze, pack, quiet, settled, SITE_KEY } from "./helpers.js";
 
 const WORD = "zzbluebirdzz";
@@ -40,7 +40,7 @@ async function readAll(req: IncomingMessage): Promise<string> {
 function shop(listen: (server: Server) => void) {
     const maze = fakeMaze(pack({ traps: ["/.env"], site: "https://shop.example" }));
     maze.mazeResponse = () => Response.json({ pass: true });
-    const middleware = decoyNode({ siteKey: SITE_KEY, endpoint: ENDPOINT, trustProxy: true, ...quiet });
+    const middleware = mazeNode({ siteKey: SITE_KEY, endpoint: ENDPOINT, trustProxy: true, ...quiet });
     // The maze service is made up, and the shop's questions to itself are real.
     const really = globalThis.fetch;
     globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => (String(input).startsWith(ENDPOINT) ? maze.fetch(input, init) : really(input, init))) as typeof fetch;
@@ -143,7 +143,7 @@ describe("a held visitor's requests, written by hand", () => {
         expect(given.filter((all) => all.includes(WORD)).slice(0, 3)).toEqual([]);
         expect(given.filter((all) => /session=|authorization|x-anything/i.test(all)).slice(0, 3)).toEqual([]);
         // Nor does the website's code hear which of them are questions of the plugin's own: it may show a visitor all it was sent.
-        expect(given.filter((all) => /x-decoy/i.test(all)).slice(0, 3)).toEqual([]);
+        expect(given.filter((all) => /x-plugin/i.test(all)).slice(0, 3)).toEqual([]);
         // Nothing but reading ever got there, but for a sign-in that is wrong.
         const changing = given.map((all) => JSON.parse(all) as [string, string]).filter(([method]) => !["GET", "HEAD", "OPTIONS"].includes(method));
         expect(new Set(changing.map(([method, url]) => `${method} ${url}`))).toEqual(new Set(["POST /api/login", "POST /login"]));
@@ -155,7 +155,7 @@ describe("a held visitor's requests, written by hand", () => {
     }, 60_000);
 
     it("bring nothing to a website that listens at a file, and are not asked about at anybody else's door", async () => {
-        const socketPath = path.join(os.tmpdir(), `decoy-${process.pid}.sock`);
+        const socketPath = path.join(os.tmpdir(), `plugin-${process.pid}.sock`);
         const { given } = shop((server) => server.listen(socketPath));
         await settled();
         const to = { path: socketPath };
@@ -174,7 +174,7 @@ describe("a held visitor's requests, written by hand", () => {
         // It was looked up that no nginx stands in front: then its own word is not said.
         const maze = fakeMaze(pack({ traps: ["/.env"], site: "https://shop.example", accel: "seen", headers: {} }));
         maze.mazeResponse = () => Response.json({ pass: false, status: 200, headers: [["content-type", "text/plain"]], bodyBase64: btoa("made up") });
-        const middleware = decoyNode({ siteKey: SITE_KEY, endpoint: ENDPOINT, trustProxy: true, ...quiet });
+        const middleware = mazeNode({ siteKey: SITE_KEY, endpoint: ENDPOINT, trustProxy: true, ...quiet });
         const really = globalThis.fetch;
         globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => (String(input).startsWith(ENDPOINT) ? maze.fetch(input, init) : really(input, init))) as typeof fetch;
         const LONG = `<h1>Shop</h1>${"<p>gloves</p>".repeat(500)}`;
@@ -223,7 +223,7 @@ describe("a held visitor's requests, written by hand", () => {
     it("are recognised over HTTP/2 as well", async () => {
         const maze = fakeMaze(pack());
         maze.mazeResponse = () => Response.json({ pass: true });
-        const middleware = decoyNode({ siteKey: SITE_KEY, endpoint: ENDPOINT, trustProxy: true, fetch: ((input, init) => (String(input).startsWith(ENDPOINT) ? maze.fetch(input, init) : Promise.resolve(new Response("<h1>as a stranger</h1>", { headers: { "content-type": "text/html" } })))) as typeof fetch, ...quiet });
+        const middleware = mazeNode({ siteKey: SITE_KEY, endpoint: ENDPOINT, trustProxy: true, fetch: ((input, init) => (String(input).startsWith(ENDPOINT) ? maze.fetch(input, init) : Promise.resolve(new Response("<h1>as a stranger</h1>", { headers: { "content-type": "text/html" } })))) as typeof fetch, ...quiet });
         const given: string[] = [];
         const server = http2.createServer((req, res) => {
             void middleware(req as unknown as IncomingMessage, res as never, () => {

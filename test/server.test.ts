@@ -1,4 +1,4 @@
-// A web server that is made with the plugin in front of it (decoyServer in node.ts), what Fastify hands to whoever makes its server, and a framework that puts parts of its own in the place of Node's.
+// A web server that is made with the plugin in front of it (mazeServer in node.ts), what Fastify hands to whoever makes its server, and a framework that puts parts of its own in the place of Node's.
 
 import { createServer, type IncomingMessage, request, type Server, type ServerResponse } from "node:http";
 import * as http2 from "node:http2";
@@ -7,7 +7,7 @@ import type { AddressInfo } from "node:net";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { decoyServer } from "../src/node.js";
+import { mazeServer } from "../src/node.js";
 import { answer, ENDPOINT, fakeMaze, mazeCalls, quiet, SITE_KEY, settled } from "./helpers.js";
 
 const open: { close(): unknown }[] = [];
@@ -31,7 +31,7 @@ describe("a web server made with the plugin in front", () => {
     it("answers as the website does, and has everything looked at before that", async () => {
         const { maze, options } = own();
         const reached: string[] = [];
-        const server = decoyServer((req: IncomingMessage, res: ServerResponse) => {
+        const server = mazeServer((req: IncomingMessage, res: ServerResponse) => {
             let sent = "";
             req.on("data", (piece: Buffer) => (sent += piece.toString())).on("end", () => (reached.push(`${req.method} ${req.url}`), res.end(`the website's own ${sent}`)));
         }, {}, options);
@@ -47,21 +47,21 @@ describe("a web server made with the plugin in front", () => {
     it("is set as Node sets one where nothing is said, and as it is told otherwise", () => {
         const settings = ({ keepAliveTimeout, requestTimeout, timeout, maxRequestsPerSocket, headersTimeout }: Server) => ({ keepAliveTimeout, requestTimeout, timeout, maxRequestsPerSocket, headersTimeout });
         const { options } = own();
-        const plain = decoyServer(() => undefined, undefined, options);
+        const plain = mazeServer(() => undefined, undefined, options);
         expect(settings(plain)).toEqual(settings(createServer()));
         expect(plain.listenerCount("request")).toBe(1);
         // What Fastify hands over where its owner says nothing. A load balancer keeps a connection for a minute: a server that ends it after five seconds loses what is on its way there.
-        const fastifys = { connectionTimeout: 0, keepAliveTimeout: 72_000, maxRequestsPerSocket: 0, requestTimeout: 0, http2SessionTimeout: 72_000, bodyLimit: 1_048_576, serverFactory: decoyServer };
-        expect(settings(decoyServer(() => undefined, fastifys, options))).toEqual({ ...settings(createServer()), keepAliveTimeout: 72_000, requestTimeout: 0 });
-        expect(settings(decoyServer(() => undefined, { connectionTimeout: 20_000, requestTimeout: 30_000, maxRequestsPerSocket: 1000, http: { headersTimeout: 9000 } }, options))).toMatchObject({ timeout: 20_000, requestTimeout: 30_000, maxRequestsPerSocket: 1000, headersTimeout: 9000 });
+        const fastifys = { connectionTimeout: 0, keepAliveTimeout: 72_000, maxRequestsPerSocket: 0, requestTimeout: 0, http2SessionTimeout: 72_000, bodyLimit: 1_048_576, serverFactory: mazeServer };
+        expect(settings(mazeServer(() => undefined, fastifys, options))).toEqual({ ...settings(createServer()), keepAliveTimeout: 72_000, requestTimeout: 0 });
+        expect(settings(mazeServer(() => undefined, { connectionTimeout: 20_000, requestTimeout: 30_000, maxRequestsPerSocket: 1000, http: { headersTimeout: 9000 } }, options))).toMatchObject({ timeout: 20_000, requestTimeout: 30_000, maxRequestsPerSocket: 1000, headersTimeout: 9000 });
     });
 
     it("speaks HTTPS and HTTP/2 where it is told to", async () => {
         const { options } = own();
-        const kind = (its: Parameters<typeof decoyServer>[1]) => Object.getPrototypeOf(decoyServer(() => undefined, its, options)) as unknown;
+        const kind = (its: Parameters<typeof mazeServer>[1]) => Object.getPrototypeOf(mazeServer(() => undefined, its, options)) as unknown;
         const [plain, secure, two, both] = [createServer(), https.createServer(), http2.createServer(), http2.createSecureServer({})].map((server) => Object.getPrototypeOf(server) as unknown);
         expect([kind({}), kind({ https: null }), kind({ https: true }), kind({ https: {} }), kind({ http2: true }), kind({ http2: true, https: {} })].map((one) => [plain, secure, two, both].indexOf(one as object))).toEqual([0, 0, 1, 1, 2, 3]);
-        const server = decoyServer<http2.Http2Server>((_req: http2.Http2ServerRequest, res: http2.Http2ServerResponse) => void res.end("the website's own"), { http2: true, http2SessionTimeout: 50 }, options);
+        const server = mazeServer<http2.Http2Server>((_req: http2.Http2ServerRequest, res: http2.Http2ServerResponse) => void res.end("the website's own"), { http2: true, http2SessionTimeout: 50 }, options);
         open.push(server);
         await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
         const client = http2.connect(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
@@ -83,7 +83,7 @@ describe("a website on Remix 2, which puts a Headers of its own in the place of 
         const maze = fakeMaze();
         maze.mazeResponse = () => answer("SECRET=fake_123");
         const COOKIES = ["theme=dark; Path=/; Expires=Thu, 21 Oct 2027 07:28:00 GMT", "seen=1; Path=/"];
-        const server = decoyServer(
+        const server = mazeServer(
             (req: IncomingMessage, res: ServerResponse) => {
                 res.writeHead(req.url === "/" ? 200 : 404, [["content-type", "text/html"], ...COOKIES.map((line) => ["set-cookie", line])].flat());
                 res.end(`<!doctype html><html><body><h1>${req.url === "/" ? "The shop" : "Not found"}</h1></body></html>`);

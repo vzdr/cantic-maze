@@ -1,19 +1,24 @@
 // Node.js servers (Express, Connect, plain http): one line, before everything else.
 //
-//   app.use(decoyNode());                                     // reads CANTIC_SITE_KEY
-//   decoyServer(answer).listen(3000);                         // in place of createServer(answer)
+//   app.use(mazeNode());                                     // reads CANTIC_SITE_KEY
+//   mazeServer(answer).listen(3000);                         // in place of createServer(answer)
 
+import * as fs from "node:fs";
 import * as http from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import * as http2 from "node:http2";
 import * as https from "node:https";
+import * as os from "node:os";
+import * as path from "node:path";
 import * as stream from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeStream } from "node:stream/web";
 import * as zlib from "node:zlib";
 
 import { asksForASignIn, cookiesSetBy, typeOf } from "./answers.js";
-import { BODY_LIMIT, createDecoy, type Decoy, type DecoyContext, type DecoyOptions, type Follow, huntSetting, KEPT_BACK_MS, listed, proxiesInFront, reachedFrom, visitorBehind, visitorConnected } from "./core.js";
+import { BODY_LIMIT, createMaze, endpointFrom, type Maze, type MazeContext, type MazeOptions, type Follow, huntSetting, KEPT_BACK_MS, listed, proxiesInFront, reachedFrom, visitorBehind, visitorConnected } from "./core.js";
+import { createKeys, runsInCopies, ticketIn } from "./keys.js";
+import { numberHere, shelfHere } from "./shelf.js";
 import { INNER_HEADER, outsideAnswer, ownStatus, readOwnRobots, sentAnswer, strangersHeaders } from "./inner.js";
 import { hold, watch } from "./outgoing.js";
 import { isNoText } from "./reading.js";
@@ -22,7 +27,7 @@ import { LOOKED_AT } from "./sent.js";
 import { type Beginning, inProgram, isSeen, noteSeen, sentWithinMs, withoutKey } from "./small.js";
 import { originOf, type Stranger, type Website } from "./view.js";
 
-export interface NodeDecoyOptions extends Partial<DecoyOptions> {
+export interface NodeMazeOptions extends Partial<MazeOptions> {
     /**
      * How many proxies of your own stand in front of this server: true or 1 for one. The
      * visitor's address is then taken from what they add to X-Forwarded-For (the
@@ -212,9 +217,20 @@ function takeOut(req: IncomingMessage, name: string) {
 /** The methods a Request can be made with as they are. */
 const REQUEST_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
 
-export function decoyNode(options: NodeDecoyOptions = {}) {
-    let decoy: Decoy | null = null;
+export function mazeNode(options: NodeMazeOptions = {}) {
+    let plugin: Maze | null = null;
     const sayWithoutKey = withoutKey(options.warn);
+    const keys = createKeys({
+        siteKey: () => options.siteKey ?? process.env.CANTIC_SITE_KEY,
+        site: options.site ?? numberHere({ fs, path }),
+        endpoint: endpointFrom(options.endpoint ?? process.env.CANTIC_ENDPOINT),
+        fetch: options.fetch ?? ((input, init) => fetch(input, init)),
+        shelf: shelfHere({ fs, os, path }),
+        log: options.log ?? process.env.CANTIC_LOG === "1",
+        warn: options.warn,
+        isAtHome: process.env.NODE_ENV === "development",
+        isInCopies: runsInCopies((name) => process.env[name]),
+    });
     const program = inProgram();
     if (Object.keys(options).length > 0) {
         program.options ??= options;
@@ -242,12 +258,20 @@ export function decoyNode(options: NodeDecoyOptions = {}) {
     async function decide(req: IncomingMessage, res: ServerResponse, arrival: Arrival | undefined): Promise<boolean> {
         let isHeld = false;
         try {
-            const siteKey = options.siteKey ?? process.env.CANTIC_SITE_KEY ?? "";
-            if (siteKey.trim() === "") {
-                sayWithoutKey();
+            const siteKey = keys.now() || (await keys.look(), keys.now());
+            if (siteKey === "") {
+                const answer = await keys.answer((req.url ?? "/").split("?")[0] ?? "/", ticketIn((name) => [req.headers[name]].flat()[0]));
+                if (answer !== null) {
+                    res.writeHead(answer.status, Object.fromEntries(answer.headers)).end(await answer.text());
+                    return true;
+                }
+                void keys.ring();
+                if (!keys.isToCome) {
+                    sayWithoutKey();
+                }
                 return false;
             }
-            decoy ??= createDecoy({
+            plugin ??= createMaze({
                 kind: "node",
                 ...options,
                 siteKey,
@@ -274,32 +298,32 @@ export function decoyNode(options: NodeDecoyOptions = {}) {
             }
             const url = addressOf(req.url ?? "/", encrypted, name);
             const method = req.method ?? "GET";
-            if (await decoy.isInner(headers)) {
+            if (await plugin.isInner(headers)) {
                 // The plugin's own question. That it is one, the website's code is not told: it may show a visitor all it was sent.
                 takeOut(req, INNER_HEADER);
                 return false;
             }
-            const inner = await decoy.innerToken();
+            const inner = await plugin.innerToken();
 
             // This very server, where this request arrived.
             const at = listensAt(req);
             const self = at === null ? null : new URL(`${encrypted ? "https" : "http"}://${at.host}${at.port === "" ? "" : `:${at.port}`}`);
             const doAsk = options.fetch ?? askSelf({ http, https, stream, zlib }, NAMED.test(name) ? name : url.host, at?.listens, pressesOf(headers.get("accept-encoding")));
 
-            if (self !== null && method === "GET" && url.pathname === "/robots.txt" && (await decoy.hasRobotsEntrances())) {
+            if (self !== null && method === "GET" && url.pathname === "/robots.txt" && (await plugin.hasRobotsEntrances())) {
                 const original = await readOwnRobots(self, inner, headers, doAsk, options.fetch === undefined);
                 if (original === null) {
                     return false;
                 }
                 res.statusCode = 200;
                 res.setHeader("content-type", "text/plain; charset=utf-8");
-                res.end(await decoy.robots(original, { everything: true }));
+                res.end(await plugin.robots(original, { everything: true }));
                 return true;
             }
 
             const sent = () => arrival?.beginning() ?? Promise.resolve({ bytes: NOTHING, isWhole: true });
             // Only inside the hidden area is anything of it handed over (rule 2 in core.ts), and only where it is all there.
-            const inside = method !== "GET" && method !== "HEAD" && (await decoy.inside(url.pathname)) ? (await sent()).bytes : new Uint8Array(0);
+            const inside = method !== "GET" && method !== "HEAD" && (await plugin.inside(url.pathname)) ? (await sent()).bytes : new Uint8Array(0);
             const body = inside.length > BODY_LIMIT ? new Uint8Array(0) : inside;
             // Whose request it is. Behind the owner's own proxies that is what they say. Otherwise it
             // goes by who connected.
@@ -307,7 +331,7 @@ export function decoyNode(options: NodeDecoyOptions = {}) {
             const connected = req.socket.remoteAddress ?? "";
             const from = proxies > 0 ? visitorBehind(reachedFrom(headers.get("x-forwarded-for"), proxies), headers) : visitorConnected(connected, headers);
 
-            const website: Website & Pick<DecoyContext, "own"> =
+            const website: Website & Pick<MazeContext, "own"> =
                 self === null
                     ? {}
                     : {
@@ -329,24 +353,24 @@ export function decoyNode(options: NodeDecoyOptions = {}) {
             // A Request cannot carry every method a server may be sent: the method goes along beside it.
             const carried = REQUEST_METHODS.has(method.toUpperCase()) ? method : "GET";
             const asked = new Request(url, { method: carried, headers });
-            const context: DecoyContext = { ...from, ...website, connected, body, asStranger, sent, open: opened, waitUntil, target: req.url ?? "/", method, answers: true };
-            const response = await decoy.handle(asked, context);
+            const context: MazeContext = { ...from, ...website, connected, body, asStranger, sent, open: opened, waitUntil, target: req.url ?? "/", method, answers: true };
+            const response = await plugin.handle(asked, context);
             if (arrival !== undefined && req.destroyed && !req.complete) {
                 // The connection broke while somebody was still sending. The website would take the little that came for all there was.
                 return true;
             }
             if (response === null) {
-                if (arrival?.goesOn(decoy.follow(context)) === false) {
+                if (arrival?.goesOn(plugin.follow(context)) === false) {
                     return true;
                 }
-                const look = decoy.lookAt(context);
+                const look = plugin.lookAt(context);
                 if (look?.isSample === true) {
                     watch(res, look, zlib);
                 } else if (look !== null) {
                     hold(req, res, look, { http, zlib }, (to, instead) => sendWhole(to, instead, method));
                 }
                 // The website answers it itself: how it answered is told to the plugin, which counts it for a program.
-                const told = decoy;
+                const told = plugin;
                 res.once("finish", () => void told.answered(asked, context, res.statusCode, cookiesSetBy(res), asksForASignIn(res), typeOf(res)));
                 return false;
             }
@@ -411,7 +435,7 @@ export function decoyNode(options: NodeDecoyOptions = {}) {
 }
 
 /** What a web server is made with, by the names that Fastify has for it. */
-export interface DecoyServerSettings {
+export interface MazeServerSettings {
     http?: http.ServerOptions | null;
     https?: https.ServerOptions | http2.SecureServerOptions | boolean | null;
     http2?: boolean;
@@ -423,13 +447,13 @@ export interface DecoyServerSettings {
 }
 
 /**
- * A web server with the plugin in front of all that it answers: decoyServer(answer).listen(3000), in place of createServer(answer).listen(3000). its is what it is
- * made with. Fastify hands that to whoever makes its server, and then leaves all of it to them: Fastify({ serverFactory: decoyServer }) keeps what it would have set itself.
+ * A web server with the plugin in front of all that it answers: mazeServer(answer).listen(3000), in place of createServer(answer).listen(3000). its is what it is
+ * made with. Fastify hands that to whoever makes its server, and then leaves all of it to them: Fastify({ serverFactory: mazeServer }) keeps what it would have set itself.
  */
-export function decoyServer<Made = http.Server>(answer: (req: any, res: any) => unknown, its: DecoyServerSettings = {}, options: NodeDecoyOptions = {}): Made {
-    const decoy = decoyNode(options);
+export function mazeServer<Made = http.Server>(answer: (req: any, res: any) => unknown, its: MazeServerSettings = {}, options: NodeMazeOptions = {}): Made {
+    const plugin = mazeNode(options);
     // The website answers in a turn of its own: what it throws then is said as Node always says it, and is no fault of the plugin's.
-    const answers = (req: unknown, res: unknown) => void decoy(req as IncomingMessage, res as ServerResponse, () => queueMicrotask(() => void answer(req, res)));
+    const answers = (req: unknown, res: unknown) => void plugin(req as IncomingMessage, res as ServerResponse, () => queueMicrotask(() => void answer(req, res)));
     const secure = its.https === true ? {} : its.https || undefined;
     if (its.http2 === true) {
         const server = secure === undefined ? http2.createServer((its.http ?? {}) as http2.ServerOptions, answers) : http2.createSecureServer(secure as http2.SecureServerOptions, answers);
@@ -656,11 +680,13 @@ function arrivalOf(req: IncomingMessage, res: ServerResponse, most: number, isNo
     };
 }
 
+/** Opens gzip and deflate, whichever of the two it says it is: so does Koa. */
+const unzip = () => zlib.createUnzip({ finishFlush: zlib.constants.Z_SYNC_FLUSH });
 /** What opens what was pressed. It may stop in the middle. */
 const OPENS: Record<string, (() => stream.Transform) | undefined> = {
-    gzip: () => zlib.createGunzip({ finishFlush: zlib.constants.Z_SYNC_FLUSH }),
-    "x-gzip": () => zlib.createGunzip({ finishFlush: zlib.constants.Z_SYNC_FLUSH }),
-    deflate: () => zlib.createInflate({ finishFlush: zlib.constants.Z_SYNC_FLUSH }),
+    gzip: unzip,
+    "x-gzip": unzip,
+    deflate: unzip,
     br: () => zlib.createBrotliDecompress({ finishFlush: zlib.constants.BROTLI_OPERATION_FLUSH }),
     // Only newer versions of Node have this one.
     zstd: (zlib as { createZstdDecompress?: () => stream.Transform }).createZstdDecompress,

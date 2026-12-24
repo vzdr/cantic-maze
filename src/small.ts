@@ -1,5 +1,7 @@
 // Small things that several parts of the plugin need.
 
+import { inflated } from "./inflate.js";
+
 /** The most visitors, or addresses, that are remembered at one time. */
 export const MOST_REMEMBERED = 2000;
 
@@ -96,7 +98,7 @@ export function withoutKey(warn: (message: string) => void = console.warn): () =
     return () => {
         if (!isSaid) {
             isSaid = true;
-            warn("Cantic Decoy does nothing here: CANTIC_SITE_KEY is not set where this website runs.");
+            warn("Cantic Maze does nothing here: CANTIC_SITE_KEY is not set where this website runs.");
         }
     };
 }
@@ -420,7 +422,10 @@ export async function opened(bytes: Uint8Array, how: string, most: number): Prom
         }
         void reader.cancel().catch(() => undefined);
     } catch {
-        // It was not pressed like that, or not to its end.
+        // It was not pressed like that, not to its end, or something comes after it. A website may well read it all the same.
+        if (/^(?:x-)?gzip$|^deflate$/.test(how)) {
+            return inflated(bytes, how, most);
+        }
     }
     return joined(pieces).subarray(0, most);
 }

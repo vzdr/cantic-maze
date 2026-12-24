@@ -4,6 +4,6 @@ dist/
 .worker-shop/
 .readers/
 *.tgz
-php/cantic-decoy/rules.json
-php/cantic-decoy/known.json
+php/cantic-maze/rules.json
+php/cantic-maze/known.json
 php/test/vectors.json

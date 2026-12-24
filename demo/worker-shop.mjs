@@ -32,7 +32,7 @@ function makeReady() {
     };
     fs.mkdirSync(folder, { recursive: true });
     fs.writeFileSync(path.join(folder, "package.json"), '{ "private": true, "type": "module" }\n');
-    fs.writeFileSync(path.join(folder, "index.js"), 'export { default } from "@cantic/decoy/cloudflare";\n');
+    fs.writeFileSync(path.join(folder, "index.js"), 'export { default } from "@cantic/maze/cloudflare";\n');
     const [{ filename }] = JSON.parse(run("npm", ["pack", "--json", "--pack-destination", folder], root));
     run("npm", ["install", "--no-audit", "--no-fund", `./${filename}`, "miniflare@4", "esbuild"], folder);
     run(path.join(folder, "node_modules/.bin/esbuild"), ["index.js", "--bundle", "--format=esm", "--platform=neutral", "--main-fields=module,main", "--conditions=workerd,worker,import", "--minify", `--outfile=${WORKER}`, "--allow-overwrite"], folder);

@@ -10,7 +10,7 @@ import { valueAt } from "../src/code.js";
 let dir = "";
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 const folder = (files: Record<string, string>) => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), "decoy-changes-"));
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-changes-"));
     Object.entries(files).forEach(([name, text]) => fs.writeFileSync(path.join(dir, name), text));
     return dir;
 };

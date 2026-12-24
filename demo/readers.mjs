@@ -15,7 +15,7 @@ import * as path from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
-import { decoyNode } from "../dist/node.js";
+import { mazeNode } from "../dist/node.js";
 import { isIn, WAYS } from "./ways.mjs";
 
 const from = createRequire(path.resolve(process.argv[2] ?? ".readers", "package.json"));
@@ -84,7 +84,7 @@ const ports = {};
 let port = 47800;
 for (const [name, read] of Object.entries(READERS)) {
     for (const isGuarded of [false, true]) {
-        const plugin = isGuarded ? decoyNode({ siteKey: `cd_${"0".repeat(64)}`, endpoint: `http://127.0.0.1:${MAZE}`, trustProxy: 1, warn: () => undefined }) : (_req, _res, next) => next();
+        const plugin = isGuarded ? mazeNode({ siteKey: `cd_${"0".repeat(64)}`, endpoint: `http://127.0.0.1:${MAZE}`, trustProxy: 1, warn: () => undefined }) : (_req, _res, next) => next();
         const website = http.createServer((req, res) => void plugin(req, res, () => read(req, res)));
         await new Promise((resolve) => website.listen(++port, "127.0.0.1", resolve));
         ports[`${name} ${isGuarded}`] = port;

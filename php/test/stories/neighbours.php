@@ -3,19 +3,19 @@
 // request. Only all of them taken together show that. Whoever was there while it was counted, and was turned away nowhere,
 // has nothing to do with it.
 
-namespace Cantic\Decoy;
+namespace Cantic\Maze;
 
 $clock = 1798000000;
 $store = new Memory($now);
 $options = ['key' => $vectors['siteKey'], 'connected' => true, 'send' => $service, 'freshRules' => false];
-(new Decoy($store, $options, $now))->refresh();
+(new Maze($store, $options, $now))->refresh();
 /** What a browser asks for: who answers it, the website or the plugin. */
 $asks = static function (string $browser, string $target, int $status, string $cookie = '') use ($store, $options, $now): string {
-    $decoy = new Decoy($store, $options, $now);
+    $maze = new Maze($store, $options, $now);
     $request = new Request('GET', $target, array_filter(['host' => 'shop.example.com', 'user-agent' => "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/143.0.0.0 $browser", 'accept-language' => 'en-GB', 'sec-fetch-site' => 'same-origin', 'sec-fetch-mode' => 'cors', 'sec-fetch-dest' => 'empty', 'cookie' => $cookie]), '203.0.113.9');
-    $outcome = $decoy->handle($request);
+    $outcome = $maze->handle($request);
     if ($outcome === null) {
-        $decoy->answered($request, $status);
+        $maze->answered($request, $status);
     }
     return $outcome === null ? 'website' : 'plugin';
 };

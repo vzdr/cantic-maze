@@ -8,11 +8,11 @@ import * as zlib from "node:zlib";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { withDecoy } from "../src/cloudflare.js";
-import { createDecoy, type DecoyContext, type DecoyOptions, type Pack } from "../src/core.js";
+import { withMaze } from "../src/cloudflare.js";
+import { createMaze, type MazeContext, type MazeOptions, type Pack } from "../src/core.js";
 import { isNobodys, isSure, signsOf } from "../src/hunt.js";
 import { lookedAt, lootIn } from "../src/leaks.js";
-import { decoyNode } from "../src/node.js";
+import { mazeNode } from "../src/node.js";
 import { hold, watch } from "../src/outgoing.js";
 import { createLookAtSent, signsInSent } from "../src/sent.js";
 import { type Got as Answered, ENDPOINT, fakeMaze, FROM_A_PAGE as BROWSER, onNode, pack, quiet, type Says, settled, shut, SITE_KEY, visit, warmed } from "./helpers.js";
@@ -255,11 +255,11 @@ describe("a website that is sent something", () => {
 const HOUR = 3600_000;
 type Answers = (url: URL, isSignedIn: boolean) => [status: number, body: unknown];
 
-function shop(answers: Answers, list: Partial<Pack> = {}, options: Partial<DecoyOptions> = {}) {
+function shop(answers: Answers, list: Partial<Pack> = {}, options: Partial<MazeOptions> = {}) {
     let clock = 1_800_000_000_000;
     const maze = fakeMaze(pack({ lets: true, doors: { knows: true }, ...list }));
     maze.mazeResponse = () => Response.json({ pass: true });
-    const decoy = warmed(createDecoy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, now: () => clock, ...quiet, ...options }));
+    const plugin = warmed(createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, now: () => clock, ...quiet, ...options }));
     const said = (url: URL, isSignedIn: boolean) => {
         const [status, body] = answers(url, isSignedIn);
         return Response.json(body, { status });
@@ -267,14 +267,14 @@ function shop(answers: Answers, list: Partial<Pack> = {}, options: Partial<Decoy
     /** Who answered: the shop itself, or the plugin in its place. */
     const ask = async (from: string, address: string, headers: Record<string, string> = BROWSER, sent?: unknown): Promise<"shop" | "plugin"> => {
         const request = visit(address, sent === undefined ? headers : { ...JSON_TYPE, ...headers }, sent === undefined ? "GET" : "POST", sent === undefined ? undefined : typeof sent === "string" ? sent : JSON.stringify(sent));
-        const context: DecoyContext = { clientIp: from, answers: true, own: async (pathname, search = "") => said(new URL(pathname + search, request.url), false).status, outside: async (pathname, _method, search) => said(new URL(pathname + search, request.url), false) };
-        if ((await decoy.handle(request, context)) !== null) {
+        const context: MazeContext = { clientIp: from, answers: true, own: async (pathname, search = "") => said(new URL(pathname + search, request.url), false).status, outside: async (pathname, _method, search) => said(new URL(pathname + search, request.url), false) };
+        if ((await plugin.handle(request, context)) !== null) {
             return "plugin";
         }
         const shown = said(new URL(request.url), /good/.test(`${headers.cookie} ${headers.authorization} ${headers["x-api-key"]}`));
-        const look = decoy.lookAt(context);
+        const look = plugin.lookAt(context);
         const other = look === null ? null : await lookedAt(shown, look);
-        await decoy.answered(request, context, other?.status ?? shown.status);
+        await plugin.answered(request, context, other?.status ?? shown.status);
         return other === null ? "shop" : "plugin";
     };
     return { ask, maze, pass: (ms: number) => (clock += ms) };
@@ -537,7 +537,7 @@ describe("while the maze service does not answer", () => {
             }
         };
         try {
-            const worker = withDecoy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: silent, now: () => clock.at, origin: async () => new Response("<body>shop</body>", { headers: { "content-type": "text/html" } }), ...quiet });
+            const worker = withMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: silent, now: () => clock.at, origin: async () => new Response("<body>shop</body>", { headers: { "content-type": "text/html" } }), ...quiet });
             const page = (from: string) => worker.fetch(visit("/", { ...BROWSER, "cf-connecting-ip": from }), {});
             expect(await soon(page("198.51.100.1")), "the first page").toBe("at once");
             await later(1600);
@@ -550,8 +550,8 @@ describe("while the maze service does not answer", () => {
 
     it("nor does the website's own server, once it is known that nobody answers there", async () => {
         const clock = { at: Date.now() };
-        const decoy = createDecoy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: silent, now: () => clock.at, ...quiet });
-        const ask = () => decoy.handle(visit("/api/products", { "user-agent": "node" }), { clientIp: "198.51.100.40", answers: true });
+        const plugin = createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: silent, now: () => clock.at, ...quiet });
+        const ask = () => plugin.handle(visit("/api/products", { "user-agent": "node" }), { clientIp: "198.51.100.40", answers: true });
         await ask();
         clock.at += HOUR;
         expect(await soon(ask()), "an hour later").toBe("at once");
@@ -673,9 +673,9 @@ describe("a list of clinics, that everybody may see", () => {
         let clock = 1_800_000_000_000;
         const maze = fakeMaze(pack({ lets: true, doors }));
         maze.mazeResponse = () => Response.json({ pass: true });
-        const decoy = warmed(createDecoy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, now: () => clock, ...quiet }));
+        const plugin = warmed(createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, now: () => clock, ...quiet }));
         const ask = async (from: string, address = "/api/find-us", headers: Record<string, string> = BROWSER) => {
-            const shown = await decoy.handle(visit(address, headers), { clientIp: from, outside: async () => Response.json(CLINICS), through: async () => Response.json(CLINICS) });
+            const shown = await plugin.handle(visit(address, headers), { clientIp: from, outside: async () => Response.json(CLINICS), through: async () => Response.json(CLINICS) });
             return shown?.status ?? 200;
         };
         for (let hour = 0; hour < hours; hour++) {
@@ -1039,7 +1039,7 @@ describe("somebody who says something and waits for what the website says to it,
     it.each([["one line", 0, 1], ["a hundred lines, after 200 KB", 200, 100]])("is heard within three seconds: %s", async (_what, before, lines) => {
         const maze = fakeMaze(pack());
         let [heard, said] = [0, 0];
-        const worker = withDecoy({
+        const worker = withMaze({
             siteKey: SITE_KEY,
             endpoint: ENDPOINT,
             fetch: maze.fetch,
@@ -1099,7 +1099,7 @@ describe("a form that is sent to a website on Lambda", () => {
         // What @vendia/serverless-express and @codegenie/serverless-express put in the place of a request. They mark it as read when the website's first turn
         // is over (markHttpRequestAsCompleted). Whoever is given it later has to be given it as it was: a body parser leaves alone what cannot be read, and the website gets bytes.
         const maze = fakeMaze(pack());
-        const plugin = decoyNode({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, trustProxy: true, ...quiet });
+        const plugin = mazeNode({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, trustProxy: true, ...quiet });
         const couldBeRead: boolean[] = [];
         for (const isWithPlugin of [false, true]) {
             const body = Buffer.from('{"title":"Gloves"}');

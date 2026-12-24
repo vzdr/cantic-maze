@@ -1,6 +1,6 @@
 # Test results
 
-Version 0.10.0, 2026-12-24. Nothing here is typed in by hand. `demo/compare.mjs` plays all of it against a small shop on one computer, once without the plugin and once with it, on each kind of server, and writes this file. Run it yourself:
+Version 0.10.1, 2026-12-24. Nothing here is typed in by hand. `demo/compare.mjs` plays all of it against a small shop on one computer, once without the plugin and once with it, on each kind of server, and writes this file. Run it yourself:
 
 ```sh
 npm install
@@ -123,22 +123,22 @@ Wikipedia publishes the titles of all its articles: names, films, songs, places 
 
 All of them, each written once: `' or 1==1--`, `'or''='`, `/bin/bash`, `/bin/dash`, `/bin/sh`, `/bin/zsh`, `/etc/group`, `/etc/hosts`, `/etc/passwd`, `/etc/resolv.conf`, `/etc/shadow`, `boot.ini`, `boot.ini file`, `eval()`, `exec()`, `gopher://`, `robert'); drop table students;--`, `win.ini`, `winboot.ini`. `npm run titles` plays them again.
 
-## The same trick in 123 ways to write it
+## The same trick in 127 ways to write it
 
 A form can be written in many ways, and every website reads it with something of its own. Whoever wants to get past a guard writes it in a way that the website reads and the guard does not: behind 200,000 letters, pressed with gzip, in letters of two bytes, under the name of a picture, or with the last piece sent three seconds late. We wrote one field with a trick for a database in it in all the ways we know of ([demo/ways.mjs](demo/ways.mjs)) and sent each to what websites really read forms with: Express 5, JSON; Express 5, forms; Express 5, plain forms; Express 4, JSON; Express 4, forms; multer; busboy; formidable; multiparty; co-body, as in Koa; Fastify; Hono; request.json(); request.formData(); request.text(), read as a form; JSON5.
 
 | | |
 |---|---|
-| Ways to write it that at least one of them reads | 123 |
-| Tries, signed in and not, at a website that reads it so | 1,278 |
-| The website was given the trick without the plugin | 1,278 |
+| Ways to write it that at least one of them reads | 127 |
+| Tries, signed in and not, at a website that reads it so | 1,298 |
+| The website was given the trick without the plugin | 1,298 |
 | **The website was given the trick with the plugin** | **0** |
 
 If you know one more, please add it. `npm run readers` sends all of them again.
 
 ## What it costs
 
-On Node the shop answers a page in 0.06 milliseconds without the plugin, and in 0.10 with it. On Next.js 16 the shop answers a page in 0.89 milliseconds without the plugin, and in 1.11 with it. On Cloudflare the shop answers a page in 1.07 milliseconds without the plugin, and in 1.44 with it. That is the middle one of three thousand. An ordinary visitor waits for nothing else.
+On Node the shop answers a page in 0.07 milliseconds without the plugin, and in 0.10 with it. On Next.js 16 the shop answers a page in 1.04 milliseconds without the plugin, and in 1.09 with it. On Cloudflare the shop answers a page in 1.02 milliseconds without the plugin, and in 1.11 with it. That is the middle one of three thousand. An ordinary visitor waits for nothing else.
 
 ## What this does not show
 
@@ -150,4 +150,4 @@ On Node the shop answers a page in 0.06 milliseconds without the plugin, and in 
 - A trick that nobody has seen before may be recognised by nothing. Once we know one, every website looks for it within the hour, without an update.
 - Something that comes back from another address, under another name, and carries nothing over starts afresh. The next sign it shows ends that.
 - The shop is ours, and so are the tests on it. If you know a way round, please tell us (SECURITY.md).
-- An AI agent can tell the decoys for what they are. One that we tried soon did. That is why being shut out does not depend on what it believes. The bait is only there to be touched.
+- An AI agent can tell the fakes for what they are. One that we tried soon did. That is why being shut out does not depend on what it believes. The bait is only there to be touched.

@@ -8,7 +8,7 @@
 // made of nothing but what is listed here. The list is read strictly: whatever is not written exactly so
 // is in doubt, and a page in doubt has the header, whoever asks for it.
 //
-// The same is in php/cantic-decoy/lib/Inert.php.
+// The same is in php/cantic-maze/lib/Inert.php.
 
 /** Elements that only show something, or that somebody writes into. */
 const ELEMENTS = "html|head|title|meta|body|main|header|footer|nav|section|article|div|span|p|br|hr|h[1-6]|ul|ol|li|dl|dt|dd|table|thead|tbody|tfoot|tr|th|td|caption|pre|code|small|strong|em|b|i|a|form|fieldset|legend|label|input|button|select|option|textarea|link|style";

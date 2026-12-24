@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { createDecoy } from "../src/core.js";
+import { createMaze } from "../src/core.js";
 import { goesThroughKnownHole, huntInOrdinary, signsOf } from "../src/hunt.js";
 import { BUILT_IN } from "../src/built-in.js";
 import { isSigned, ORDINARY, readRules, rules, RULES_KEY, speaksAgainst, takeRules, useBuiltIn } from "../src/rules.js";
@@ -185,10 +185,10 @@ describe("newer rules", () => {
             }
             return String(input).endsWith("/v1/pack") ? Response.json(pack({ ttlSeconds: 60, rules: JSON.parse(slow).number })) : maze.fetch(input, init);
         }) as typeof fetch;
-        const decoy = createDecoy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: doFetch, now: () => clock, rulesKey: KEY, ...quiet });
+        const plugin = createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: doFetch, now: () => clock, rulesKey: KEY, ...quiet });
         for (const [later, times] of [[0, 1], [3600_000, 1], [25 * 3600_000, 2]]) {
             clock += later;
-            await decoy.handle(visit("/"));
+            await plugin.handle(visit("/"));
             for (let tick = 0; tick < within(40); tick++) await new Promise((resolve) => setTimeout(resolve, 10));
             expect(asked, `${later}`).toBe(times);
         }
@@ -215,7 +215,7 @@ describe("newer rules", () => {
 });
 
 describe("how newer rules arrive", () => {
-    const start = async (answer: () => Response | Promise<Response>, options: Partial<Parameters<typeof createDecoy>[0]> = {}) => {
+    const start = async (answer: () => Response | Promise<Response>, options: Partial<Parameters<typeof createMaze>[0]> = {}) => {
         const maze = fakeMaze(pack({ rules: written().number + 1 }));
         const asked: string[] = [];
         const said: string[] = [];
@@ -227,15 +227,15 @@ describe("how newer rules arrive", () => {
             return maze.fetch(input, init);
         }) as typeof fetch;
         let clock = Date.now();
-        const decoy = createDecoy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: doFetch, now: () => clock, rulesKey: KEY, ...quiet, warn: (line) => void said.push(line), ...options });
-        await decoy.matches("/");
+        const plugin = createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: doFetch, now: () => clock, rulesKey: KEY, ...quiet, warn: (line) => void said.push(line), ...options });
+        await plugin.matches("/");
         await settled();
         // Newer rules are tried out in small steps.
         for (let turn = 0; turn < 300 && asked.length > 0 && rules().number === written().number && said.length === 0; turn++) {
             await new Promise((resolve) => setTimeout(resolve, 5));
         }
-        const caught = async () => (await decoy.handle(visit(BREW), { clientIp: "203.0.113.9", own: async () => 200, outside: async () => new Response("outside") })) !== null;
-        return { asked, said, maze, caught, later: async () => ((clock += 10 * 60_000), await decoy.matches("/"), await settled()) };
+        const caught = async () => (await plugin.handle(visit(BREW), { clientIp: "203.0.113.9", own: async () => 200, outside: async () => new Response("outside") })) !== null;
+        return { asked, said, maze, caught, later: async () => ((clock += 10 * 60_000), await plugin.matches("/"), await settled()) };
     };
 
     it("by themselves, with the list the plugin asks for anyway", async () => {
@@ -256,7 +256,7 @@ describe("how newer rules arrive", () => {
         expect(await site.caught()).toBe(false);
         await site.later();
         expect(site.asked).toHaveLength(1);
-        expect(site.said).toEqual([`Cantic Decoy goes on by the rules it has. Newer ones, number ${written().number + 1}, are not used: they are not signed by us.`]);
+        expect(site.said).toEqual([`Cantic Maze goes on by the rules it has. Newer ones, number ${written().number + 1}, are not used: they are not signed by us.`]);
         for (const answer of [() => new Response("down", { status: 503 }), () => Promise.reject(new Error("offline")), () => Response.json([1]), () => new Response("not json")]) {
             expect(await (await start(answer)).caught()).toBe(false);
         }

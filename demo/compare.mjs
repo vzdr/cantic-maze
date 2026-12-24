@@ -7,7 +7,7 @@
 //
 // It is played on a plain Node server, and on Next.js and as a Cloudflare Worker as well where the folder of a shop that
 // is ready is given (the second and the third line make one each). The maze service is not open, so a small stand-in takes
-// its part here: being shut out is the plugin's own work. With MAZE_SERVICE=<path to a built cantic-decoy> the real one is used.
+// its part here: being shut out is the plugin's own work. With MAZE_SERVICE=<path to a built cantic-maze> the real one is used.
 //
 // The demo shop (demo/next-shop/lib/shop.js) has holes on purpose, such as an address that hands over
 // more than it should, and a list of its customers that anybody can read who finds it. Something
@@ -338,7 +338,7 @@ ${played.map(({ name, without, withIt }) => `On ${name} the shop answers a page 
 - A trick that nobody has seen before may be recognised by nothing. Once we know one, every website looks for it within the hour, without an update.
 - Something that comes back from another address, under another name, and carries nothing over starts afresh. The next sign it shows ends that.
 - The shop is ours, and so are the tests on it. If you know a way round, please tell us (SECURITY.md).
-- An AI agent can tell the decoys for what they are. One that we tried soon did. That is why being shut out does not depend on what it believes. The bait is only there to be touched.
+- An AI agent can tell the fakes for what they are. One that we tried soon did. That is why being shut out does not depend on what it believes. The bait is only there to be touched.
 `;
 if (out !== "") {
     fs.writeFileSync(out, text);

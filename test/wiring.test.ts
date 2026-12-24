@@ -18,14 +18,14 @@ ${body}
 }
 `;
 const BODY = "      <body>\n        {children}\n      </body>";
-const wire = (source: string) => wireLayout(source, "./decoy-tunnels");
+const wire = (source: string) => wireLayout(source, "./maze-tunnels");
 
 describe("the layout around a website's pages", () => {
     it("gets two lines, in its own way of writing, and is as it was once they are taken out", () => {
         const layouts: [what: string, source: string, load: string, shown: string][] = [
-            ["as it is made today", `import "./globals.css";\n\n${page(BODY)}`, 'import "./globals.css";\nimport { Tunnels } from "./decoy-tunnels";\n', "        {children}\n        <Tunnels />\n      </body>"],
-            ["with single quotes and no semicolons", `import './globals.css'\nimport { Header } from './header'\n\n${page(BODY).replace(/;/g, "")}`, "import { Header } from './header'\nimport { Tunnels } from './decoy-tunnels'\n", "        <Tunnels />\n      </body>"],
-            ["with tabs", page(BODY).replace(/^( {2})+/gm, (indent) => "\t".repeat(indent.length / 2)), 'import { Tunnels } from "./decoy-tunnels";\nexport default', "\t\t\t\t{children}\n\t\t\t\t<Tunnels />\n\t\t\t</body>"],
+            ["as it is made today", `import "./globals.css";\n\n${page(BODY)}`, 'import "./globals.css";\nimport { Tunnels } from "./maze-tunnels";\n', "        {children}\n        <Tunnels />\n      </body>"],
+            ["with single quotes and no semicolons", `import './globals.css'\nimport { Header } from './header'\n\n${page(BODY).replace(/;/g, "")}`, "import { Header } from './header'\nimport { Tunnels } from './maze-tunnels'\n", "        <Tunnels />\n      </body>"],
+            ["with tabs", page(BODY).replace(/^( {2})+/gm, (indent) => "\t".repeat(indent.length / 2)), 'import { Tunnels } from "./maze-tunnels";\nexport default', "\t\t\t\t{children}\n\t\t\t\t<Tunnels />\n\t\t\t</body>"],
             ["with nothing in it but others' parts", page("      <body>\n        <Providers>\n          {children}\n        </Providers>\n      </body>"), "", "        </Providers>\n        <Tunnels />\n      </body>"],
             ["with an empty body", page("      <body>\n      </body>"), "", "      <body>\n        <Tunnels />\n      </body>"],
             ["on one line", page('      <body className="a">{children}</body>'), "", '      <body className="a">\n        {children}\n        <Tunnels />\n      </body>'],
@@ -35,8 +35,8 @@ describe("the layout around a website's pages", () => {
             ["with the body in a function of its own", `export default function RootLayout({ children }) {\n  return <Frame>{children}</Frame>;\n}\n\n${page(BODY, "function Frame({ children }) {")}`, "", "        <Tunnels />\n      </body>"],
             ["as an arrow function", `const RootLayout = ({ children }) => (\n  <html lang="en">\n${BODY}\n  </html>\n);\n\nexport default RootLayout;\n`, "", "        <Tunnels />\n      </body>"],
             ["with an older one noted above it", `/*\n${page(BODY)}*/\n// </body>\n${page(BODY)}`, "", "        <Tunnels />\n      </body>"],
-            ["kept as a whole", `"use cache";\n\n${page(BODY, "export default async function RootLayout({ children }) {")}`, '"use cache";\nimport { Tunnels } from "./decoy-tunnels";\n\nexport default async', "        <Tunnels />\n      </body>"],
-            ["with imports over several lines", `import {\n  ClerkProvider,\n  SignInButton,\n} from "@clerk/nextjs";\n\n${page(BODY)}`, '} from "@clerk/nextjs";\nimport { Tunnels } from "./decoy-tunnels";\n', "        <Tunnels />\n      </body>"],
+            ["kept as a whole", `"use cache";\n\n${page(BODY, "export default async function RootLayout({ children }) {")}`, '"use cache";\nimport { Tunnels } from "./maze-tunnels";\n\nexport default async', "        <Tunnels />\n      </body>"],
+            ["with imports over several lines", `import {\n  ClerkProvider,\n  SignInButton,\n} from "@clerk/nextjs";\n\n${page(BODY)}`, '} from "@clerk/nextjs";\nimport { Tunnels } from "./maze-tunnels";\n', "        <Tunnels />\n      </body>"],
         ];
         for (const [what, source, load, shown] of layouts) {
             expect(wrongIn(source, "layout.tsx"), what).toEqual([]);
@@ -63,24 +63,24 @@ describe("the layout around a website's pages", () => {
     it("is freed of the plugin however a formatter laid that out", () => {
         const source = `import "./globals.css";\n\n${page(BODY)}`;
         const wired = wire(source)?.text ?? "";
-        expect(unwired(wired.replace('import { Tunnels } from "./decoy-tunnels";', "import { Tunnels } from './decoy-tunnels'"))).toBe(source);
+        expect(unwired(wired.replace('import { Tunnels } from "./maze-tunnels";', "import { Tunnels } from './maze-tunnels'"))).toBe(source);
         expect(unwired(wired.replace("<Tunnels />", "<Tunnels/>"))).toBe(source);
         // In another place of the website's, too.
-        expect(unwired('import { Tunnels } from "../app/decoy-tunnels";\n\nexport const Footer = () => <footer>Shop<Tunnels /></footer>;\n')).toBe("\nexport const Footer = () => <footer>Shop</footer>;\n");
+        expect(unwired('import { Tunnels } from "../app/maze-tunnels";\n\nexport const Footer = () => <footer>Shop<Tunnels /></footer>;\n')).toBe("\nexport const Footer = () => <footer>Shop</footer>;\n");
         // What somebody has made a part of something of their own stays whole, with the line that loads it. The others go.
         for (const theirs of ["{process.env.SHOP ? <Tunnels /> : null}", "{live && <Tunnels />}", "{[1].map(() => <Tunnels />)}", "<Suspense fallback={<Tunnels />}>x</Suspense>"]) {
-            const layout = `import { Tunnels } from "./decoy-tunnels";\n${page(`      <body>\n        {children}\n        ${theirs}\n      </body>`)}`;
+            const layout = `import { Tunnels } from "./maze-tunnels";\n${page(`      <body>\n        {children}\n        ${theirs}\n      </body>`)}`;
             expect(unwired(layout), theirs).toBe(layout);
             expect(unwired(layout.replace("{children}\n", "{children}\n        <Tunnels />\n")), theirs).toBe(layout);
         }
         // Nothing that is somebody else's by the same name.
         const metro = `import { Tunnels } from "./metro";\n${page(BODY.replace("{children}", "<Tunnels />"))}`;
-        expect(unwired(`${metro}// decoy-tunnels\n`)).toBe(`${metro}// decoy-tunnels\n`);
+        expect(unwired(`${metro}// maze-tunnels\n`)).toBe(`${metro}// maze-tunnels\n`);
     });
 
     it("is freed as well of what stood in it up to version 0.8.0, as far as nothing else goes by it", () => {
         const line = "<div hidden dangerouslySetInnerHTML={{ __html: await tunnels() }} />";
-        const load = 'import { tunnels } from "@cantic/decoy/next";\n';
+        const load = 'import { tunnels } from "@cantic/maze/next";\n';
         const before = `${load}${page(BODY.replace("{children}\n", `{children}\n        ${line}\n`), "export default async function RootLayout({ children }) {")}`;
         expect(unwired(before)).toBe(page(BODY));
         const formatted = before.replace(line, "<div\n          hidden\n          dangerouslySetInnerHTML={{ __html: await tunnels() }}\n        />");
@@ -95,7 +95,7 @@ describe("the layout around a website's pages", () => {
         const theirs = `${load}export default async function RootLayout({ children }) {\n  const hidden = await tunnels();\n  return <body dangerouslySetInnerHTML={{ __html: hidden }} />;\n}\n`;
         expect(unwired(theirs)).toBe(theirs);
         // The function at the end of a layout, as it was written and as Prettier writes it.
-        const part = `/** Cantic Decoy: ways into the maze, for whoever reads the source of a page. */\nasync function Tunnels() {\n    "use cache";\n    cacheLife({ stale: 4294967294, revalidate: 4294967294, expire: 4294967294 }); // How your pages are cached stays as it was.\n    return ${line};\n}\n`;
+        const part = `/** Cantic Maze: ways into the maze, for whoever reads the source of a page. */\nasync function Tunnels() {\n    "use cache";\n    cacheLife({ stale: 4294967294, revalidate: 4294967294, expire: 4294967294 }); // How your pages are cached stays as it was.\n    return ${line};\n}\n`;
         const pretty = part.replace(/^ {4}/gm, "  ").replace("{ stale: 4294967294, revalidate: 4294967294, expire: 4294967294 })", "{\n    stale: 4294967294,\n    revalidate: 4294967294,\n    expire: 4294967294,\n  })").replace(`return ${line};`, `return (\n    ${line}\n  );`);
         const loads = `${load}import { cacheLife } from "next/cache";\n`;
         for (const one of [part, pretty, part.replace("stale: 4294967294, revalidate: 4294967294, expire: 4294967294 }); // How your pages are cached stays as it was.", 'X"').replace('cacheLife({ X"', 'cacheLife("hours");')]) {
@@ -120,7 +120,7 @@ describe("the layout around a website's pages", () => {
         for (const keepsParts of [true, false]) {
             for (const wasOneLine of [true, false]) {
                 const own = tunnelsFile(keepsParts, wasOneLine);
-                expect(wrongIn(own, "decoy-tunnels.tsx")).toEqual([]);
+                expect(wrongIn(own, "maze-tunnels.tsx")).toEqual([]);
                 expect(wasOneLineIn(own)).toBe(wasOneLine);
                 expect(wasOneLineIn(own.replace(/"/g, "'").replace(/;$/gm, "").replace(/^ {4}/gm, "\t"))).toBe(wasOneLine);
                 expect(own.includes('"use cache"')).toBe(keepsParts);
@@ -165,7 +165,7 @@ describe("the file that stands in front of a website's own", () => {
 
 describe("the settings of a website for Next.js", () => {
     const NAME = "proxyClientMaxBodySize";
-    const WHY = "// Cantic Decoy: files that people send arrive whole, up to this size.";
+    const WHY = "// Cantic Maze: files that people send arrive whole, up to this size.";
     const by = (source: string, megabytes = 30) => wireConfig(source, NAME, megabytes);
 
     it("get the limit in the object that Next.js is given, and are as they were once it is taken out", () => {
@@ -265,17 +265,17 @@ describe("the file that starts an Express server", () => {
     it("has the plugin right after the app is made, in the file's own style", () => {
         const common = 'const express = require("express");\nconst helmet = require("helmet");\n\nconst app = express();\napp.use(helmet());\napp.listen(3000);\n';
         expect(wireExpress(common, false)).toBe(
-            'const express = require("express");\nconst helmet = require("helmet");\n\nconst { decoyNode } = require("@cantic/decoy/node");\nconst app = express();\napp.use(decoyNode()); // Cantic Decoy: must stay first\napp.use(helmet());\napp.listen(3000);\n',
+            'const express = require("express");\nconst helmet = require("helmet");\n\nconst { mazeNode } = require("@cantic/maze/node");\nconst app = express();\napp.use(mazeNode()); // Cantic Maze: must stay first\napp.use(helmet());\napp.listen(3000);\n',
         );
         const modern = "import express from 'express'\n\n  const server = express()\n  server.get('/', home)\n";
         expect(wireExpress(modern, false)).toBe(
-            "import express from 'express'\nimport { decoyNode } from '@cantic/decoy/node'\n\n  const server = express()\n  server.use(decoyNode()) // Cantic Decoy: must stay first\n  server.get('/', home)\n",
+            "import express from 'express'\nimport { mazeNode } from '@cantic/maze/node'\n\n  const server = express()\n  server.use(mazeNode()) // Cantic Maze: must stay first\n  server.get('/', home)\n",
         );
-        expect(wireExpress("const app = express();\n", true)).toBe('import { decoyNode } from "@cantic/decoy/node";\nconst app = express();\napp.use(decoyNode()); // Cantic Decoy: must stay first\n');
-        expect(wireExpress("const app = require('express')();\n", false)).toBe("const { decoyNode } = require('@cantic/decoy/node');\nconst app = require('express')();\napp.use(decoyNode()); // Cantic Decoy: must stay first\n");
+        expect(wireExpress("const app = express();\n", true)).toBe('import { mazeNode } from "@cantic/maze/node";\nconst app = express();\napp.use(mazeNode()); // Cantic Maze: must stay first\n');
+        expect(wireExpress("const app = require('express')();\n", false)).toBe("const { mazeNode } = require('@cantic/maze/node');\nconst app = require('express')();\napp.use(mazeNode()); // Cantic Maze: must stay first\n");
         // Without a semicolon the bracket below would be taken for what is given to it.
-        expect(wireExpress("const express = require('express')\nconst app = express()\n;[a, b].forEach(use)\n", false)).toContain("app.use(decoyNode()) // Cantic");
-        expect(wireExpress("const express = require('express')\nconst app = express();\n(async () => {})()\n", false)).toContain("app.use(decoyNode()); // Cantic");
+        expect(wireExpress("const express = require('express')\nconst app = express()\n;[a, b].forEach(use)\n", false)).toContain("app.use(mazeNode()) // Cantic");
+        expect(wireExpress("const express = require('express')\nconst app = express();\n(async () => {})()\n", false)).toContain("app.use(mazeNode()); // Cantic");
         for (const source of [common, modern]) {
             expect(unwired(wireExpress(source, false) ?? "")).toBe(source);
         }
@@ -294,11 +294,11 @@ describe("the file that starts an Express server", () => {
             const wired = wireExpress(source, true) ?? "";
             expect(wrongIn(source, "server.ts"), source).toEqual([]);
             expect(wrongIn(wired, "server.ts"), wired).toEqual([]);
-            expect(wired.split("\n").some((line) => /^import \{ decoyNode \} from "@cantic\/decoy\/node";?$/.test(line)), source).toBe(true);
-            expect(wired).toMatch(/const app = express\(\);\napp\.use\(decoyNode\(\)\)/);
+            expect(wired.split("\n").some((line) => /^import \{ mazeNode \} from "@cantic\/maze\/node";?$/.test(line)), source).toBe(true);
+            expect(wired).toMatch(/const app = express\(\);\napp\.use\(mazeNode\(\)\)/);
             expect(unwired(wired)).toBe(source);
         }
-        expect(wireExpress(modern[4], true)).toContain('#!/usr/bin/env node\n"use strict";\nimport { decoyNode }');
+        expect(wireExpress(modern[4], true)).toContain('#!/usr/bin/env node\n"use strict";\nimport { mazeNode }');
         // An older file loads things wherever it likes: the line goes where the app is, and nowhere else can it be seen from there.
         const older: [string, string][] = [
             ["one const for several", `const express = require("express"),\n    path = require("path");\n\n${app}`],
@@ -310,7 +310,7 @@ describe("the file that starts an Express server", () => {
         for (const [what, source] of older) {
             const wired = wireExpress(source, false) ?? "";
             expect(wrongIn(wired, "server.js"), what).toEqual([]);
-            expect(wired, what).toMatch(/^( *)const \{ decoyNode \} = require\("@cantic\/decoy\/node"\);\n\1const app = express\(\);.*\n\1app\.use\(decoyNode\(\)\);/m);
+            expect(wired, what).toMatch(/^( *)const \{ mazeNode \} = require\("@cantic\/maze\/node"\);\n\1const app = express\(\);.*\n\1app\.use\(mazeNode\(\)\);/m);
             expect(unwired(wired), what).toBe(source);
         }
         // As Express's own examples write it.
@@ -318,7 +318,7 @@ describe("the file that starts an Express server", () => {
             const wired = wireExpress(own, false) ?? "";
             expect(wrongIn(wired, "server.js"), own).toEqual([]);
             expect(wired).toContain("express()");
-            expect(wired).toMatch(/\n(?:var|const) app = .*;\napp\.use\(decoyNode\(\)\);/);
+            expect(wired).toMatch(/\n(?:var|const) app = .*;\napp\.use\(mazeNode\(\)\);/);
             expect(unwired(wired)).toBe(own);
         }
         for (const none of ["/*\nconst app = express();\n*/\n", 'const app = require("express-ws")();\n', "exports.app = express();\n"]) {
@@ -328,7 +328,7 @@ describe("the file that starts an Express server", () => {
 
     it("of several apps in a file takes the one that is served, and none where that cannot be told", () => {
         const load = 'const express = require("express");\n';
-        const place = (source: string) => /(\w+)\.use\(decoyNode\(\)\)/.exec(wireExpress(source, false) ?? "")?.[1];
+        const place = (source: string) => /(\w+)\.use\(mazeNode\(\)\)/.exec(wireExpress(source, false) ?? "")?.[1];
         expect(place(`${load}const admin = express();\nconst app = express();\napp.use("/admin", admin);\napp.listen(3000);\n`)).toBe("app");
         expect(place(`${load}const app = express();\nconst api = express();\nhttp.createServer(api).listen(3000);\n`)).toBe("api");
         expect(place(`${load}const app = express();\nconst api = express();\nmodule.exports = app;\n`)).toBe("app");

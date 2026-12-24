@@ -6,8 +6,8 @@ import type { AddressInfo } from "node:net";
 
 import { expect } from "vitest";
 
-import { areaMark, type Decoy, entranceMark, type Pack, SET_HEADER, VERSION, weekOf } from "../src/core.js";
-import { decoyNode } from "../src/node.js";
+import { areaMark, type Maze, entranceMark, type Pack, SET_HEADER, VERSION, weekOf } from "../src/core.js";
+import { mazeNode } from "../src/node.js";
 import { inProgram } from "../src/small.js";
 
 export const SITE_KEY = "cd_test-key";
@@ -115,7 +115,7 @@ export const ITS_MARK = /^[a-z_]+_[0-9a-f]{6}=[0-9a-f]{32}; Path=\/; Max-Age=864
  * what it does with its list: this one has it before its first request is looked at. The list
  * is asked for at the first request and not before, as ever.
  */
-export function warmed(made: Decoy): Decoy {
+export function warmed(made: Maze): Maze {
     let ready: Promise<unknown> | undefined;
     const first = () => (ready ??= made.matches("/").then(settled));
     return {
@@ -159,7 +159,7 @@ export interface OnNode {
     /** Whether it stands in front of the server as well, as it does in a program that was started with it (start.ts). A test that asks for this has to load that. */
     isStarted?: boolean;
     list?: Pack;
-    options?: NonNullable<Parameters<typeof decoyNode>[0]>;
+    options?: NonNullable<Parameters<typeof mazeNode>[0]>;
 }
 
 /** So many milliseconds, on a computer of one's own. The machines that try out every change of a repository are slower, and several share one. */
@@ -179,7 +179,7 @@ export async function onNode(says: Says, { times = 1, isStarted = false, list = 
     maze.mazeResponse = () => Response.json({ pass: true });
     const doFetch = ((input: RequestInfo | URL, init?: RequestInit) => (String(input).startsWith(ENDPOINT) ? maze.fetch(input, init) : fetch(input, init))) as typeof fetch;
     const said = { siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: doFetch, trustProxy: true, ...quiet, ...options };
-    const plugins = Array.from({ length: times }, () => decoyNode(said));
+    const plugins = Array.from({ length: times }, () => mazeNode(said));
     const itself = (req: IncomingMessage, res: ServerResponse) => (req.url === "/first" ? res.end() : says(req, res));
     const server = createServer((req, res) => plugins.reduceRight<() => void>((next, plugin) => () => void plugin(req, res, next), () => itself(req, res))());
     if (isStarted) {

@@ -1,5 +1,16 @@
 # Changes
 
+## 0.10.1
+
+- **It has one name now: Cantic Maze.** The package is `@cantic/maze`, and was `@cantic/decoy` until today. Where that one is installed, `npx @cantic/maze@latest update` gives your website the new package and every line that loads it the new name, and takes the old one out. Your key and your private page stay. In your code `decoyNode`, `decoyServer`, `decoyFirst` and `withDecoy` are `mazeNode`, `mazeServer`, `mazeFirst` and `withMaze`.
+- **A form that is compressed in two pieces is read to its end.** The newest version of Node, and Cloudflare, open the first piece and nothing else, or nothing at all, while Express reads both. So in front of Express a Worker let a trick through that was packed like that, or that had a few empty bytes after it. The plugin opens such a thing by itself now. We found it an hour after 0.10.0 went out, because the tests here ran on a newer Node than ours.
+- Koa opens a compressed form whichever way it says that it was compressed. So does the plugin.
+- **There is no key to set any more.** Until now everybody had to put `CANTIC_SITE_KEY` where their website runs, and the first person who set it up like any newcomer did not, because nothing said so clearly. Now the installer leaves a number in your code that is no secret, and your website [gets its key by itself](README.md#how-it-gets-its-key) once it is live. Nothing secret is saved in your folder. A key that is set by hand comes first, as before, and `CANTIC_SITE_KEY=off` switches the plugin off.
+- **Setting it up says what to do next, and nothing else.** The installer names the website that it found in the folder, opens your private page by itself, and ends with the one step that is left: which files to commit, and to deploy. The page says the same, and goes on by itself once your website is live.
+- A website that sends its visitors on from `shop.com` to `www.shop.com` is signed up by the address they end up at. Before, you were told to start over with the other one.
+- **The address in the command decides.** Whoever ran the installer with a wrong address first kept that one for good. Now the last one counts, and the website gets a key for it. Whoever pastes the example from our page is asked for their own address.
+- Where a Cloudflare Worker is set up, you are told of `nodejs_compat`: only with that can it read a form that was compressed with Brotli.
+
 ## 0.10.0
 
 - **The first request counts.** Until now something had to show itself before it was shut out, so an attack that was right at its first try got through. Now what is sent with a request is looked at as well, on your own machine: forms, files' names, JSON, XML and GraphQL. A trick in it never reaches your website. Of 73,924 recorded requests with a known trick in them, 36 in 100 were recognised one by one before, and 97 in 100 are now, when a program sends them.

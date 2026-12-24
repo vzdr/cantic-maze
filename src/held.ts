@@ -8,7 +8,7 @@
 // links says is not taken out: it can be no more than it looks like, and a website that forgets
 // which page somebody is on would be noticed.
 //
-// The same is in php/cantic-decoy/lib/Held.php.
+// The same is in php/cantic-maze/lib/Held.php.
 
 import { signsOf } from "./hunt.js";
 import { fieldsIn } from "./small.js";

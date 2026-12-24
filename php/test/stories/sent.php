@@ -2,7 +2,7 @@
 // What is PHP's own in looking at what was sent: that it takes a form in parts apart itself, how far down it goes into
 // JSON, and that none of it takes long, however it is made.
 
-namespace Cantic\Decoy;
+namespace Cantic\Maze;
 
 $noAddress = "x' or '1'='1";
 $said = static function (array $found): array {
@@ -317,8 +317,8 @@ $browser = ['user-agent' => 'Mozilla/5.0 (Macintosh) Chrome/143.0.0.0', 'sec-fet
 /** A website of its own: what becomes of a request there, by who answers it. list is what the service says besides. */
 $site = static function (array $options = [], array $list = []) use ($now, &$told): \Closure {
     $store = new Memory($now);
-    $decoy = static function () use ($store, $options, $list, $now, &$told): Decoy {
-        return new Decoy($store, $options + ['key' => 'cd_sent', 'connected' => true, 'send' => static function ($method, $address, $headers, $body) use ($list, &$told) {
+    $maze = static function () use ($store, $options, $list, $now, &$told): Maze {
+        return new Maze($store, $options + ['key' => 'cd_sent', 'connected' => true, 'send' => static function ($method, $address, $headers, $body) use ($list, &$told) {
             if (substr($address, -8) === '/v1/pack') {
                 return ['status' => 200, 'body' => json_encode($list + ['version' => '1', 'mode' => 'active', 'hunt' => true, 'watch' => false, 'traps' => [], 'prefixes' => [], 'advertise' => ['robots' => []]])];
             }
@@ -326,11 +326,11 @@ $site = static function (array $options = [], array $list = []) use ($now, &$tol
             return ['status' => 200, 'body' => '{"pass":true}'];
         }], $now);
     };
-    $decoy()->refresh();
-    return static function (string $from, $sent, array $headers, string $target = '/api/login', string $method = 'POST', int $status = 200) use ($decoy): ?string {
+    $maze()->refresh();
+    return static function (string $from, $sent, array $headers, string $target = '/api/login', string $method = 'POST', int $status = 200) use ($maze): ?string {
         $request = new Request($method, $target, $headers, $from);
         $request->sent = is_string($sent) ? $sent : (string) json_encode($sent);
-        $one = $decoy();
+        $one = $maze();
         $outcome = $one->handle($request);
         $outcome === null && $one->answered($request, $status);
         $one->finish(false);

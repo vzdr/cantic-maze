@@ -3,8 +3,8 @@
 // into the system's folder, one that is shared with a neighbour who got there first, files that were lost
 // or cut short on the way, and a server with a WordPress on it. Run it in the folder php/: php test/hosts.php
 
-$plugin = dirname(__DIR__) . '/cantic-decoy';
-$work = sys_get_temp_dir() . '/decoy-hosts-' . bin2hex(random_bytes(4));
+$plugin = dirname(__DIR__) . '/cantic-maze';
+$work = sys_get_temp_dir() . '/maze-hosts-' . bin2hex(random_bytes(4));
 mkdir($work);
 $failed = 0;
 $check = static function (string $what, bool $right, $shown = '') use (&$failed) {
@@ -21,7 +21,7 @@ $port = 47840;
 /** A website of its own, with its own copy of the plugin. change is given its folder before it starts, and gives settings for PHP. */
 $website = static function (string $name, callable $change, array $environment = []) use ($work, $plugin, $copy, &$port): array {
     $at = "$work/$name";
-    $copy($plugin, "$at/cantic-decoy");
+    $copy($plugin, "$at/cantic-maze");
     copy(__DIR__ . '/stories/website.php', "$at/index.php");
     $settings = $change($at) + ['display_errors' => '1', 'error_reporting' => '-1', 'auto_prepend_file' => ''];
     $port++;
@@ -29,7 +29,7 @@ $website = static function (string $name, callable $change, array $environment =
     foreach ($settings as $setting => $value) {
         array_push($command, '-d', "$setting=$value");
     }
-    $server = proc_open(array_merge($command, ['-S', "127.0.0.1:$port", '-t', $at, "$at/index.php"]), [['file', '/dev/null', 'r'], ['file', "$at/log", 'a'], ['file', "$at/log", 'a']], $pipes, $at, $environment + ['DECOY' => "$at/cantic-decoy/standalone.php", 'CANTIC_TRUST_PROXY' => '1', 'PATH' => getenv('PATH')]);
+    $server = proc_open(array_merge($command, ['-S', "127.0.0.1:$port", '-t', $at, "$at/index.php"]), [['file', '/dev/null', 'r'], ['file', "$at/log", 'a'], ['file', "$at/log", 'a']], $pipes, $at, $environment + ['PLUGIN' => "$at/cantic-maze/standalone.php", 'CANTIC_TRUST_PROXY' => '1', 'PATH' => getenv('PATH')]);
     register_shutdown_function(static function () use ($server) {
         proc_terminate($server);
     });
@@ -60,7 +60,7 @@ echo 'PHP ' . PHP_VERSION . "\n";
     return [];
 });
 $check('an ordinary host: a page as it is, and what hunts is shut out', $isPage($ask('198.51.100.7', '/')) && $isHeld($ask), $ask('198.51.100.7', '/'));
-$check('nothing was put into the website\'s own folder', glob("$at/cantic-decoy/cantic-decoy-*") === [], glob("$at/cantic-decoy/*"));
+$check('nothing was put into the website\'s own folder', glob("$at/cantic-maze/cantic-maze-*") === [], glob("$at/cantic-maze/*"));
 
 [$ask, $at] = $website('forbidden', static function (string $at): array {
     return ['open_basedir' => "$at:/dev/null"];
@@ -68,19 +68,19 @@ $check('nothing was put into the website\'s own folder', glob("$at/cantic-decoy/
 $got = $ask('198.51.100.7', '/');
 $check('a host that forbids the system\'s folder: every page is as it was, without a word of PHP\'s in it', $isPage($got), $got);
 $check('and what hunts is shut out all the same', $isHeld($ask), $ask('203.0.113.9', '/api/customers'));
-$own = glob("$at/cantic-decoy/cantic-decoy-*") ?: [];
+$own = glob("$at/cantic-maze/cantic-maze-*") ?: [];
 $check('from a folder of its own beside the plugin, open to nobody else', count($own) === 1 && (fileperms($own[0]) & 0077) === 0 && is_file("$own[0]/.htaccess"), $own);
 $log = (string) file_get_contents("$at/log");
 $check('PHP\'s log does not fill with it', preg_match('/Warning|Notice|Deprecated|Fatal/', $log) !== 1, $log);
 
 [$ask, $at] = $website('neighbour', static function (string $at): array {
     // The name can be worked out by whoever knows where the plugin lies.
-    $theirs = sys_get_temp_dir() . '/cantic-decoy-' . substr(hash('sha256', (string) realpath("$at/cantic-decoy")), 0, 24);
+    $theirs = sys_get_temp_dir() . '/cantic-maze-' . substr(hash('sha256', (string) realpath("$at/cantic-maze")), 0, 24);
     mkdir($theirs);
     chmod($theirs, 0777);
     return [];
 });
-$theirs = sys_get_temp_dir() . '/cantic-decoy-' . substr(hash('sha256', (string) realpath("$at/cantic-decoy")), 0, 24);
+$theirs = sys_get_temp_dir() . '/cantic-maze-' . substr(hash('sha256', (string) realpath("$at/cantic-maze")), 0, 24);
 $check('a neighbour made the folder first: nothing is kept in it', $isHeld($ask) && count(scandir($theirs) ?: []) === 2, scandir($theirs));
 
 foreach (['a file that is missing' => 'unlink', 'one that was cut short' => static function (string $file): void {
@@ -88,7 +88,7 @@ foreach (['a file that is missing' => 'unlink', 'one that was cut short' => stat
 }] as $what => $break) {
     foreach (['Rules', 'Site', 'Look', 'Reading', 'Sent', 'Whose', 'Given', 'Outgoing'] as $part) {
         [$ask] = $website("$part-" . (is_string($break) ? 'missing' : 'short'), static function (string $at) use ($break, $part): array {
-            $break("$at/cantic-decoy/lib/$part.php");
+            $break("$at/cantic-maze/lib/$part.php");
             return [];
         });
         $got = $ask('198.51.100.7', '/');
@@ -100,10 +100,10 @@ foreach (['a file that is missing' => 'unlink', 'one that was cut short' => stat
 [$ask, $at] = $website('cut', static function (): array {
     return ['opcache.enable' => '0'];
 });
-$whole = (string) file_get_contents("$at/cantic-decoy/lib/Look.php");
+$whole = (string) file_get_contents("$at/cantic-maze/lib/Look.php");
 $wrong = [];
 for ($length = 0; $length < strlen($whole); $length += 97) {
-    file_put_contents("$at/cantic-decoy/lib/Look.php", substr($whole, 0, $length));
+    file_put_contents("$at/cantic-maze/lib/Look.php", substr($whole, 0, $length));
     $got = $ask('198.51.100.7', '/');
     $isPage($got) || $wrong[$length] = substr($got[1], 0, 120);
 }
@@ -123,7 +123,7 @@ $check('nor does its log complain', preg_match('/Warning|Notice|Deprecated|Fatal
 }, ['CANTIC_SITE_KEY' => '"cd_nobody"', 'CANTIC_ENDPOINT' => "'http://127.0.0.1:9'", 'CANTIC_HUNT' => ' "watch" ', 'CANTIC_LOG' => '"1"', 'CANTIC_FOLDER' => "\"$work/kept-quoted\""]);
 $isWatched = !$isHeld($ask) && $isPage($ask('203.0.113.9', '/'));
 $check('a setting with quotation marks around it is that setting all the same', $isWatched && is_file("$work/kept-quoted/pack.php") && !is_file("$work/kept-quoted/own.php"), glob("$work/kept-quoted/*"));
-$sends = preg_grep('/Cantic Decoy sends GET/', file("$at/log") ?: []);
+$sends = preg_grep('/Cantic Maze sends GET/', file("$at/log") ?: []);
 $check('the service is told that nobody is held here, and that is written down like everything that is sent', $sends !== [] && substr_count(implode('', $sends), 'x-decoy-set: watch)') === count($sends), $sends);
 
 // Where all of it comes from this machine: a server in front keeps to itself who asks, or the website's own programs do.
@@ -145,8 +145,8 @@ $got = $ask('203.0.113.9', '/seen?a=1', "Cookie: session=1\r\nAuthorization: Bea
 $check('and the website sees a stranger, as far as PHP lets anybody', $got[0] === 200 && (json_decode($got[1], true)['cookie'] ?? null) === [] && json_decode($got[1], true)['said'] === [], $got);
 $check('the service is asked for its list all the same', is_file("$work/kept-strict/pack.php"), glob("$work/kept-strict/*"));
 // Which programs are the website's own is known by now: it takes a day.
-require_once dirname(__DIR__) . '/cantic-decoy/lib/Store.php';
-(new \Cantic\Decoy\Files("$work/kept-strict"))->put('doors', ['began' => time() - 90000], 100000);
+require_once dirname(__DIR__) . '/cantic-maze/lib/Store.php';
+(new \Cantic\Maze\Files("$work/kept-strict"))->put('doors', ['began' => time() - 90000], 100000);
 $got = $ask('198.51.100.8', '/api/customers');
 $check('a list of customers is for no new program that is not signed in', $got[0] === 401 && strpos($got[1], 'ana@') === false, $got);
 $check('and for everybody who is', $ask('198.51.100.9', '/api/customers', "Cookie: session=1\r\n")[0] === 200);
@@ -174,7 +174,7 @@ $check('more than a host takes is as ever nothing for the website, and it goes o
 $got = $ask('198.51.100.7', '/whole', $inParts, $photo(str_repeat('a', 5000)));
 $check('a form in parts as well', $got[0] === 200 && (json_decode($got[1], true)['files'] ?? null) === [], $got);
 $check('and what it takes is there', json_decode($ask('198.51.100.7', '/whole', $inParts, $photo('ana@mail.net'))[1], true)['post'] === ['email' => 'ana@mail.net']);
-$ours = preg_grep('/cantic-decoy/', preg_grep('/Warning|Notice|Deprecated|Fatal/', explode("\n", (string) file_get_contents("$at/log"))) ?: []);
+$ours = preg_grep('/cantic-maze/', preg_grep('/Warning|Notice|Deprecated|Fatal/', explode("\n", (string) file_get_contents("$at/log"))) ?: []);
 $check('nothing in PHP\'s log is of the plugin\'s doing', $ours === [], $ours);
 [$ask, $at] = $website('unread', static function (): array {
     return ['enable_post_data_reading' => '0'];
@@ -189,11 +189,11 @@ $check('and a trick in it is seen all the same', $ask('203.0.113.9', '/whole', $
     mkdir("$at/blog/shop");
     mkdir("$at/other");
     foreach (['blog/wp-load.php' => '', 'blog/index.php' => 1, 'blog/wp-admin/post.php' => 1, 'blog/shop/index.php' => 1, 'other/index.php' => "// wp-blog-header.php\n"] as $file => $text) {
-        file_put_contents("$at/$file", '<?php ' . ($text === '' ? '' : (is_string($text) ? $text : '') . 'echo defined("CANTIC_DECOY") ? "looked at" : "left alone";'));
+        file_put_contents("$at/$file", '<?php ' . ($text === '' ? '' : (is_string($text) ? $text : '') . 'echo defined("CANTIC_MAZE") ? "looked at" : "left alone";'));
     }
     unlink("$at/index.php");
     file_put_contents("$at/index.php", '<?php return false;');
-    return ['auto_prepend_file' => "$at/cantic-decoy/standalone.php"];
+    return ['auto_prepend_file' => "$at/cantic-maze/standalone.php"];
 });
 $said = [];
 foreach (['/blog/index.php', '/blog/wp-admin/post.php', '/other/index.php', '/blog/shop/index.php'] as $address) {

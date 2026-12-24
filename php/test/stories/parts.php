@@ -1,11 +1,11 @@
 <?php
 // What only the PHP plugin has: its files, newer rules read here, and that it works by itself.
 
-namespace Cantic\Decoy;
+namespace Cantic\Maze;
 
 // ---- the files
 
-$folder = sys_get_temp_dir() . '/decoy-test-' . bin2hex(random_bytes(4));
+$folder = sys_get_temp_dir() . '/maze-test-' . bin2hex(random_bytes(4));
 $clock = 1800000000;
 $files = new Files($folder, $now);
 check('the folder is made', $files->ready(), true);
@@ -115,7 +115,7 @@ rmdir("$folder/shared");
 
 // Many at once, each in a process of its own, as a web server has them.
 if (function_exists('proc_open')) {
-    $code = 'require ' . var_export(dirname(__DIR__, 2) . '/cantic-decoy/lib/Store.php', true) . '; $f = new \Cantic\Decoy\Files(' . var_export($folder, true) . ', function () { return ' . $clock . '; }); for ($n = 0; $n < 50; $n++) { $f->change("t-many", function ($k) { return ["n" => ($k["n"] ?? 0) + 1]; }, 900); $n % 10 || $f->tidy(); }';
+    $code = 'require ' . var_export(dirname(__DIR__, 2) . '/cantic-maze/lib/Store.php', true) . '; $f = new \Cantic\Maze\Files(' . var_export($folder, true) . ', function () { return ' . $clock . '; }); for ($n = 0; $n < 50; $n++) { $f->change("t-many", function ($k) { return ["n" => ($k["n"] ?? 0) + 1]; }, 900); $n % 10 || $f->tidy(); }';
     $running = [];
     for ($process = 0; $process < 8; $process++) {
         $running[] = proc_open([PHP_BINARY, '-r', $code], [], $pipes);
@@ -131,8 +131,8 @@ check('where nothing can be kept, it says so', (new Files('/proc/nowhere', $now)
 
 $clock = 1800000000;
 $sent = [];
-$alone = static function (Store $store, array $more = []) use ($now, &$sent): Decoy {
-    return new Decoy($store, $more + ['key' => 'own_1', 'send' => static function (...$what) use (&$sent) {
+$alone = static function (Store $store, array $more = []) use ($now, &$sent): Maze {
+    return new Maze($store, $more + ['key' => 'own_1', 'send' => static function (...$what) use (&$sent) {
         $sent[] = $what;
         return null;
     }], $now);
@@ -142,21 +142,21 @@ $person = ['user-agent' => $CHROME, 'accept-language' => 'en', 'sec-fetch-site' 
 $program = ['user-agent' => 'curl/8', 'host' => 'shop.example.com'];
 $trick = '/?file=..%2F..%2Fetc%2Fpasswd';
 $ask = static function (Store $store, string $from, string $target, array $headers, string $method = 'GET', int $status = 200, array $more = []) use ($alone) {
-    $decoy = $alone($store, $more);
+    $maze = $alone($store, $more);
     $request = new Request($method, $target, $headers, $from);
-    $outcome = $decoy->handle($request);
+    $outcome = $maze->handle($request);
     if ($outcome === null) {
-        $decoy->answered($request, $status);
+        $maze->answered($request, $status);
     }
-    $decoy->finish(true);
+    $maze->finish(true);
     return $outcome;
 };
 /** The mark that somebody gets with an answer that nobody else could get by asking for the same. */
 $markOf = static function (Store $store, string $from, string $target, array $headers, array $more = []) use ($alone): string {
-    $decoy = $alone($store, $more);
+    $maze = $alone($store, $more);
     $request = new Request('GET', $target, $headers, $from);
-    $outcome = $decoy->handle($request);
-    return $outcome === null ? '' : $decoy->mark($request, $outcome);
+    $outcome = $maze->handle($request);
+    return $outcome === null ? '' : $maze->mark($request, $outcome);
 };
 $store = new Memory($now);
 for ($visit = 0; $visit < 30; $visit++) {
@@ -255,8 +255,8 @@ check('one word is enough, though nothing was taken out', $ask($store, '203.0.11
 $asked = [];
 $list = ['version' => '1', 'mode' => 'active', 'hunt' => true, 'traps' => [], 'prefixes' => [], 'advertise' => ['robots' => []], 'lets' => true];
 $store = new Memory($now);
-$listed = static function (array $more = [], array $options = []) use ($now, $store, &$asked, $list): Decoy {
-    return new Decoy($store, $options + ['key' => 'cd_x', 'connected' => true, 'send' => static function ($method, $address, $headers, $body, $seconds) use (&$asked, $list, $more) {
+$listed = static function (array $more = [], array $options = []) use ($now, $store, &$asked, $list): Maze {
+    return new Maze($store, $options + ['key' => 'cd_x', 'connected' => true, 'send' => static function ($method, $address, $headers, $body, $seconds) use (&$asked, $list, $more) {
         $asked[] = [$method, substr($address, strlen('https://maze.cantic.ai')), $seconds];
         return isset($more['down']) ? null : ['status' => 200, 'body' => json_encode($more + $list)];
     }], $now);
@@ -265,11 +265,11 @@ $name = static function (string $from, string $agent): string {
     return substr(hash('sha256', "cantic-decoy-visitor:cd_x:$from\n$agent"), 0, 16);
 };
 $try = static function (array $options = [], string $from = '203.0.113.36', string $target = '/', string $method = 'GET', int $status = 200, ?string $signingIn = null) use ($listed, $program) {
-    $decoy = $listed([], $options);
+    $maze = $listed([], $options);
     $request = new Request($method, $target, $program, $from);
-    $outcome = $decoy->handle($request);
+    $outcome = $maze->handle($request);
     if ($outcome === null) {
-        $decoy->answered($request, $status, [], $signingIn);
+        $maze->answered($request, $status, [], $signingIn);
     }
     return $outcome->do ?? null;
 };
@@ -295,8 +295,8 @@ $listed()->refresh();
 $clock += 5;
 $try([], '203.0.113.37', $trick);
 check('held on a trick', $try([], '203.0.113.37'), 'outside');
-$decoy = $listed();
-$given = $decoy->mark($request = new Request('GET', '/', $program, '203.0.113.37'), $decoy->handle($request));
+$maze = $listed();
+$given = $maze->mark($request = new Request('GET', '/', $program, '203.0.113.37'), $maze->handle($request));
 $carries = static function () use ($listed, $given): ?string {
     return $listed()->handle(new Request('GET', '/', ['user-agent' => 'axios/1', 'cookie' => explode(';', $given)[0]], '192.0.2.88'))->do ?? null;
 };
@@ -358,10 +358,10 @@ $listed()->refresh();
 $asked = [];
 $hunts = static function (int $times) use ($listed, $program, $trick): void {
     for ($time = 0; $time < $times; $time++) {
-        $decoy = $listed(['down' => true]);
-        $decoy->handle(new Request('GET', "$trick&n=$time", $program, '203.0.113.40'));
-        $decoy->handle(new Request('POST', '/api/x', $program, '203.0.113.40'));
-        $decoy->finish(false);
+        $maze = $listed(['down' => true]);
+        $maze->handle(new Request('GET', "$trick&n=$time", $program, '203.0.113.40'));
+        $maze->handle(new Request('POST', '/api/x', $program, '203.0.113.40'));
+        $maze->finish(false);
     }
 };
 $hunts(50);
@@ -442,7 +442,7 @@ $store->put('pack', ['addresses' => [], 'areas' => [], 'held' => [$name('203.0.1
 $store->put('s-' . substr(hash('sha256', "cantic-decoy-visitor:cd_x:203.0.113.142\n$CHROME\nbrowser"), 0, 16), ['0123456789abcdef' => $clock, 'fedcba9876543210' => $clock], 500);
 $store->put('d-' . $name('203.0.113.143', 'curl/8'), [['disguise', $clock, '0123456789ab']], 500);
 $older = static function (string $from, string $target, array $headers) use ($store, $now): ?string {
-    return (new Decoy($store, ['key' => 'cd_x', 'connected' => true, 'send' => static function () {
+    return (new Maze($store, ['key' => 'cd_x', 'connected' => true, 'send' => static function () {
         return null;
     }], $now))->handle(new Request('GET', $target, $headers, $from))->do ?? null;
 };
@@ -458,18 +458,18 @@ check('under any other one it writes there', $ask($store, '203.0.113.80', '/', [
 
 $clock = 1800000000;
 $asked = [];
-$listed = static function (array $more = []) use ($now, &$asked): Decoy {
+$listed = static function (array $more = []) use ($now, &$asked): Maze {
     static $store = null;
     $store = $store ?? new Memory($now);
-    return new Decoy($store, $more + ['key' => 'cd_x', 'connected' => true, 'send' => static function ($method, $address) use (&$asked) {
+    return new Maze($store, $more + ['key' => 'cd_x', 'connected' => true, 'send' => static function ($method, $address) use (&$asked) {
         $asked[] = "$method $address";
         return ['status' => 200, 'body' => json_encode(['version' => '1', 'mode' => 'active', 'hunt' => true, 'traps' => [], 'prefixes' => [], 'advertise' => ['robots' => []]])];
     }], $now);
 };
 $looks = static function (array $more = []) use ($listed, $program): ?Outcome {
-    $decoy = $listed($more);
-    $outcome = $decoy->handle(new Request('GET', '/.well-known/cantic-decoy-check-' . substr($decoy->token('check'), 0, 16), $program, '198.51.100.99'));
-    $decoy->finish(false);
+    $maze = $listed($more);
+    $outcome = $maze->handle(new Request('GET', '/.well-known/cantic-decoy-check-' . substr($maze->token('check'), 0, 16), $program, '198.51.100.99'));
+    $maze->finish(false);
     return $outcome;
 };
 check('the service that looks for it is answered', $looks()->body ?? null, hash('sha256', 'cantic-decoy-check:cd_x'));
@@ -483,9 +483,9 @@ check('but again for a later one, though the list it has is not old', count($ask
 $clock += 10;
 $looks(['key' => 'own_1', 'connected' => false]);
 check('a website that never switched the maze on asks nobody', count($asked), 2);
-$decoy = $listed();
-$decoy->handle(new Request('GET', '/', $program, '198.51.100.98'));
-$decoy->finish(true);
+$maze = $listed();
+$maze->handle(new Request('GET', '/', $program, '198.51.100.98'));
+$maze->finish(true);
 check('and an ordinary request fetches nothing while the list is fresh', count($asked), 2);
 
 // ---- something on the way that keeps what it must not
@@ -521,15 +521,15 @@ check('after that it does again', strlen($markOf($store, '203.0.113.122', '/', $
 $clock = 1800000000;
 $store = new Memory($now);
 $works = ['ownersSecret' => 'only this website knows', 'ownersWorkAt' => ['/wp-admin/', '/wp-json/', '?rest_route=']];
-$alone = static function (Store $store, array $more = []) use ($alone, $works): Decoy {
+$alone = static function (Store $store, array $more = []) use ($alone, $works): Maze {
     return $alone($store, $more + $works);
 };
 $ask = static function (Store $store, string $from, string $target, array $headers, string $method = 'GET', int $status = 200) use ($alone) {
-    $decoy = $alone($store);
+    $maze = $alone($store);
     $request = new Request($method, $target, $headers, $from);
-    $outcome = $decoy->handle($request);
+    $outcome = $maze->handle($request);
     if ($outcome === null) {
-        $decoy->answered($request, $status);
+        $maze->answered($request, $status);
     }
     return $outcome;
 };
@@ -563,12 +563,12 @@ foreach ($tricks as $one) {
 }
 check('somebody else with the same browser at the same address is shut out for it', $ask($store, '198.51.100.30', '/', $person)->do ?? null, 'outside');
 check('and the owner still is not', $ask($store, '198.51.100.30', '/', $owner), null);
-foreach (['made up' => dechex($clock) . str_repeat('a', 32), 'another website\'s' => (new Decoy(new Memory($now), ['key' => 'own_1', 'ownersSecret' => 'another one'], $now))->ownersMark(), 'cut short' => substr($mark, 0, 30)] as $what => $false) {
+foreach (['made up' => dechex($clock) . str_repeat('a', 32), 'another website\'s' => (new Maze(new Memory($now), ['key' => 'own_1', 'ownersSecret' => 'another one'], $now))->ownersMark(), 'cut short' => substr($mark, 0, 30)] as $what => $false) {
     check("a mark that is $what is none", $ask($store, '198.51.100.30', '/', ['cookie' => "cantic_owner=$false"] + $person)->do ?? null, 'outside');
 }
 check('in a network of websites, one is not known by the mark of another', $alone($store, ['ownersMark' => 'cantic_owner_2'])->ownerSince($owner), null);
-check('it stays when the website gets another key', (new Decoy($store, ['key' => 'cd_z', 'ownersSecret' => 'only this website knows'], $now))->ownerSince($owner), $clock);
-check('a website without a secret takes nobody for its owner', (new Decoy($store, ['key' => 'own_1'], $now))->ownerSince(['cookie' => 'cantic_owner=' . (new Decoy($store, ['key' => 'own_1'], $now))->ownersMark()]), null);
+check('it stays when the website gets another key', (new Maze($store, ['key' => 'cd_z', 'ownersSecret' => 'only this website knows'], $now))->ownerSince($owner), $clock);
+check('a website without a secret takes nobody for its owner', (new Maze($store, ['key' => 'own_1'], $now))->ownerSince(['cookie' => 'cantic_owner=' . (new Maze($store, ['key' => 'own_1'], $now))->ownersMark()]), null);
 $clock += 31 * 86400;
 check('it stands for thirty days', $alone($store)->ownerSince($owner), null);
 
@@ -576,10 +576,10 @@ check('it stands for thirty days', $alone($store)->ownerSince($owner), null);
 
 $clock = 1800000000;
 $told = [];
-$service = static function (int $status) use ($now, &$told): Decoy {
+$service = static function (int $status) use ($now, &$told): Maze {
     static $store = null;
     $store = $store ?? new Memory($now);
-    return new Decoy($store, ['key' => 'cd_y', 'connected' => true, 'send' => static function ($method, $address) use (&$told, $status) {
+    return new Maze($store, ['key' => 'cd_y', 'connected' => true, 'send' => static function ($method, $address) use (&$told, $status) {
         $told[] = "$method $address";
         return ['status' => $status, 'body' => $status === 200 ? json_encode(['version' => '1', 'mode' => 'active', 'hunt' => true, 'traps' => ['/backup.zip'], 'prefixes' => [], 'advertise' => ['robots' => []]]) : '{"error":"unknown site key"}'];
     }], $now);
@@ -587,51 +587,51 @@ $service = static function (int $status) use ($now, &$told): Decoy {
 $service(200)->refresh();
 $played = new Request('GET', $trick, ['x-decoy-play' => 'x'] + $program, '127.0.0.1');
 $played->playedAs = '203.0.113.77';
-$decoy = $service(200);
-check('a demonstration is caught like the real thing', $decoy->handle($played)->do ?? null, 'outside');
-$decoy->finish(false);
+$maze = $service(200);
+check('a demonstration is caught like the real thing', $maze->handle($played)->do ?? null, 'outside');
+$maze->finish(false);
 check('and nobody is told of it', $told, ['GET https://maze.cantic.ai/v1/pack']);
 $bait = new Request('GET', '/.env', ['x-decoy-play' => 'x'] + $program, '127.0.0.1');
 $bait->playedAs = '203.0.113.78';
-$decoy = $service(200);
-check('nor is the maze asked what to say to one that goes for the bait: it is shut out by itself', [$decoy->handle($bait)->do ?? null, $decoy->finish(false), $told, array_column($decoy->caught(), 'signs')], ['outside', null, ['GET https://maze.cantic.ai/v1/pack'], [['bait'], ['traversal']]]);
+$maze = $service(200);
+check('nor is the maze asked what to say to one that goes for the bait: it is shut out by itself', [$maze->handle($bait)->do ?? null, $maze->finish(false), $told, array_column($maze->caught(), 'signs')], ['outside', null, ['GET https://maze.cantic.ai/v1/pack'], [['bait'], ['traversal']]]);
 $request = new Request('GET', '/backup.zip', $program, '203.0.113.90');
-$decoy = $service(200);
-$decoy->handle($request);
-check('its list is in use', $decoy->mayBeTheMazes($request), true);
+$maze = $service(200);
+$maze->handle($request);
+check('its list is in use', $maze->mayBeTheMazes($request), true);
 $service(401)->refresh();
-$decoy = $service(200);
-$decoy->handle(new Request('GET', '/nothing.zip', $program, '203.0.113.90'));
-check('a website that was taken off the service has none any more', [$decoy->robots(''), $decoy->isStale()], ['', true]);
+$maze = $service(200);
+$maze->handle(new Request('GET', '/nothing.zip', $program, '203.0.113.90'));
+check('a website that was taken off the service has none any more', [$maze->robots(''), $maze->isStale()], ['', true]);
 check('only what reads like a robots.txt is the website\'s own: an API that says something at every address has none, nor has a website that shows its first page there', array_map(static function (array $said): bool {
-    return Decoy::isRobots(...$said);
+    return Maze::isRobots(...$said);
 }, [
     ["User-agent: *\nDisallow: /cart\n", 'text/plain; charset=utf-8'], ["# nothing to say\n", 'text/plain'], ["Sitemap: https://shop.example/sitemap.xml\n", 'application/octet-stream'], ["User-agent: *\nAllow: /\n", ''],
     // PHP says so of whatever a script writes that does not say what it is.
     ["\xEF\xBB\xBFUser-agent: *\nDisallow: /cart\n", 'text/html; charset=UTF-8'],
     ['{"message":"Hello robots.txt!"}', 'application/json'], ["{\n  \"disallow\": \"/cart\"\n}", 'application/json'], ['<urlset></urlset>', 'application/xml'], ["<pre>\nUser-agent: *\n</pre>", 'text/html'], ['', 'text/html'],
 ]), [true, true, true, true, true, false, false, false, false, false]);
-check('and goes on protecting itself', $decoy->handle(new Request('GET', $trick, $program, '203.0.113.91'))->do ?? null, 'outside');
+check('and goes on protecting itself', $maze->handle(new Request('GET', $trick, $program, '203.0.113.91'))->do ?? null, 'outside');
 
 // ---- the maze's addresses, when the maze has nothing to say
 
 $clock = 1800000000;
-$area = '/portal-' . (new Decoy(new Memory($now), ['key' => 'cd_h'], $now))->areaMark() . '/';
+$area = '/portal-' . (new Maze(new Memory($now), ['key' => 'cd_h'], $now))->areaMark() . '/';
 $bare = ['/.env', "{$area}admin", '/backup.zip'];
 $brings = ['cookie' => 'session=staff', 'authorization' => 'Bearer stolen'] + $program;
 $atThe = static function (string $says, bool $held, Request $request, array $options = [], array $more = []) use ($now, $area, $trick, $program): ?string {
     $store = new Memory($now);
     $says = ['nothing' => null, 'nonsense' => ['status' => 200, 'body' => '[1'], 'an error' => ['status' => 500, 'body' => '{"status":200}'], 'that it passes' => ['status' => 200, 'body' => '{"pass":true}'], 'no status' => ['status' => 200, 'body' => '{"headers":[]}'], 'that it is the owner\'s scanner' => ['status' => 200, 'body' => '{"free":true,"pass":true}']][$says];
-    $decoy = static function () use ($store, $options, $says, $area, $more, $now): Decoy {
-        return new Decoy($store, $options + ['key' => 'cd_h', 'connected' => true, 'send' => static function ($method, $address) use ($says, $area, $more) {
+    $maze = static function () use ($store, $options, $says, $area, $more, $now): Maze {
+        return new Maze($store, $options + ['key' => 'cd_h', 'connected' => true, 'send' => static function ($method, $address) use ($says, $area, $more) {
             return substr($address, -8) === '/v1/pack' ? ['status' => 200, 'body' => json_encode($more + ['version' => '1', 'mode' => 'active', 'hunt' => true, 'traps' => ['/backup.zip'], 'prefixes' => [$area], 'advertise' => ['robots' => []]])] : $says;
         }], $now);
     };
-    $decoy()->refresh();
+    $maze()->refresh();
     if ($held) {
-        $decoy()->handle(new Request('GET', $trick, $program, $request->connected));
+        $maze()->handle(new Request('GET', $trick, $program, $request->connected));
     }
-    return $decoy()->handle($request)->do ?? null;
+    return $maze()->handle($request)->do ?? null;
 };
 foreach (['nothing', 'nonsense', 'an error', 'that it passes', 'no status'] as $says) {
     foreach (['/.env', "{$area}admin"] as $address) {
@@ -655,8 +655,8 @@ foreach (['by itself' => [], 'with a maze' => ['connected' => true, 'send' => st
     return ['status' => 200, 'body' => '{"pass":true}'];
 }]] as $how => $options) {
     $store = new Memory($now);
-    $decoy = new Decoy($store, ['key' => 'cd_h', 'hunt' => 'watch'] + $options, $now);
-    check("one that only watches, $how, lists whoever asks for the bait like anything else that it would shut out, and holds nobody", [$decoy->handle(new Request('GET', '/.git/config', $program, '203.0.113.96')), array_column($decoy->caught(), 'signs'), preg_grep('/^h-/', array_keys($store->kept))], [null, [['bait']], []]);
+    $maze = new Maze($store, ['key' => 'cd_h', 'hunt' => 'watch'] + $options, $now);
+    check("one that only watches, $how, lists whoever asks for the bait like anything else that it would shut out, and holds nobody", [$maze->handle(new Request('GET', '/.git/config', $program, '203.0.113.96')), array_column($maze->caught(), 'signs'), preg_grep('/^h-/', array_keys($store->kept))], [null, [['bait']], []]);
 }
 check('and to the owner\'s own scanner', $atThe('that it is the owner\'s scanner', true, new Request('GET', '/.env', $program, '203.0.113.97')), null);
 
@@ -703,11 +703,11 @@ $page = static function (string $action): string {
     return "<!DOCTYPE html><html lang=\"en\"><head><title>Sign in</title></head><body><form method=\"post\" action=\"$action\"><input name=\"user\"><input type=\"password\" name=\"password\"><button>Go</button></form></body></html>";
 };
 $headersOf = static function (string $path, string $text, array $headers, string $from = '203.0.113.99', string $type = 'text/html; charset=utf-8') use ($now, $area): array {
-    $decoy = new Decoy(new Memory($now), ['key' => 'cd_h', 'connected' => true, 'send' => static function ($method, $address) use ($area, $text, $type) {
+    $maze = new Maze(new Memory($now), ['key' => 'cd_h', 'connected' => true, 'send' => static function ($method, $address) use ($area, $text, $type) {
         return ['status' => 200, 'body' => json_encode(substr($address, -8) === '/v1/pack' ? ['version' => '1', 'mode' => 'active', 'hunt' => true, 'traps' => [], 'prefixes' => [$area], 'advertise' => ['robots' => []]] : ['status' => 200, 'headers' => [['content-type', $type]], 'bodyBase64' => base64_encode($text)])];
     }], $now);
-    $decoy->refresh();
-    $outcome = $decoy->handle(new Request('GET', $path, $headers, $from));
+    $maze->refresh();
+    $outcome = $maze->handle(new Request('GET', $path, $headers, $from));
     $said = array_column($outcome->headers ?? [['none', '']], 1, 0);
     unset($said['Content-Type'], $said['Cache-Control']);
     return $said;
@@ -739,12 +739,12 @@ check('that is told quickly, however a page is made', $slowest < 1.0, true);
 // ---- when bait is bait: only for whoever asks plainly
 
 $baited = static function (string $method, string $target, array $headers) use ($now, $area): bool {
-    $decoy = new Decoy(new Memory($now), ['key' => 'cd_h', 'connected' => true, 'send' => static function ($method, $address) use ($area) {
+    $maze = new Maze(new Memory($now), ['key' => 'cd_h', 'connected' => true, 'send' => static function ($method, $address) use ($area) {
         return ['status' => 200, 'body' => json_encode(['version' => '1', 'mode' => 'active', 'hunt' => true, 'traps' => ['/backup.zip'], 'prefixes' => [$area], 'advertise' => ['robots' => []]])];
     }], $now);
-    $decoy->refresh();
+    $maze->refresh();
     $request = new Request($method, $target, $headers, '203.0.113.98');
-    return $decoy->handle($request) === null && $decoy->mayBeTheMazes($request);
+    return $maze->handle($request) === null && $maze->mayBeTheMazes($request);
 };
 foreach (['/backup.zip', '/api/admin/export'] as $address) {
     check("$address is the maze's to a program that asks for it", $baited('GET', $address, $program), true);
@@ -811,15 +811,15 @@ check('one different thing after another is not', $typed(["' or 1=1", "' or 2=2"
 $store = new Memory($now);
 $fetched = 0;
 $copy = static function (bool $gone, string $from, array $headers) use ($now, $store, &$fetched): void {
-    $decoy = new Decoy($store, ['key' => 'cd_x', 'connected' => true, 'send' => static function ($method, $address) use (&$fetched) {
+    $maze = new Maze($store, ['key' => 'cd_x', 'connected' => true, 'send' => static function ($method, $address) use (&$fetched) {
         $fetched++;
         return ['status' => 200, 'body' => json_encode(['version' => '1', 'mode' => 'active', 'hunt' => true, 'traps' => [], 'prefixes' => [], 'ttlSeconds' => 3600, 'advertise' => ['robots' => []]])];
     }], $now);
     $request = new Request('GET', '/', $headers, $from);
-    $decoy->handle($request) === null && $decoy->answered($request, 200);
-    $decoy->finish(false, 24, $gone);
+    $maze->handle($request) === null && $maze->answered($request, 200);
+    $maze->finish(false, 24, $gone);
 };
-(new Decoy($store, ['key' => 'cd_x', 'connected' => true, 'send' => static function () {
+(new Maze($store, ['key' => 'cd_x', 'connected' => true, 'send' => static function () {
     return ['status' => 200, 'body' => '{"version":"1","mode":"active","hunt":true,"traps":[],"ttlSeconds":3600}'];
 }], $now))->refresh();
 $times = [];
@@ -831,8 +831,8 @@ foreach ([[5, true, '203.0.113.1', $program], [6, true, '203.0.113.2', $person],
 check('the list is asked for sooner when a program comes, behind its back, and for nobody else', $times, [0, 0, 0, 1, 1, 2, 2]);
 $store = new Memory($now);
 $asks = [0, 0];
-$service = static function (bool $answers) use ($now, $store, &$asks): Decoy {
-    return new Decoy($store, ['key' => 'cd_x', 'connected' => true, 'send' => static function () use (&$asks, $answers) {
+$service = static function (bool $answers) use ($now, $store, &$asks): Maze {
+    return new Maze($store, ['key' => 'cd_x', 'connected' => true, 'send' => static function () use (&$asks, $answers) {
         $asks[(int) $answers]++;
         return $answers ? ['status' => 200, 'body' => '{"version":"1","mode":"active","hunt":true,"traps":[],"ttlSeconds":60}'] : null;
     }], $now);
@@ -842,21 +842,21 @@ $clock += 61;
 $service(false)->refresh();
 for ($second = 0; $second < 55; $second += 11) {
     $clock += 11;
-    $decoy = $service(false);
-    $decoy->handle(new Request('GET', '/', $program, "203.0.113.$second"));
-    $decoy->finish(true, 24, true);
+    $maze = $service(false);
+    $maze->handle(new Request('GET', '/', $program, "203.0.113.$second"));
+    $maze->finish(true, 24, true);
 }
 check('a service that does not answer is not asked again for every program that comes', $asks, [1, 1]);
 
 // ---- a service that was taken over
 
-$bad = static function (array $list) use ($now): Decoy {
+$bad = static function (array $list) use ($now): Maze {
     $store = new Memory($now);
-    $decoy = new Decoy($store, ['key' => 'cd_x', 'connected' => true, 'send' => static function ($method, $address) use ($list) {
+    $maze = new Maze($store, ['key' => 'cd_x', 'connected' => true, 'send' => static function ($method, $address) use ($list) {
         return ['status' => 200, 'body' => json_encode($list + ['version' => '1', 'mode' => 'active', 'hunt' => true, 'traps' => [], 'prefixes' => [], 'advertise' => ['robots' => []]])];
     }], $now);
-    $decoy->refresh();
-    return $decoy;
+    $maze->refresh();
+    return $maze;
 };
 check('cannot plant an address without this website\'s mark', $bad(['advertise' => ['robots' => ['/admin/', '/wp-admin/']]])->robots("User-agent: *\n"), "User-agent: *\n");
 $icon = $bad(['traps' => ['/favicon.ico', '/apple-touch-icon.png']]);
@@ -881,7 +881,7 @@ if (function_exists('openssl_pkey_new')) {
         }
         return base64_encode($raw);
     };
-    $ours = (string) file_get_contents(dirname(__DIR__, 2) . '/cantic-decoy/rules.json');
+    $ours = (string) file_get_contents(dirname(__DIR__, 2) . '/cantic-maze/rules.json');
     $newer = static function (callable $change) use ($ours): string {
         $rules = json_decode($ours, true);
         $rules['number']++;
@@ -924,7 +924,7 @@ if (function_exists('openssl_pkey_new')) {
         $number = json_decode($text, true)['number'];
         foreach ([0, 3600, 86400] as $later) {
             $clock += $later;
-            (new Decoy($store, ['key' => 'cd_x', 'connected' => true, 'rulesKey' => $public, 'send' => static function ($method, $address) use (&$fetched, $text, $signs, $number) {
+            (new Maze($store, ['key' => 'cd_x', 'connected' => true, 'rulesKey' => $public, 'send' => static function ($method, $address) use (&$fetched, $text, $signs, $number) {
                 $isRules = strpos($address, '/v1/rules/') !== false;
                 $fetched += $isRules ? 1 : 0;
                 return ['status' => 200, 'body' => json_encode($isRules ? ['text' => $text, 'signature' => $signs($text)] : ['mode' => 'active', 'hunt' => true, 'traps' => [], 'rules' => $number])];
@@ -957,15 +957,15 @@ $clock = 1800000000;
 $tries = static function (array $passwords, ?array $who = null) use ($now, $program): bool {
     $store = new Memory($now);
     foreach ($passwords as $password) {
-        $decoy = new Decoy($store, ['key' => 'own_1'], $now);
+        $maze = new Maze($store, ['key' => 'own_1'], $now);
         $request = new Request('POST', '/xmlrpc.php', $who ?? $program, '203.0.113.70');
-        if ($decoy->handle($request) !== null) {
+        if ($maze->handle($request) !== null) {
             return true;
         }
         // WordPress answers a wrong sign-in with a page like any other.
-        $decoy->answered($request, 200, [], 'wrong', $password === null ? '' : substr(hash('sha256', $password), 0, 8));
+        $maze->answered($request, 200, [], 'wrong', $password === null ? '' : substr(hash('sha256', $password), 0, 8));
     }
-    return (new Decoy($store, ['key' => 'own_1'], $now))->handle(new Request('POST', '/xmlrpc.php', $who ?? $program, '203.0.113.70')) !== null;
+    return (new Maze($store, ['key' => 'own_1'], $now))->handle(new Request('POST', '/xmlrpc.php', $who ?? $program, '203.0.113.70')) !== null;
 };
 check('an app that goes on trying an old password is no guesser', $tries(array_fill(0, 60, 'last year')), false);
 check('one password after another is guessing', $tries(array_map('strval', range(1, 11))), true);
@@ -977,12 +977,12 @@ check('where nobody says which it was, each counts', $tries(array_fill(0, 11, nu
 $callback = static function (string $target, string $place) use ($now, $program, $trick): array {
     $store = new Memory($now);
     // Something else hunts from the network a payment service uses as well.
-    (new Decoy($store, ['key' => 'own_1'], $now))->handle(new Request('GET', $trick, $program, '203.0.113.71'));
+    (new Maze($store, ['key' => 'own_1'], $now))->handle(new Request('GET', $trick, $program, '203.0.113.71'));
     $said = [];
     foreach ([$target => null, "$target " => $place] as $sent => $counts) {
         $request = new Request('POST', trim((string) $sent), ['user-agent' => 'PayPal IPN'], '203.0.113.71');
         $request->place = $counts ?? $request->path;
-        $said[] = (new Decoy($store, ['key' => 'own_1'], $now))->handle($request)->do ?? null;
+        $said[] = (new Maze($store, ['key' => 'own_1'], $now))->handle($request)->do ?? null;
     }
     return $said;
 };
@@ -996,7 +996,7 @@ $known = static function (array $hosts) use ($now, $program, $adds): ?string {
     $store = new Memory($now);
     $outcome = null;
     foreach (['/', '/a', '/b'] as $address) {
-        $outcome = (new Decoy($store, ['key' => 'own_1', 'hostsHeaders' => $hosts], $now))->handle(new Request('GET', $address, $adds + $program, '203.0.113.72'));
+        $outcome = (new Maze($store, ['key' => 'own_1', 'hostsHeaders' => $hosts], $now))->handle(new Request('GET', $address, $adds + $program, '203.0.113.72'));
     }
     return $outcome->do ?? null;
 };
@@ -1004,7 +1004,7 @@ check('two odd headers are a sign, unless the host adds them itself', [$known([]
 
 // ---- an answer is read to its end
 
-$decoy = new Decoy(new Memory($now), ['key' => 'own_1'], $now);
+$maze = new Maze(new Memory($now), ['key' => 'own_1'], $now);
 $page = new Request('GET', '/page', $program, '203.0.113.73');
 $line = "<p>an ordinary line</p>\n";
 $people = '';
@@ -1022,10 +1022,10 @@ foreach ([
     'four of them' => [str_repeat('x', Leaks::LOOKED_THROUGH - 54) . substr($people, 0, 4 * 18) . $long, true],
     'nothing' => ['', true],
 ] as $what => [$text, $goes]) {
-    check("$what may go out", $decoy->view()->mayGoOut($page->path, 'text/html', $text, 'shop.example.com'), $goes);
+    check("$what may go out", $maze->view()->mayGoOut($page->path, 'text/html', $text, 'shop.example.com'), $goes);
 }
 $started = microtime(true);
-$decoy->view()->mayGoOut($page->path, 'text/html', str_repeat('a@', 5000000), 'shop.example.com');
+$maze->view()->mayGoOut($page->path, 'text/html', str_repeat('a@', 5000000), 'shop.example.com');
 check('ten million letters made to take long do not', microtime(true) - $started < 3, true);
 
 // ---- a sign-in that cannot be right
@@ -1106,15 +1106,15 @@ $breaks = new class ($now) implements Store {
     }
 };
 $fails = static function (string $from, string $target) use ($now, $breaks, $program): array {
-    $decoy = new Decoy($breaks, ['key' => 'own_1'], $now);
+    $maze = new Maze($breaks, ['key' => 'own_1'], $now);
     $breaks->from = $from;
     try {
-        $said = $decoy->handle(new Request('GET', $target, $program, '203.0.113.130'))->do ?? null;
+        $said = $maze->handle(new Request('GET', $target, $program, '203.0.113.130'))->do ?? null;
     } catch (\Throwable $error) {
         $said = 'broken';
     }
     $breaks->from = '';
-    return [$said, $decoy->isCaught()];
+    return [$said, $maze->isCaught()];
 };
 check('something breaks while a hunter is seen to: it is known that it is one', $fails('h-', $trick), ['broken', true]);
 check('nobody else is taken for one', $fails('h-', '/'), [null, false]);

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { listen, saidAtFirst } from "../src/answers.js";
 import { UNSEEN_HEADER } from "../src/core.js";
 import { INNER_HEADER } from "../src/inner.js";
-import { decoyFirst, type NextAnswer } from "../src/next.js";
+import { mazeFirst, type NextAnswer } from "../src/next.js";
 import { whereOf } from "../src/where.js";
 import { pack, SITE_KEY } from "./helpers.js";
 
@@ -155,7 +155,7 @@ describe("Next.js on a server of the website's own", () => {
             res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(req.url === "/v1/pack" ? pack({ ttlSeconds: 10 }) : { pass: true }));
         });
         const clock = { ahead: 0 };
-        const proxy = decoyFirst(theirs, undefined, { siteKey: SITE_KEY, endpoint: `http://127.0.0.1:${service}`, trustProxy: 1, warn: () => undefined, now: () => Date.now() + clock.ahead });
+        const proxy = mazeFirst(theirs, undefined, { siteKey: SITE_KEY, endpoint: `http://127.0.0.1:${service}`, trustProxy: 1, warn: () => undefined, now: () => Date.now() + clock.ahead });
         const port = await serve(async (req, res) => {
             const { pathname } = new URL(req.url ?? "/", "http://shop.example");
             if (req.headers[INNER_HEADER] !== undefined) {

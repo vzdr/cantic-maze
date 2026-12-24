@@ -12,7 +12,7 @@
 // tells of one, or asks about one, says more than that. A password is never looked at, whoever sends it.
 //
 // Which fields are which is in rules.json. How a form is read, whichever way it is written, is in reading.ts. The same
-// is in php/cantic-decoy/lib/Sent.php.
+// is in php/cantic-maze/lib/Sent.php.
 
 import { asRuled, type Asked, type Found, goesThroughKnownHole, isAllItSays, isASentence, isNothingElse, oneOf, type Sender, type Sign, signsInName, signsInValue, signsInWords } from "./hunt.js";
 import { createReading, type Taken } from "./reading.js";

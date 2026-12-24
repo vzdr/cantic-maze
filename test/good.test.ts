@@ -4,9 +4,9 @@
 
 import { describe, expect, it } from "vitest";
 
-import { createDecoy, type DecoyContext, type Pack, VERSION } from "../src/core.js";
+import { createMaze, type MazeContext, type Pack, VERSION } from "../src/core.js";
 import { knownFrom } from "../src/known.js";
-import { decoyProxy } from "../src/next.js";
+import { mazeProxy } from "../src/next.js";
 import { ENDPOINT, fakeMaze, mazeCalls, OTHER_TRICKS, pack, settled, sha256, SITE_KEY, visit, warmed } from "./helpers.js";
 
 const SEARCH_ENGINE = "66.249.66.1";
@@ -50,32 +50,32 @@ interface Asked {
     address: string;
 }
 
-function shop(overrides: Partial<Pack> = {}, options: Partial<Parameters<typeof createDecoy>[0]> = {}) {
+function shop(overrides: Partial<Pack> = {}, options: Partial<Parameters<typeof createMaze>[0]> = {}) {
     const said: string[] = [];
     const maze = fakeMaze(pack({ known: "7", lets: true, ...overrides }));
     maze.mazeResponse = () => Response.json({ pass: false, status: 401, headers: [["content-type", "application/json"]], bodyBase64: btoa("{}") });
     let list: () => Response = () => Response.json({ version: "7", ranges: RANGES });
     const doFetch = (async (input: RequestInfo | URL, init?: RequestInit) => (String(input).startsWith(`${ENDPOINT}/v1/known/`) ? list() : maze.fetch(input, init))) as typeof fetch;
-    const decoy = warmed(createDecoy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: doFetch, warn: (line) => void said.push(line), ...options }));
+    const plugin = warmed(createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: doFetch, warn: (line) => void said.push(line), ...options }));
     const ask = async (from: string, address: string, headers: Record<string, string> = {}, method = "GET"): Promise<Asked> => {
         const request = visit(address, headers, method, method === "GET" || method === "HEAD" ? undefined : "{}");
-        const context: DecoyContext = {
+        const context: MazeContext = {
             clientIp: from,
             answers: true,
             own: async (pathname) => shopAnswers(visit(pathname)).status,
             outside: async (pathname) => shopAnswers(visit(pathname)),
         };
-        const shown = await decoy.handle(request, context);
+        const shown = await plugin.handle(request, context);
         if (shown !== null) {
             return { by: "plugin", status: shown.status, address };
         }
         const answer = shopAnswers(request);
-        await decoy.answered(request, context, answer.status, answer.headers.getSetCookie());
+        await plugin.answered(request, context, answer.status, answer.headers.getSetCookie());
         return { by: "shop", status: answer.status, address };
     };
     return {
         ask,
-        decoy,
+        plugin,
         maze,
         said,
         /** The list of search engines does not arrive. */
@@ -180,7 +180,7 @@ describe("who is never held", () => {
             reached.push(`${request.method} ${new URL(request.url).pathname}`);
             return shopAnswers(request);
         }) as typeof fetch;
-        const run = decoyProxy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: both, warn: () => undefined, trustProxy: 1 });
+        const run = mazeProxy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: both, warn: () => undefined, trustProxy: 1 });
         process.env.PORT = "3000";
         try {
             const from = { "x-forwarded-for": HOME, ...APP };
@@ -344,16 +344,16 @@ describe("staff of a website that tells outsiders there is nothing", () => {
     /** The service asked about these addresses as an outsider, and was told that nothing is there. isStaffs is whether staff is told the same. */
     async function backOffice(answers: boolean, isStaffs: boolean) {
         const maze = fakeMaze(pack({ traps: LISTED }));
-        const decoy = warmed(createDecoy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, warn: () => undefined }));
+        const plugin = warmed(createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, warn: () => undefined }));
         const says = (request: Request) => new Response("the shop's", { status: isStaffs && shopAnswers(visit("/api/orders", Object.fromEntries(request.headers))).status === 200 ? 200 : LISTED.includes(new URL(request.url).pathname) ? 404 : 200 });
         const ask = async (from: string, address: string, headers: Record<string, string>) => {
             const request = visit(address, headers);
-            const context: DecoyContext = { clientIp: from, answers, own: async (pathname) => says(visit(pathname)).status, outside: async (pathname) => says(visit(pathname)), ...(answers ? {} : { through: async () => says(request) }) };
-            const shown = await decoy.handle(request, context);
+            const context: MazeContext = { clientIp: from, answers, own: async (pathname) => says(visit(pathname)).status, outside: async (pathname) => says(visit(pathname)), ...(answers ? {} : { through: async () => says(request) }) };
+            const shown = await plugin.handle(request, context);
             if (shown !== null) {
                 return `${shown.status} ${await shown.text()}`;
             }
-            await decoy.answered(request, context, says(request).status);
+            await plugin.answered(request, context, says(request).status);
             return `${says(request).status} the shop's`;
         };
         return { ask, maze };
@@ -390,11 +390,11 @@ describe("what spares them hides nothing that hunts", () => {
     });
 
     it("a search engine's address that only the sender speaks for", async () => {
-        const { decoy } = shop();
-        const context: DecoyContext = { clientIp: SEARCH_ENGINE, vouched: false, own: async () => 200, outside: async () => new Response("the outside view") };
-        await decoy.handle(visit("/", CRAWLER), context);
-        expect(await (await decoy.handle(visit(TRICK, CRAWLER), context))?.text()).toBe("the outside view");
-        expect(await decoy.handle(visit(TRICK, CRAWLER), { ...context, vouched: true }), "where the platform says so, it is").toBeNull();
+        const { plugin } = shop();
+        const context: MazeContext = { clientIp: SEARCH_ENGINE, vouched: false, own: async () => 200, outside: async () => new Response("the outside view") };
+        await plugin.handle(visit("/", CRAWLER), context);
+        expect(await (await plugin.handle(visit(TRICK, CRAWLER), context))?.text()).toBe("the outside view");
+        expect(await plugin.handle(visit(TRICK, CRAWLER), { ...context, vouched: true }), "where the platform says so, it is").toBeNull();
     });
 
     it("the name of a new browser, by something that says nothing of what a new browser says", async () => {
@@ -540,7 +540,7 @@ describe("a key that was taken from the maze", () => {
 describe("what leaves the website", () => {
     it("is written down word for word where the owner asks for it", async () => {
         let clock = Date.now();
-        const { ask, said, maze, decoy } = shop({}, { log: true, now: () => clock });
+        const { ask, said, maze, plugin } = shop({}, { log: true, now: () => clock });
         await ask(HOME, "/pricing", { "user-agent": CHROME, ...marks("same-origin"), cookie: "session=good" });
         const before = said.length;
         expect(said.join("\n")).toContain(`GET ${ENDPOINT}/v1/pack (with your site key, x-decoy-client: ${VERSION} custom)`);
@@ -554,9 +554,9 @@ describe("what leaves the website", () => {
         expect(said.join("\n")).not.toContain(SITE_KEY);
         // Nor is anything that goes along beside it left out.
         expect(said.at(-1)).toContain("content-type: application/json");
-        decoy.passedBy("/login", "somebody");
+        plugin.passedBy("/login", "somebody");
         clock += 60 * 60_000;
-        await decoy.matches("/");
+        await plugin.matches("/");
         await new Promise((resolve) => setTimeout(resolve, 20));
         expect(said.at(-1)).toMatch(/\/v1\/pack \(with your site key, .*x-decoy-unseen: \/login\)$/);
     });

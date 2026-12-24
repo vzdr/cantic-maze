@@ -8,7 +8,7 @@
 // It is read piece by piece, as it comes. Nothing is hidden by what stands before it, however much that is, and nothing by
 // coming late. Of what is not finished yet only as much is kept as it takes to go on.
 //
-// The same is in php/cantic-decoy/lib/Reading.php.
+// The same is in php/cantic-maze/lib/Reading.php.
 
 import { asRuled, asWritten, isOneOf, withoutBetween } from "./hunt.js";
 import type { Rules } from "./rules.js";

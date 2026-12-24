@@ -8,11 +8,11 @@ import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 
 const DOCKER = (process.env.DOCKER ?? "docker").split(" ");
-/** The folder php/, which the containers see as /decoy. */
+/** The folder php/, which the containers see as /maze. */
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 /** Several of these tests can run at the same time, each with names and ports of its own: the first of a hundred. */
-export const PORTS = Number(process.env.DECOY_PORTS ?? 47800);
-export const NAMES = process.env.DECOY_NAMES ?? "decoy";
+export const PORTS = Number(process.env.TEST_PORTS ?? 47800);
+export const NAMES = process.env.TEST_NAMES ?? "maze";
 
 export const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export const docker = (...command) => execFileSync(DOCKER[0], [...DOCKER.slice(1), ...command], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 28 });
@@ -49,10 +49,10 @@ export const gone = (...names) => {
 export function startWebsite({ name, port, image, file, settings = {}, ini = {}, more = "", processes = 5, says = {} }) {
     const nginx = `${name}-nginx`;
     gone(nginx, name);
-    const environment = Object.entries({ DECOY: "/decoy/cantic-decoy/standalone.php", CANTIC_FOLDER: "/tmp/kept", CANTIC_TRUST_PROXY: "1", ...settings }).flatMap(([key, value]) => ["-e", `${key}=${value}`]);
+    const environment = Object.entries({ PLUGIN: "/maze/cantic-maze/standalone.php", CANTIC_FOLDER: "/tmp/kept", CANTIC_TRUST_PROXY: "1", ...settings }).flatMap(([key, value]) => ["-e", `${key}=${value}`]);
     const said = Object.entries({ display_errors: "1", error_reporting: "-1", ...ini }).map(([key, value]) => `${key}=${value}\\n`).join("");
-    const begin = `mkdir -p /site && cp /decoy/${file} /site/index.php && echo 'a file of the website' > /site/notes.txt && printf '${said}' > /usr/local/etc/php/conf.d/all.ini && `;
-    const run = ["run", "-d", "--name", name, "-p", `${port}:80`, "--add-host", "host.docker.internal:host-gateway", ...environment, "-v", `${root}:/decoy:ro`];
+    const begin = `mkdir -p /site && cp /maze/${file} /site/index.php && echo 'a file of the website' > /site/notes.txt && printf '${said}' > /usr/local/etc/php/conf.d/all.ini && `;
+    const run = ["run", "-d", "--name", name, "-p", `${port}:80`, "--add-host", "host.docker.internal:host-gateway", ...environment, "-v", `${root}:/maze:ro`];
     if (image.includes("fpm")) {
         docker(...run, "-v", "/site", "--entrypoint", "sh", image, "-c", `${begin} printf '[www]\\npm = static\\npm.max_children = ${processes}\\n' > /usr/local/etc/php-fpm.d/zz-all.conf && exec php-fpm`);
         const conf = `server { listen 80; root /site; location = /notes.txt { } location / { fastcgi_pass 127.0.0.1:9000; include fastcgi_params; fastcgi_param SCRIPT_FILENAME /site/index.php; fastcgi_param SCRIPT_NAME /index.php; ${Object.entries(says).map(([key, value]) => `fastcgi_param ${key} ${value};`).join(" ")} } ${more} }`;

@@ -287,7 +287,7 @@ export function createView(options: ViewOptions): View {
         }
         if (answer === null && !told && asking.website.outside !== undefined) {
             told = true;
-            options.warn("Cantic Decoy cannot ask your website how it looks to a stranger. It needs that for whoever it holds. If a website on Next.js is not reached at the address the plugin knows of, say which one it is: CANTIC_SITE_URL.");
+            options.warn("Cantic Maze cannot ask your website how it looks to a stranger. It needs that for whoever it holds. If a website on Next.js is not reached at the address the plugin knows of, say which one it is: CANTIC_SITE_URL.");
         }
         return answer;
     }

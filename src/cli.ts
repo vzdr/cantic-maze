@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The one-line installer.
 //
-//   npx @cantic/decoy yourwebsite.com
+//   npx @cantic/maze yourwebsite.com
 //
 // It signs the website up (no account), installs the package, adds the one small file the
 // website needs, saves the key where the website reads it, and says plainly what is left to do,
@@ -21,11 +21,13 @@ import { type Changes, changesIn } from "./changes.js";
 import { codeOf, inStyle, sameCode } from "./code.js";
 import { DEFAULT_ENDPOINT, VERSION } from "./core.js";
 import { asWritten, findUp, type Git, inBytes, inRepository, packageOf, read } from "./folders.js";
-import { asItWas } from "./manifest.js";
+import { asItWas, withNumber, withoutNumber } from "./manifest.js";
 import { codeFiles, detect, fileOfTool, hasTunnels, hostsNaming, inCode, installedVersion, isTooOldForParts, keepsParts, layoutsOf, NEXT_CONFIGS, type Project, RUN, RunsOnPhp, styleHere, toolsIn, uploadsIn } from "./project.js";
 import { FIRST, NEEDS_THE_PACKAGE, pluginAnew, pluginFirst, pluginGone, scriptsOf } from "./scripts.js";
+import { unquoted } from "./small.js";
 import {
     besides,
+    forAWorker,
     frontFor,
     isFrontFile,
     isOurNextFile,
@@ -39,9 +41,12 @@ import {
     namedByTheirs,
     nextFile,
     notSeenBy,
+    OLD_PACKAGE,
     ownConfig,
     PACKAGE,
     QUIET,
+    renamed,
+    renamedFile,
     renewedFront,
     renewedLayout,
     saysInNode,
@@ -77,6 +82,10 @@ export interface Surroundings {
     home: string;
     /** Opens an address in the person's browser, as far as there is one. */
     browse: (address: string) => void;
+    /** Whether a person is looking on, and not a build or a script. */
+    isWatched: boolean;
+    /** The version of Node on this computer. */
+    node: string;
     wait: (ms: number) => Promise<void>;
 }
 
@@ -103,6 +112,8 @@ interface Enrollment {
 }
 
 interface Check {
+    /** The website that the key is for. */
+    site?: string;
     connected: boolean;
     finding?: string;
     entrances: number;
@@ -177,12 +188,12 @@ export function specAt(endpoint: string): string {
 }
 
 /** The copy that a maze service hands out itself. */
-export const copyAt = (endpoint: string): string => `${endpoint}/pkg/decoy-${VERSION}.tgz`;
+export const copyAt = (endpoint: string): string => `${endpoint}/pkg/maze-${VERSION}.tgz`;
 
 /** The start of a line that runs this installer again, from where the plugin was installed. */
 const runFrom = (spec: string): string => (spec.startsWith(PACKAGE) ? RUN : `npx -y ${spec}`);
 
-export const USAGE = `Cantic Decoy ${VERSION}
+export const USAGE = `Cantic Maze ${VERSION}
 
   ${RUN} <your website's address>
       set it up in this folder
@@ -209,7 +220,7 @@ Options
 const without = (source: string, isOurs: (line: string) => boolean): string => source.split("\n").filter((line) => !isOurs(line)).join("\n");
 
 /** What keeps the key out of a repository. It says whose it is, so that it can be taken out again and nobody's own line is. */
-const keptOut = (file: string): string => `# Cantic Decoy: the site key stays out of the repository.\n${file}`;
+const keptOut = (file: string): string => `# Cantic Maze: the site key stays out of the repository.\n${file}`;
 /** A .gitignore with that in it. One whose last line has no end goes on having none: by that it can be put back to the letter. */
 const withKeptOut = (gitignore: string, file: string): string => (gitignore === "" || gitignore.endsWith("\n") ? `${gitignore}${keptOut(file)}\n` : `${gitignore}\n${keptOut(file)}`);
 const withoutKeptOut = (gitignore: string, file: string): string => (gitignore.endsWith(`\n${keptOut(file)}`) ? gitignore.slice(0, -keptOut(file).length - 1) : gitignore.replace(`${keptOut(file)}\n`, ""));
@@ -301,16 +312,32 @@ function isNewer(one: string, other: string): boolean {
     return at >= 0 && a[at] > (b[at] ?? 0);
 }
 
-function findKey(dir: string, project: Project): { key: string; endpoint: string } {
+interface Saved {
+    key: string;
+    endpoint: string;
+    /** The website's number, where it stands in its code. With that alone the website is set up as well: its key may be on another computer. */
+    number: string;
+}
+
+function findKey(dir: string, project: Project, around: Surroundings): Saved {
+    const number = [project.file, "package.json"].map((file) => (file === "" ? "" : numberIn(read(path.join(dir, file)) ?? ""))).find((one) => one !== "") ?? "";
     for (const file of [project.envFile, ".env.local", ".env"]) {
         const content = read(path.join(dir, file)) ?? "";
-        const key = new RegExp(`^${KEY_NAME}=(.+)$`, "m").exec(content)?.[1]?.trim();
-        if (key) {
-            return { key, endpoint: new RegExp(`^${ENDPOINT_NAME}=(.+)$`, "m").exec(content)?.[1]?.trim() ?? "" };
+        const settingOf = (name: string) => unquoted(new RegExp(`^${name}=(.+)$`, "m").exec(content)?.[1]);
+        const key = settingOf(KEY_NAME);
+        // What stands in the code is the same for everybody who works on the website. A key in somebody's settings may be from before.
+        if (key.startsWith("cd_") && (number === "" || numberOf(key) === number)) {
+            return { key, endpoint: settingOf(ENDPOINT_NAME), number };
         }
     }
-    return { key: "", endpoint: "" };
+    const here = kept(around).find(({ siteKey, folder }) => siteKey !== undefined && (number !== "" ? numberOf(siteKey) === number : folder === dir));
+    return { key: here?.siteKey ?? "", endpoint: "", number };
 }
+
+const numberIn = (text: string): string => /\bcs_[0-9a-f]{32}\b/.exec(text)?.[0] ?? "";
+
+/** What a website goes by where anybody may read it (keys.ts, where this is worked out as every platform can). */
+const numberOf = (key: string): string => `cs_${createHash("sha256").update(`cantic-maze-site:${key}`).digest("hex").slice(0, 32)}`;
 
 // ---- The private pages of the websites that were signed up on this computer.
 //
@@ -321,17 +348,28 @@ function findKey(dir: string, project: Project): { key: string; endpoint: string
 interface Kept {
     site: string;
     ownerUrl: string;
-    /** What the website's key is told by. The key itself is in the website's folder. */
+    /** What the website's key is told by. */
     key: string;
+    /** The key itself. A website gets it by itself once it is live, and nothing of it is in the website's folder: here it is for asking how the website is. */
+    siteKey?: string;
+    /** The folder that it was signed up from. Until its number is in the code there nothing else says which website that is: the package manager may stop everything. */
+    folder?: string;
 }
 
 const markOf = (key: string): string => createHash("sha256").update(`cantic-decoy-kept:${key}`).digest("hex").slice(0, 16);
 const keptFile = (around: Surroundings): string => path.join(around.home, "websites.json");
+/** Where they were kept up to version 0.10.0, when the plugin had another name. */
+const keptBefore = (around: Surroundings): string => path.join(path.dirname(around.home), "cantic-decoy", "websites.json");
 
 function kept(around: Surroundings): Kept[] {
+    const now = keptIn(keptFile(around));
+    return [...now, ...keptIn(keptBefore(around)).filter((one) => !now.some(({ key }) => key === one.key))];
+}
+
+function keptIn(file: string): Kept[] {
     try {
-        const list: unknown = JSON.parse(read(keptFile(around)) ?? "[]");
-        return Array.isArray(list) ? list.filter((one): one is Kept => typeof one?.site === "string" && typeof one?.key === "string" && /^https?:\/\/[^\s"'<>]+$/.test(one?.ownerUrl)) : [];
+        const list: unknown = JSON.parse(read(file) ?? "[]");
+        return Array.isArray(list) ? list.filter((one): one is Kept => typeof one?.site === "string" && typeof one?.key === "string" && /^(?:https?:\/\/[^\s"'<>]+)?$/.test(one?.ownerUrl)) : [];
     } catch {
         return [];
     }
@@ -349,7 +387,7 @@ function keep(around: Surroundings, one: Kept): boolean {
 }
 
 function openPage(options: Options, around: Surroundings, key: string): number {
-    const all = kept(around);
+    const all = kept(around).filter(({ ownerUrl }) => ownerUrl !== "");
     const asked = options.site.replace(/^https?:\/\//, "").replace(/\/+$/, "").toLowerCase();
     const plain = (one: Kept) => one.site.replace(/^https?:\/\//, "");
     const found = asked !== "" ? all.filter((one) => plain(one) === asked) : key !== "" ? all.filter((one) => one.key === markOf(key)) : all;
@@ -369,22 +407,22 @@ function openPage(options: Options, around: Surroundings, key: string): number {
     return 0;
 }
 
-function ask(around: Surroundings, endpoint: string, key: string): Promise<Check> {
-    return call<Check>(around.fetch, `${endpoint}/v1/check`, { headers: { Authorization: `Bearer ${key}` } });
+function ask(around: Surroundings, endpoint: string, key: string, isInstalled = false): Promise<Check> {
+    return call<Check>(around.fetch, `${endpoint}/v1/check`, { headers: { Authorization: `Bearer ${key}`, ...(isInstalled ? { "X-Maze-Installed": "1" } : {}) } });
 }
 
 /** Why some addresses never get to the plugin, and what to do about it, as far as the website's folder says. */
 function howToGuard(dir: string, project: Project | null): string {
     const content = project === null ? "" : (read(path.join(dir, project.file)) ?? "");
     if (project?.kind === "next" && (isOurNextFile(content) || isFrontFile(project.file, content))) {
-        return project.action === "renew" || renewedFront(project.file, content, read(path.join(dir, siteFile(project.file))), project.endsLive) !== content
+        return project.action === "renew" || renewedFront(project.file, content, read(path.join(dir, siteFile(project.file))), project.endsLive, numberIn(content)) !== content
             ? `The plugin's own file in this folder, ${project.file}, is an older one that Next.js does not ask about all of them. Bring it up to date, and put your website live:\n  ${RUN} update`
             : `The plugin's own file in this folder, ${project.file}, is there for all of them. So something in front of your website answers these itself: a web server such as nginx, or a rule at a CDN. Let them through to your website.`;
     }
     if (project !== null && project.kind !== "next") {
         return "Usually something in your code, or a web server in front of it, answers them first. Put the plugin before everything else.";
     }
-    return "Usually your own proxy or middleware answers first, or its matcher leaves them out.\nPut the plugin in front of all of it: decoyFirst(yourFunction), with a matcher for every address.";
+    return "Usually your own proxy or middleware answers first, or its matcher leaves them out.\nPut the plugin in front of all of it: mazeFirst(yourFunction), with a matcher for every address.";
 }
 
 /** Says what a connected website's check found, and whether that counts as protected. how is what to do about addresses that never get to the plugin. */
@@ -445,6 +483,9 @@ async function check(options: Options, around: Surroundings, endpoint: string, k
     }
 }
 
+/** As package.json has it. An older npm only warns of that, and goes on. */
+const OLDEST_NODE = 20;
+
 export async function main(argv: string[], around: Surroundings): Promise<number> {
     let options: Options;
     try {
@@ -461,12 +502,16 @@ export async function main(argv: string[], around: Surroundings): Promise<number
         around.out(VERSION);
         return 0;
     }
+    if (Number(around.node.split(".")[0]) < OLDEST_NODE) {
+        around.out(`Stopped: this needs Node.js ${OLDEST_NODE} or newer, and this computer has ${around.node}. Get a newer one from https://nodejs.org and run the line again. Where your website runs it has to be that new as well. Nothing was changed.`);
+        return 1;
+    }
     const dir = path.resolve(around.cwd, options.dir || ".");
     if (options.command === "open") {
         // From anywhere: the folder only says which website is meant.
         let key = options.key;
         try {
-            key ||= findKey(dir, detect(dir)).key;
+            key ||= findKey(dir, detect(dir), around).key;
         } catch {
             // No website's folder.
         }
@@ -477,12 +522,22 @@ export async function main(argv: string[], around: Surroundings): Promise<number
             // The key says which website is meant, wherever this is run.
             return (await check(options, around, (options.endpoint || DEFAULT_ENDPOINT).replace(/\/+$/, ""), options.key, howToGuard(dir, null))) ? 0 : 2;
         }
-        const project = detect(dir, options.command !== "remove");
+        let project = detect(dir, options.command !== "remove");
+        if (options.command !== "check" && hasOldName(dir, project)) {
+            const isGiven = await giveNewName(options, around, dir, project);
+            if (!isGiven || options.dryRun) {
+                return isGiven ? 0 : 1;
+            }
+            project = detect(dir, options.command !== "remove");
+        }
         if (options.command === "check") {
-            const saved = findKey(dir, project);
+            const saved = findKey(dir, project, around);
             const { key } = saved;
+            if (key === "" && saved.number !== "") {
+                throw new Error("This website is set up, but not on this computer. Whether it is connected stands on its private page, which whoever set it up has the link to.");
+            }
             if (key === "") {
-                throw new Error(`No site key was found in this folder. Set the website up first (${RUN} init yourwebsite.com), or pass --key.`);
+                throw new Error(`No site key was found in this folder. Set the website up first (${RUN} ${EXAMPLE}), or pass --key.`);
             }
             const endpoint = (options.endpoint || saved.endpoint || DEFAULT_ENDPOINT).replace(/\/+$/, "");
             const isFine = await check(options, around, endpoint, key, howToGuard(dir, project));
@@ -513,6 +568,8 @@ interface Work {
     tell: (line: string) => void;
     /** What is left to be done by hand, in its order. */
     left: string[];
+    /** The website's number, to go into its code. It is empty where the website cannot get its key by itself, and has to be given it. */
+    number: string;
 }
 
 /** Stops before anything is done where a file could not be changed in the end: whoever is signed up by then would be so for nothing. */
@@ -553,6 +610,83 @@ function managed<T>({ packageDir }: Project, run: () => T): T {
 const packageChange = ({ packageDir, lock }: Project, dir: string, command: string): string =>
     `Change ${path.relative(dir, path.join(packageDir, "package.json"))} and ${path.relative(dir, lock)}, and what is in node_modules: ${command}`;
 
+/**
+ * The last step of all, which only the owner can do. Nothing of the plugin runs before it. What was changed is named: whoever leaves a new file out of the commit puts
+ * a website live without the plugin, and nothing says so.
+ */
+function deployStep({ dir, project, changes }: Work, isNew: boolean, isAll: boolean): string {
+    const files = [...changes.touched(), ...(changes.touched().length > 0 ? ["package.json", path.relative(dir, project.lock)] : [])];
+    const names = [...new Set(files)].filter((file) => !path.basename(file).startsWith(".env"));
+    return `${findUp(dir, ".git") !== null && names.length > 0 ? `Commit what changed (${names.join(", ")}), and deploy` : "Deploy"} your website the way you always do.${isNew ? ` ${isAll ? "That is all: there is no key to set. " : ""}It does nothing before that. Your private page says by itself once it is connected.` : ""}`;
+}
+
+/** Stands for a website's own address wherever we say what to type. */
+const EXAMPLE = "yourwebsite.com";
+/** That one, and those that the internet keeps for examples. */
+const EXAMPLES = /^(?:https?:\/\/)?(?:www\.)?(yourwebsite\.com|example\.(?:com|net|org))\/?$/i;
+
+/** The address that was given. An example is nobody's who runs this: a person is asked for theirs, and a script stops before anything is done. */
+async function ownAddress(typed: string, around: Surroundings): Promise<string> {
+    const [, example] = EXAMPLES.exec(typed.trim()) ?? [];
+    if (example === undefined) {
+        return typed;
+    }
+    const stands = `${example.toLowerCase()} stands for your own website's address.`;
+    const own = (await around.ask(`${stands} What is yours? `)) ?? "";
+    if (own.trim() === "" || EXAMPLES.test(own.trim())) {
+        throw new Error(`${stands} Put that in its place. Nothing was changed.`);
+    }
+    return own;
+}
+
+/** What the folder was seen to be, for whoever wonders whether it is the right one. */
+const seenAs = ({ dir, project }: Work): string =>
+    `This folder is a website ${{ next: "on Next.js", express: "on Express", unknown: "in Node.js" }[project.kind]}: ${packageOf(dir)?.name ?? path.basename(dir)}`;
+
+/** Which website a key was given out for. It is empty where nobody can say. */
+async function siteOf(around: Surroundings, endpoint: string, key: string): Promise<string> {
+    const here = kept(around).find((one) => one.key === markOf(key));
+    // It may have been set up on another computer.
+    return here?.site ?? (await ask(around, endpoint, key).catch(() => null))?.site ?? "";
+}
+
+/** Whether what somebody typed is the address that a website goes by. With www it is another one, and so it is with another scheme where one was typed. */
+function isSameSite(typed: string, site: string): boolean {
+    try {
+        const known = new URL(site);
+        return new URL(/^https?:\/\//i.test(typed.trim()) ? typed.trim() : `${known.protocol}//${typed.trim()}`).origin === known.origin;
+    } catch {
+        return false;
+    }
+}
+
+/** A Worker at Cloudflare runs in many places at once, and in each only for a while. */
+const isWorker = ({ kind }: Project, dir: string): boolean => {
+    const { dependencies = {}, devDependencies = {} } = packageOf(dir) ?? {};
+    return kind === "unknown" && !forAWorker({ ...dependencies, ...devDependencies });
+};
+
+/**
+ * The address that a website is really at. Many a one sends its visitors on from shop.com to www.shop.com, or the other way round, and it is by the one it sends them to that it
+ * has to be signed up. Any other address is left as it was given: only its owner knows what is meant.
+ */
+async function whereItIs(typed: string, { around, tell }: Work): Promise<string> {
+    const plain = (host: string) => host.replace(/^www\./, "");
+    try {
+        const asked = new URL(/^https?:\/\//i.test(typed) ? typed : `https://${typed}`);
+        const answer = await around.fetch(asked, { redirect: "follow", signal: AbortSignal.timeout(8_000) });
+        void answer.body?.cancel().catch(() => undefined);
+        const at = new URL(answer.url);
+        if (at.host !== asked.host && plain(at.host) === plain(asked.host) && at.protocol === "https:") {
+            tell(`${asked.host} sends its visitors on to ${at.host}, so that is your website's address.`);
+            return at.origin;
+        }
+    } catch {
+        // It may not be up yet.
+    }
+    return typed;
+}
+
 async function init(options: Options, around: Surroundings, dir: string, project: Project): Promise<number> {
     let endpoint = (options.endpoint || DEFAULT_ENDPOINT).replace(/\/+$/, "");
     let key = options.key;
@@ -563,59 +697,72 @@ async function init(options: Options, around: Surroundings, dir: string, project
     if (options.package === "" && isNewer(has, VERSION)) {
         throw new Error(`Version ${has} of the plugin is here already, and this installer is older (${VERSION}). Run the newest one: ${RUN} update`);
     }
-    const work: Work = { options, around, dir, project, changes: changesIn(dir, options.dryRun), tell: options.dryRun ? () => undefined : around.out, left: [] };
+    const work: Work = { options, around, dir, project, changes: changesIn(dir, options.dryRun), tell: options.dryRun ? () => undefined : around.out, left: [], number: "" };
     const { tell } = work;
+    tell(seenAs(work));
+    const typed = await ownAddress(options.site, around);
     // A website that is set up here already keeps its key: it is brought up to date, not signed up again.
-    const saved = key === "" ? findKey(dir, project) : { key: "", endpoint: "" };
-    /** With a key and no plugin in its code something stopped the installer the last time, before it was done. */
-    const isSetUp = saved.key !== "" && (project.action === "already" || project.action === "renew");
-    if (saved.key !== "") {
-        key = saved.key;
-        endpoint = (options.endpoint || saved.endpoint || DEFAULT_ENDPOINT).replace(/\/+$/, "");
-    } else if (options.command === "update") {
-        throw new Error(`No site key was found in this folder. Set the website up first: ${RUN} yourwebsite.com`);
+    const found = key === "" ? findKey(dir, project, around) : { key: "", endpoint: "", number: "" };
+    if (found.key !== "") {
+        endpoint = (options.endpoint || found.endpoint || DEFAULT_ENDPOINT).replace(/\/+$/, "");
     }
+    // The address that is given decides. Whoever gave another one before, by mistake or because the website has moved, means this one now.
+    const was = found.key !== "" && typed !== "" && options.command !== "update" ? await siteOf(around, endpoint, found.key) : "";
+    // Whoever types shop.com once more means the website that was signed up as www.shop.com, because that is where it sends its visitors.
+    const isSame = was === "" || isSameSite(typed, was) || (!options.dryRun && isSameSite(await whereItIs(typed.trim(), { ...work, tell: () => undefined }), was));
+    const saved = isSame ? found : { key: "", endpoint: "", number: "" };
+    const isKnown = saved.key !== "" || saved.number !== "";
+    /** With a key and no plugin in its code something stopped the installer the last time, before it was done. */
+    const isSetUp = isKnown && (project.action === "already" || project.action === "renew");
+    if (isKnown) {
+        key = saved.key;
+    } else if (options.command === "update") {
+        throw new Error(`No site key was found in this folder. Set the website up first: ${RUN} ${EXAMPLE}`);
+    }
+    /** Our own service hands a website its key once it is live. One of somebody's own, and a Worker at Cloudflare, have theirs set by hand. */
+    const numberFor = (its: string): string => (endpoint !== DEFAULT_ENDPOINT || isWorker(project, dir) ? "" : its === "" ? saved.number : its === NO_KEY ? "cs_<your website's number>" : numberOf(its));
     // It is gone through once without doing it, to see which files it comes to.
-    const trial: Work = { ...work, changes: changesIn(dir, true), tell: () => undefined, left: [] };
+    const trial: Work = { ...work, changes: changesIn(dir, true), tell: () => undefined, left: [], number: numberFor(key || NO_KEY) };
     saveKey(trial, endpoint, key || NO_KEY);
     wire(trial);
     throwIfLocked(dir, trial.changes.touched());
-    if (saved.key !== "") {
+    if (isKnown) {
         tell(isSetUp ? "This website is set up here already. Bringing it up to date with the key it has." : "This website is signed up already. Going on with the key it has.");
     }
     let spec = options.package || specAt(endpoint);
 
-    if (key === "" && options.dryRun) {
+    if (!isKnown && key === "" && options.dryRun) {
         key = NO_KEY;
-    } else if (key === "") {
-        let site = options.site;
-        if (site === "") {
-            site = (await around.ask("What is your website's address? ")) ?? "";
-        }
+    } else if (!isKnown && key === "") {
+        const site = typed !== "" ? typed : await ownAddress((await around.ask("What is your website's address? ")) ?? "", around);
         if (site.trim() === "") {
-            throw new Error(`Give your website's address: ${RUN} yourwebsite.com`);
+            throw new Error(`Give your website's address: ${RUN} ${EXAMPLE}`);
         }
         const enrolled = await call<Enrollment>(around.fetch, `${endpoint}/v1/sites`, {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ site: site.trim() }),
+            body: JSON.stringify({ site: await whereItIs(site.trim(), work) }),
         });
         key = enrolled.siteKey;
         ownerUrl = enrolled.ownerUrl;
         endpoint = (enrolled.endpoint || endpoint).replace(/\/+$/, "");
         // The link is only told once. It is kept before anything else is done: whatever stops this from here on, it is not lost.
-        isKept = keep(around, { site: enrolled.site, ownerUrl, key: markOf(key) });
+        isKept = keep(around, { site: enrolled.site, ownerUrl, key: markOf(key), siteKey: key, folder: dir });
         // By its name alone a package manager may choose an older version: what is written below is this one's.
         const named = enrolled.package === PACKAGE ? `${PACKAGE}@${VERSION}` : enrolled.package;
         spec = options.package || (endpoint === DEFAULT_ENDPOINT ? "" : named) || specAt(endpoint);
-        tell(`Signed up ${enrolled.site}. No account needed.`);
+        if (!isSame || project.action === "already" || project.action === "renew") {
+            // A key that is set comes first. The old one would go on saying that this is the website from before.
+            work.left.push(`Take ${KEY_NAME} out where your website is hosted, if you or somebody else once put it there: that one is from before.`);
+        }
+        tell(`Signed up ${enrolled.site}. No account needed.${saved.key === found.key ? "" : `\nThis folder was set up for ${was} until now. Its key makes way for the new one.`}`);
     }
 
     /** Where the owner watches. */
     const sayPage = () => {
         if (ownerUrl !== "") {
-            around.out(`\nYour private page, with the live view. Keep this link to yourself:\n  ${ownerUrl}${isKept ? `\n  To open it again from this computer: ${runFrom(spec)} open` : ""}`);
-        } else if (kept(around).some((one) => one.key === markOf(key))) {
+            around.out(`\nYour private page, with the live view${around.isWatched ? ", opens in your browser now" : ""}. Keep this link to yourself:\n  ${ownerUrl}${isKept ? `\n  To open it again from this computer: ${runFrom(spec)} open` : ""}`);
+        } else if (kept(around).some((one) => one.key === markOf(key) && one.ownerUrl !== "")) {
             around.out(`\nTo open your private page: ${runFrom(spec)} open`);
         } else {
             // Set up with a key that was handed over: its owner already has the page it came from.
@@ -623,6 +770,7 @@ async function init(options: Options, around: Surroundings, dir: string, project
         }
     };
 
+    work.number = numberFor(key);
     try {
         saveKey(work, endpoint, key);
         const cameFrom = await putIn(work, endpoint, spec, has);
@@ -632,13 +780,17 @@ async function init(options: Options, around: Surroundings, dir: string, project
         }
         spec = cameFrom;
         const isWhole = wire(work);
+        /** Somebody has the plugin in lines of their own, which are never touched: those do not say which website this is. */
+        // Vercel, Netlify and their like start a website many times over and stop it again: there all of those are given the key once, by a setting.
+        const isInCopies = !project.hasOwnServer;
+        const isUntold = work.number !== "" && project.action !== "manual" && ![project.file, "package.json"].some((file) => file !== "" && work.changes.read(file)?.includes(work.number));
         tidy(work);
         const holes = project.kind === "next" && !options.dryRun ? await nextsHoles(around.fetch, dir, project.manager) : "";
         if (holes !== "") {
             work.left.unshift(holes);
         }
         const setting = `${KEY_NAME}=${key}${endpoint !== DEFAULT_ENDPOINT ? `\n       ${ENDPOINT_NAME}=${endpoint}` : ""}`;
-        return await sayWhatIsLeft(work, { endpoint, key, spec, setting: isSetUp ? "" : setting, isWhole: isWhole && options.install, sayPage });
+        return await sayWhatIsLeft(work, { endpoint, key, ownerUrl, spec, isNew: !isSetUp, setting: isSetUp || (work.number !== "" && !isUntold && !isInCopies) ? "" : setting, isWhole: isWhole && options.install, sayPage });
     } catch (error) {
         if (ownerUrl !== "") {
             sayPage();
@@ -647,9 +799,67 @@ async function init(options: Options, around: Surroundings, dir: string, project
     }
 }
 
+/** Where a website's folder still has the plugin by its earlier name, and what each of those files says with the new one. */
+function byOldName(dir: string): { file: string; anew: string }[] {
+    const files = [...new Set([...codeFiles(dir), "package.json", ".gitignore", ...hostsNaming(dir, `${OLD_PACKAGE}/start`)])];
+    return files.flatMap((file) => {
+        const text = read(path.join(dir, file)) ?? "";
+        // Which packages there are is the package manager's to write down. What the website is started with is not.
+        const anew = file === "package.json" ? text.replaceAll(`${OLD_PACKAGE}/`, `${PACKAGE}/`) : renamed(text);
+        return anew === text ? [] : [{ file, anew }];
+    });
+}
+
+const hasOldPackage = ({ packageDir }: Project): boolean => {
+    const { dependencies = {}, devDependencies = {} } = packageOf(packageDir) ?? {};
+    return OLD_PACKAGE in dependencies || OLD_PACKAGE in devDependencies;
+};
+const hasOldName = (dir: string, project: Project): boolean => hasOldPackage(project) || byOldName(dir).length > 0;
+
+/**
+ * Gives the plugin the name that it has now, before anything else is done: first the new package, then every line that loads it, and then the old package goes. Where the
+ * new one cannot be had nothing is changed. Says whether it was done.
+ */
+async function giveNewName(options: Options, around: Surroundings, dir: string, project: Project): Promise<boolean> {
+    const changes = changesIn(dir, options.dryRun);
+    const work: Work = { options, around, dir, project, changes, tell: options.dryRun ? () => undefined : around.out, left: [], number: "" };
+    const endpoint = (options.endpoint || findKey(dir, project, around).endpoint || DEFAULT_ENDPOINT).replace(/\/+$/, "");
+    around.out(`The plugin is called ${PACKAGE} now, and was ${OLD_PACKAGE} before.`);
+    if (options.command !== "remove" && (await putIn(work, endpoint, options.package || specAt(endpoint), installedVersion(dir, PACKAGE))) === null) {
+        return false;
+    }
+    byOldName(dir).forEach(({ file, anew }) => changes.put(file, anew));
+    for (const file of codeFiles(dir)) {
+        const to = renamedFile(file);
+        if (to !== null) {
+            changes.move(file, to);
+        }
+    }
+    const command = `${project.manager} ${project.manager === "npm" ? "uninstall" : "remove"} ${OLD_PACKAGE}`;
+    const [program, ...args] = command.split(" ");
+    if (!hasOldPackage(project)) {
+        // Somebody has taken it out already.
+    } else if (options.dryRun) {
+        changes.note(packageChange(project, dir, command));
+    } else if (!options.install || managed(project, () => around.run(program, args, project.packageDir, true)) !== true) {
+        around.out(`Take the old package out: ${command}`);
+    }
+    if (options.dryRun) {
+        const all = changes.shown().map((line) => `  ${line}`).join("\n");
+        around.out(`First of all it would be given that name in this folder:\n\n${all}\n\nNothing was changed. Run it again without --dry-run to do it.`);
+    } else {
+        around.out("Everything in this folder that loads it goes by the new name.");
+    }
+    return true;
+}
+
 /** Saves the key where the website reads it. By itself it does nothing, and whatever stops the rest goes on from it. */
-function saveKey({ around, dir, project, changes, tell, left }: Work, endpoint: string, key: string) {
-    const file = project.envFile;
+function saveKey({ around, dir, project, changes, tell, left, number }: Work, endpoint: string, key: string) {
+    const file = [project.envFile, ".env.local", ".env"].find((one) => new RegExp(`^${KEY_NAME}=`, "m").test(changes.read(one) ?? "")) ?? project.envFile;
+    if (number !== "" && (key === "" || !new RegExp(`^${KEY_NAME}=["']?cd_`, "m").test(changes.read(file) ?? ""))) {
+        // It gets there by itself. One that was put there before is kept right, because a key that is set comes first. And whoever switched the plugin off there meant that.
+        return;
+    }
     let env = setEnv(changes.read(file) ?? "", KEY_NAME, key);
     if (endpoint !== DEFAULT_ENDPOINT) {
         env = setEnv(env, ENDPOINT_NAME, endpoint);
@@ -713,7 +923,7 @@ async function putIn({ options, around, dir, project, changes, tell, left }: Wor
         (isMissing
             ? `\nStopped: ${project.manager} is not installed on this computer, and this website's packages are put in with it (${path.basename(project.lock)}). Your website's code was left as it was.\n`
             : `\nStopped: the package could not be installed, so your website's code was left as it was. What ${project.manager} said is above.\nMany a company has its package manager wait some days before it takes a new version. Then it goes in once those are over.\n`) +
-            `This goes on from here${isMissing ? " once it is there" : ""}, with the key in ${project.envFile}:\n  ${runFrom(spec)} update`,
+            `This goes on from here${isMissing ? " once it is there" : ""}:\n  ${runFrom(spec)} update`,
     );
     return null;
 }
@@ -804,7 +1014,7 @@ function tidy(work: Work) {
 
 /** Makes the small changes to the website's code. Gives whether the plugin runs once the website is live: whether nothing of it is left to be put in by hand. */
 function wire(work: Work): boolean {
-    const { project, changes, tell, left } = work;
+    const { project, changes, tell, left, number } = work;
     const { file, action } = project;
     const named = path.basename(file).startsWith("proxy") ? "proxy" : "middleware";
     const wired = action === "edit" ? wireExpress(changes.read(file) ?? "", project.module) : null;
@@ -815,7 +1025,8 @@ function wire(work: Work): boolean {
     } else if (action === "already") {
         const content = changes.read(file) ?? "";
         isOurs = isOurNextFile(content) || isFrontFile(file, content);
-        const anew = renewedFront(file, content, changes.read(siteFile(file)), project.endsLive);
+        const mine = nextFile(named, project.inNode, matchersFor(project.endsLive).usual, number);
+        const anew = !isOurNextFile(content) ? renewedFront(file, content, changes.read(siteFile(file)), project.endsLive, number) : sameCode(content, mine) ? content : mine;
         if (anew === content) {
             tell(`${file} already has the plugin.`);
         } else {
@@ -830,7 +1041,7 @@ function wire(work: Work): boolean {
         if (project.replaces !== undefined) {
             changes.drop(project.replaces);
         }
-        changes.put(file, asTheirs(work, nextFile(named, project.inNode, matchersFor(project.endsLive).usual)));
+        changes.put(file, asTheirs(work, nextFile(named, project.inNode, matchersFor(project.endsLive).usual, number)));
         tell(project.replaces !== undefined ? `Brought ${project.replaces} up to date: it is ${file} now, as Next.js calls it.` : action === "renew" ? `Brought ${file} up to date.` : `Added ${file}.`);
     } else if (action === "front") {
         standInFront(work);
@@ -841,7 +1052,15 @@ function wire(work: Work): boolean {
         changes.put(file, wired);
         tell(`Added the plugin to ${file}.`);
     } else {
-        left.push(manualStep(project, changes.read(file) ?? ""));
+        left.push(manualStep(project, changes.read(file) ?? "", number));
+    }
+    if (project.kind !== "next" && number !== "") {
+        const manifest = changes.read("package.json") ?? "";
+        const numbered = withNumber(manifest, number);
+        if (numbered !== manifest) {
+            changes.put("package.json", numbered);
+            tell("Added the website's number to package.json. It is no secret: with it your live website gets its key by itself.");
+        }
     }
     const isWhole = action !== "manual" && !(action === "edit" && wired === null);
     if (project.kind === "next") {
@@ -878,7 +1097,7 @@ function standInFront(work: Work) {
     const own = siteFile(file);
     const content = changes.read(file) ?? "";
     changes.move(file, own);
-    changes.put(file, asTheirs(work, frontFor(file, own, content, project.endsLive)));
+    changes.put(file, asTheirs(work, frontFor(file, own, content, project.endsLive, work.number)));
     tell(`Put the plugin in front of your own ${file}. Yours is in ${own} now, unchanged, and runs for the same addresses as before.`);
     if (project.endsLive && namedByTheirs(content, true) === undefined) {
         tell(LIVE_ENDS);
@@ -1000,18 +1219,19 @@ function layoutByHand(file: string, from: string | null): string {
 }
 
 /** Says what is left to do, and where the private page is. It ends with whether the website is connected. */
-async function sayWhatIsLeft({ options, around, dir, project, changes, left }: Work, about: { endpoint: string; key: string; spec: string; setting: string; isWhole: boolean; sayPage: () => void }): Promise<number> {
-    const { endpoint, key, spec, setting, isWhole, sayPage } = about;
+async function sayWhatIsLeft(work: Work, about: { endpoint: string; key: string; ownerUrl: string; spec: string; isNew: boolean; setting: string; isWhole: boolean; sayPage: () => void }): Promise<number> {
+    const { options, around, dir, project, changes, left } = work;
+    const { endpoint, key, ownerUrl, spec, isNew, setting, isWhole, sayPage } = about;
     // The same for everybody, after anything the installer could not do itself: the key where the website runs, and putting
     // the website live. Where it is only brought up to date the key is there already.
     if (setting !== "") {
         left.push(
             project.readsEnvFile
-                ? `Add the key where your website is hosted, if the host keeps settings separately (Vercel, Netlify, Docker and the like):\n       ${setting}` + (project.kind === "next" ? `\n     On Vercel that is here: ${VERCEL_SETTINGS}` : "")
+                ? `Add this setting where your website is hosted. On Vercel, Netlify, Render, Railway and most others it goes under Environment Variables, and on a server of your own into its ${project.envFile}:\n       ${setting}` + (project.kind === "next" ? `\n     On Vercel that is here: ${VERCEL_SETTINGS}` : "")
                 : `Your website does not read ${project.envFile} by itself. Where it runs, set:\n       ${setting}`,
         );
     }
-    left.push("Put your website live the way you always do.");
+    left.push(deployStep(work, isNew, setting === ""));
 
     if (options.dryRun) {
         around.out(changes.shown().length > 0 ? `This is all that would change in this folder:\n\n${changes.shown().map((line) => `  ${line}`).join("\n")}\n` : "Nothing would change in this folder.");
@@ -1019,22 +1239,31 @@ async function sayWhatIsLeft({ options, around, dir, project, changes, left }: W
         around.out("Nothing was changed, nothing was installed, and nothing was sent anywhere. Run it again without --dry-run to do it.");
         return 0;
     }
-    around.out("");
-    sayLeft(around, left);
     sayPage();
-    around.out("");
     try {
-        const result = await ask(around, endpoint, key);
-        if (result.connected) {
+        if (key === "") {
+            // It is on another computer, and so is the page.
+            around.out("");
+        }
+        // Once all of it is in the website's code the private page says what comes next, and not how to put it in.
+        const result = key === "" ? null : await ask(around, endpoint, key, isWhole);
+        if (result?.site !== undefined && work.number !== "" && !kept(around).some((one) => one.key === markOf(key))) {
+            // It came with the key, from the private page: asking how the website is works from this computer as well then.
+            keep(around, { site: result.site, ownerUrl: "", key: markOf(key), siteKey: key, folder: dir });
+        }
+        if (result?.connected) {
+            around.out("");
             sayConnected(around, result, howToGuard(dir, project));
-        } else {
-            // Just after setting up, a website that is not connected is not a problem yet.
-            around.out(isWhole ? "It connects by itself once your website is live with this change." : "Nothing of the plugin runs until the steps above are done. Then it connects by itself.");
         }
     } catch (error) {
-        around.out((error as Error).message);
+        around.out(`\n${(error as Error).message}`);
     }
-    around.out(`To be told when it is connected: ${runFrom(spec)} check --wait\nTo take it all out again: ${runFrom(spec)} remove`);
+    if (ownerUrl !== "" && around.isWatched) {
+        around.browse(ownerUrl);
+    }
+    around.out(`To take it all out again: ${runFrom(spec)} remove\n`);
+    // Whoever looks at a terminal looks at its end. What is to be done now stands there, and nothing after it.
+    sayLeft(around, left);
     return 0;
 }
 
@@ -1047,7 +1276,7 @@ function sayLeft(around: Surroundings, left: string[]) {
 function remove(options: Options, around: Surroundings, dir: string, project: Project): number {
     const changes = changesIn(dir, options.dryRun);
     const left: string[] = [];
-    const { key } = findKey(dir, project);
+    const { key } = findKey(dir, project, around);
     const says = (file: string) => changes.read(file) ?? "";
     const isOwn = (file: string) => isPlugins(file, says(file));
 
@@ -1068,7 +1297,7 @@ function remove(options: Options, around: Surroundings, dir: string, project: Pr
     }
     const manifest = says("package.json");
     if (manifest !== "") {
-        changes.put("package.json", pluginGone(manifest));
+        changes.put("package.json", withoutNumber(pluginGone(manifest)));
     }
     left.push(...changed.map((file) => `${file} is the plugin's own file, and somebody has changed it. Delete it once there is nothing in it that you need.`));
     // A file of the plugin's goes only once nothing loads it any more.
@@ -1133,10 +1362,14 @@ function remove(options: Options, around: Surroundings, dir: string, project: Pr
     if (had) {
         left.push(`Take ${KEY_NAME} out where your website is hosted, if you put it there.`);
     }
-    left.push("Put your website live the way you always do.");
+    left.push("Deploy your website, the way you always do.");
     around.out(`${options.dryRun ? "This is all that would change in this folder:" : "Taken out of this folder:"}\n\n${changes.shown().map((line) => `  ${line}`).join("\n")}\n`);
     sayLeft(around, left);
     const page = kept(around).find((one) => key !== "" && one.key === markOf(key));
+    if (page?.folder !== undefined && !options.dryRun) {
+        // From now on nothing here belongs to that website.
+        keep(around, { ...page, folder: undefined });
+    }
     around.out(
         `\nWhat the service keeps of this website you delete on your private page, under Settings.` +
             (page === undefined ? "" : ` The link to it stays on this computer, in ${keptFile(around)}:\n  ${RUN} open ${page.site.replace(/^https?:\/\//, "")}`) +
@@ -1154,24 +1387,25 @@ const installWords = (manager: Project["manager"], spec: string): string[] =>
 export const asOneLine = (words: string[]): string => words.map((word) => (/^[\w@.,/:\\=~+-]+$/.test(word) ? word : `"${word.replace(/"/g, "")}"`)).join(" ");
 const installCommand = (manager: Project["manager"], spec: string): string => asOneLine(installWords(manager, spec));
 
-function manualStep(project: Project, content: string): string {
+function manualStep(project: Project, content: string, number: string): string {
     if (project.kind === "next") {
         const name = path.basename(project.file).startsWith("proxy") ? "proxy" : "middleware";
         const theirs = namedByTheirs(content, project.endsLive);
+        const [first, narrow] = number === "" ? ["mazeFirst(yourFunction)", ""] : [`mazeFirst(yourFunction, undefined, { site: "${number}" })`, `, { site: "${number}" }`];
         return (
             `${project.reason}, so it was left alone. Put the plugin in front of what is there:\n` +
-            `       import { decoyFirst } from "${PACKAGE}/next";\n` +
-            `       export const ${name} = decoyFirst(yourFunction);\n` +
-            `     in place of exporting your function itself (or: export default decoyFirst(yourFunction)).\n` +
+            `       import { mazeFirst } from "${PACKAGE}/next";\n` +
+            `       export const ${name} = ${first};\n` +
+            `     in place of exporting your function itself (or: export default ${first}).\n` +
             `     Then let every address reach this file. The plugin has to see the addresses your website does not have:\n` +
             `       export const config = { matcher: ${matcherWith(theirs, false, "// Yours, as they are now.").replace(/\n(?=.)/g, "\n       ")} };\n` +
             (project.endsLive && theirs === undefined ? `     ${LIVE_ENDS}\n` : "") +
             `     If your own matcher was narrower, keep your function to its addresses with a second argument:\n` +
-            `       decoyFirst(yourFunction, (pathname) => pathname.startsWith("/dashboard"))`
+            `       mazeFirst(yourFunction, (pathname) => pathname.startsWith("/dashboard")${narrow})`
         );
     }
     if (project.byHand === undefined) {
-        return `Because ${project.reason}, nothing was edited. In the file where you call express(), add right after it:\n       app.use(decoyNode());\n     and at the top:\n       ${project.module ? `import { decoyNode } from "${PACKAGE}/node";` : `const { decoyNode } = require("${PACKAGE}/node");`}`;
+        return `Because ${project.reason}, nothing was edited. In the file where you call express(), add right after it:\n       app.use(mazeNode());\n     and at the top:\n       ${project.module ? `import { mazeNode } from "${PACKAGE}/node";` : `const { mazeNode } = require("${PACKAGE}/node");`}`;
     }
     return `Because ${project.reason}, nothing was edited. ${project.byHand}`;
 }
@@ -1213,12 +1447,14 @@ if (isStarted(process.argv[1], import.meta.url)) {
             const { error, status, stdout } = spawnSync(process.execPath, args, { cwd, input: text, encoding: "utf8", timeout: 60_000, maxBuffer: 64 * 1024 * 1024 });
             return error === undefined && status === 0 ? stdout : null;
         },
-        home: path.join(os.homedir(), ".config", "cantic-decoy"),
+        home: path.join(os.homedir(), ".config", "cantic-maze"),
         browse: (address) => {
             const [command, args] = process.platform === "darwin" ? ["open", [address]] : isWindows ? ["rundll32", ["url.dll,FileProtocolHandler", address]] : ["xdg-open", [address]];
             // Where there is no browser the link has been printed, and that is enough.
             spawn(command, args, { stdio: "ignore", detached: true }).on("error", () => undefined).unref();
         },
+        node: process.versions.node,
+        isWatched: process.stdin.isTTY === true && process.stdout.isTTY === true && !process.env.CI,
         wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
         ask: async (question) => {
             if (!process.stdin.isTTY) {

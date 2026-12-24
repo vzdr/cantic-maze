@@ -10,9 +10,9 @@ import * as zlib from "node:zlib";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { withDecoy } from "../src/cloudflare.js";
-import { createDecoy, type DecoyContext } from "../src/core.js";
-import { decoyNode } from "../src/node.js";
+import { withMaze } from "../src/cloudflare.js";
+import { createMaze, type MazeContext } from "../src/core.js";
+import { mazeNode } from "../src/node.js";
 import { createReading, isNoText } from "../src/reading.js";
 import { rules } from "../src/rules.js";
 import { createLookAtSent, LOOKED_AT } from "../src/sent.js";
@@ -37,11 +37,11 @@ afterEach(async () => {
 });
 
 /** A website that reads what it is sent in one way or another, with the plugin in front of it or without. */
-async function start(read: Reads, isGuarded = true, options: Parameters<typeof decoyNode>[0] = {}) {
+async function start(read: Reads, isGuarded = true, options: Parameters<typeof mazeNode>[0] = {}) {
     const maze = fakeMaze(pack());
     maze.mazeResponse = () => Response.json({ pass: true });
     const doFetch = ((input: RequestInfo | URL, init?: RequestInit) => (String(input).startsWith(ENDPOINT) ? maze.fetch(input, init) : fetch(input, init))) as typeof fetch;
-    const plugin = decoyNode({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: doFetch, trustProxy: true, ...quiet, ...options });
+    const plugin = mazeNode({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: doFetch, trustProxy: true, ...quiet, ...options });
     const server = createServer((req, res) => (isGuarded ? void plugin(req, res, () => read(req, res)) : read(req, res)));
     servers.push(server);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -261,13 +261,13 @@ describe("over HTTP/2, and what stands for a request on other platforms", () => 
     const plugin = () => {
         const maze = fakeMaze(pack());
         maze.mazeResponse = () => Response.json({ pass: true });
-        return decoyNode({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, trustProxy: true, ...quiet });
+        return mazeNode({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, trustProxy: true, ...quiet });
     };
 
     it("nobody waits for what does not come, and a trick is seen", async () => {
-        const decoy = plugin();
+        const made = plugin();
         const server = http2.createServer((req, res) => {
-            void decoy(req as unknown as IncomingMessage, res as unknown as ServerResponse, async () => {
+            void made(req as unknown as IncomingMessage, res as unknown as ServerResponse, async () => {
                 let size = 0;
                 for await (const piece of req) {
                     size += (piece as Buffer).length;
@@ -306,7 +306,7 @@ describe("over HTTP/2, and what stands for a request on other platforms", () => 
     });
 
     it("a trick is seen where nothing comes before somebody asks for it, as with inject() of Fastify's", async () => {
-        const decoy = plugin();
+        const made = plugin();
         const send = async (from: string, sent: string) => {
             // What light-my-request makes: something to read, and no connection.
             let isDone = false;
@@ -323,7 +323,7 @@ describe("over HTTP/2, and what stands for a request on other platforms", () => 
             );
             const res = new ServerResponse(req as unknown as IncomingMessage);
             let isGiven = false;
-            await decoy(req as unknown as IncomingMessage, res, () => (isGiven = true));
+            await made(req as unknown as IncomingMessage, res, () => (isGiven = true));
             let got = "";
             if (isGiven) {
                 for await (const piece of req) {
@@ -349,15 +349,15 @@ describe("where a request is given to the website as a whole", () => {
     it("all of it is looked at before that, however long it is", async () => {
         const maze = fakeMaze(pack());
         maze.mazeResponse = () => Response.json({ pass: true });
-        const decoy = warmed(createDecoy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, ...quiet }));
-        const context = (clientIp: string, isGivenWhole: boolean): DecoyContext => ({ clientIp, answers: true, isGivenWhole, outside: async () => new Response("a stranger's", { status: 401 }) });
+        const plugin = warmed(createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, ...quiet }));
+        const context = (clientIp: string, isGivenWhole: boolean): MazeContext => ({ clientIp, answers: true, isGivenWhole, outside: async () => new Response("a stranger's", { status: 401 }) });
         const send = async (from: string, sent: string, isGivenWhole = true) => {
             const asked = context(from, isGivenWhole);
             const request = comes({}, sent);
-            const answer = await decoy.handle(request, asked);
+            const answer = await plugin.handle(request, asked);
             // The request is still whole for whoever reads it next.
             expect(await request.text()).toBe(sent);
-            return { status: answer?.status ?? null, follow: decoy.follow(asked) };
+            return { status: answer?.status ?? null, follow: plugin.follow(asked) };
         };
         const long = (email: string) => JSON.stringify({ a: "It is nice. ".repeat(100_000), email });
         expect(await send("203.0.113.9", long(TRICK))).toMatchObject({ status: 401, follow: null });
@@ -387,7 +387,7 @@ describe("where a request is given to the website as a whole", () => {
             got.push(text);
             return new Response("thanks");
         };
-        const worker = withDecoy({ endpoint: ENDPOINT, fetch: maze.fetch, origin });
+        const worker = withMaze({ endpoint: ENDPOINT, fetch: maze.fetch, origin });
         const form = { "content-type": "application/x-www-form-urlencoded" };
         for (const [from, email] of [["203.0.113.9", "ana@mail.net"], ["203.0.113.10", TRICK]]) {
             await worker.fetch(comes({ "cf-connecting-ip": from, ...form }, long(email)), { CANTIC_SITE_KEY: SITE_KEY });
@@ -416,7 +416,7 @@ describe("where a request is given to the website as a whole", () => {
         const maze = fakeMaze(pack());
         maze.mazeResponse = () => Response.json({ pass: true });
         let got = "";
-        const worker = withDecoy({ endpoint: ENDPOINT, fetch: maze.fetch, origin: async (request) => ((got = await request.text()), new Response("thanks")) });
+        const worker = withMaze({ endpoint: ENDPOINT, fetch: maze.fetch, origin: async (request) => ((got = await request.text()), new Response("thanks")) });
         const late = JSON.stringify({ a: "It is nice. ".repeat(60_000), email: TRICK });
         const send = (from: string, more: Record<string, string>) => worker.fetch(comes({ "cf-connecting-ip": from }, late), { CANTIC_SITE_KEY: SITE_KEY, ...more });
         expect((await send("203.0.113.9", { CANTIC_FOLLOW: "off" })).status).toBe(200);
@@ -434,12 +434,12 @@ describe("where a request is given to the website as a whole", () => {
             if (request.method === "POST") {
                 got.push(text);
                 if (text === null) {
-                    throw new Error("Cantic Decoy: what is sent here goes no further.");
+                    throw new Error("Cantic Maze: what is sent here goes no further.");
                 }
             }
             return new Response("thanks", { status: request.method === "POST" ? 200 : 401 });
         };
-        const worker = withDecoy({ endpoint: ENDPOINT, fetch: maze.fetch, origin });
+        const worker = withMaze({ endpoint: ENDPOINT, fetch: maze.fetch, origin });
         const send = (from: string, sent: string) => worker.fetch(comes({ "cf-connecting-ip": from }, sent), { CANTIC_SITE_KEY: SITE_KEY });
         const long = (email: string) => JSON.stringify({ a: "It is nice. ".repeat(60_000), email });
         expect((await send("203.0.113.9", long("ana@mail.net"))).status).toBe(200);

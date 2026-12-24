@@ -1,4 +1,4 @@
-// The part of Cantic Decoy that lives inside a website.
+// The part of Cantic Maze that lives inside a website.
 //
 // It does five things and nothing else:
 //   1. answers a check that shows the plugin is installed on the site,
@@ -189,6 +189,7 @@ import {
 } from "./hunt.js";
 import { isInertPage } from "./inert.js";
 import { INNER_HEADER, innerTokenAt, isInnerToken } from "./inner.js";
+import { CHECK_PREFIX } from "./keys.js";
 import { type Known, knownFrom } from "./known.js";
 import { isPage, type Look, lookedAt, lootIn, mayHoldLoot, namesThemselves, tellsOfSeveral } from "./leaks.js";
 import { leftBehind } from "./page.js";
@@ -200,10 +201,11 @@ import { type Asking, busy, createView, dropped, isBetween, isFixed, isTheWebsit
 import { createScales, ROAMING, ROAMING_IN_A_BROWSER } from "./weigh.js";
 import { createWorth, type Passing } from "./worth.js";
 
-export const VERSION = "0.10.0";
+export const VERSION = "0.10.1";
 export const DEFAULT_ENDPOINT = "https://maze.cantic.ai";
+/** The maze service's address as it was set, or ours. */
+export const endpointFrom = (set: string | undefined): string => (unquoted(set) || DEFAULT_ENDPOINT).replace(/(?<!\/)\/+$/, "");
 
-const CHECK_PREFIX = "/.well-known/cantic-decoy-check-";
 /**
  * Marks the test intruder an owner sends at their own site. Its value is one only this
  * installation and the maze service can produce, so nobody else can ask for a demonstration.
@@ -373,9 +375,11 @@ const MANY_WITH_ONE_MARK = 4;
 /** A list of the service's is gone by for an hour at most, whatever it says. */
 const LONGEST_TTL_S = 3600;
 
-export interface DecoyOptions {
+export interface MazeOptions {
     /** The key the maze service issued for this website. Keep it on the server. */
     siteKey: string;
+    /** The website's number at the maze service, as the installer left it in its code. It is no secret: with it a website that is live gets its key by itself (keys.ts). */
+    site?: string;
     /** Address of the maze service. */
     endpoint?: string;
     /** How long to wait for the maze service before letting the request through. */
@@ -435,7 +439,7 @@ export interface Visitor {
  */
 export type Front = number | "real" | "direct" | null;
 
-export interface DecoyContext extends Website {
+export interface MazeContext extends Website {
     /** The visitor's address as the host platform reports it. */
     clientIp?: string;
     /**
@@ -544,12 +548,12 @@ export interface Pack {
     doors?: { open?: unknown; shut?: unknown; leaky?: unknown; fresh?: unknown; used?: unknown; guarded?: unknown; callers?: unknown; relays?: unknown; knows?: unknown; settled?: unknown };
 }
 
-export interface Decoy {
+export interface Maze {
     /**
      * Returns the response to send when the request belongs to the maze, or null when the site
      * should handle the request as usual.
      */
-    handle(request: Request, context?: DecoyContext): Promise<Response | null>;
+    handle(request: Request, context?: MazeContext): Promise<Response | null>;
     /** Whether this address is on the maze's list, as far as the plugin believes it. */
     matches(pathname: string): Promise<boolean>;
     /**
@@ -575,23 +579,23 @@ export interface Decoy {
      * has that answer in hand before it goes out: the maze's, at an address named like something worth stealing where
      * the website has turned out to have nothing. Null for all else. Where it is not, answered is told of the answer.
      */
-    instead(request: Request, context: DecoyContext, status: number): Promise<Response | null>;
+    instead(request: Request, context: MazeContext, status: number): Promise<Response | null>;
     /**
      * Who has to be shown the website's answer to a request that was let through before it goes out (leaks.ts), on a
      * platform where the plugin can see it. Null for nearly every request: nothing of its answer is read.
      */
-    lookAt(context: DecoyContext): Look | null;
+    lookAt(context: MazeContext): Look | null;
     /**
      * Who has to be shown the rest of what is sent with a request that was let through, piece by piece and before the website is
      * given it: where there is more of it than was waited for. Null for nearly every request.
      */
-    follow(context: DecoyContext): Follow | null;
+    follow(context: MazeContext): Follow | null;
     /**
      * Tells the plugin how the website itself answered a request it let through. Only the
      * status is taken, and only for a program's request (rule 9). cookies are the Set-Cookie
      * lines of that answer, read only for whether it signed somebody in. It never throws.
      */
-    answered(request: Request, context: DecoyContext, status: number, cookies?: string[], isChallenge?: boolean, type?: string): Promise<void>;
+    answered(request: Request, context: MazeContext, status: number, cookies?: string[], isChallenge?: boolean, type?: string): Promise<void>;
     /** Tells the plugin that the website answered something at an address without asking it. Only which part of the website that is in is kept. from stands for whoever asked. */
     passedBy(pathname: string, from: string): void;
 }
@@ -920,7 +924,7 @@ export function carriesCookie(cookie: string | null, names: string[]): boolean {
 }
 
 /** A plugin with no key: every request is the website's, as if there was no plugin. */
-const doesNothing: Decoy = {
+const doesNothing: Maze = {
     handle: async () => null,
     matches: async () => false,
     inside: async () => false,
@@ -936,14 +940,14 @@ const doesNothing: Decoy = {
     passedBy: () => undefined,
 };
 
-export function createDecoy(options: DecoyOptions): Decoy {
+export function createMaze(options: MazeOptions): Maze {
     const siteKey = unquoted(options.siteKey);
     if (siteKey === "") {
         // A setting that somebody forgot is no reason for a website not to start.
         withoutKey(options.warn)();
         return doesNothing;
     }
-    const endpoint = (unquoted(options.endpoint) || DEFAULT_ENDPOINT).replace(/(?<!\/)\/+$/, "");
+    const endpoint = endpointFrom(options.endpoint);
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const doFetch = options.fetch ?? fetch;
     const now = options.now ?? Date.now;
@@ -994,7 +998,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
     /** What the website itself said about an address: whether it has nothing there, and until when that is remembered. */
     const asked = new Map<string, { status: number; until: number }>();
     /** What happens once the website has said that it has nothing at an address that is named like something worth stealing (Offer). */
-    const offers = new WeakMap<DecoyContext, Offer>();
+    const offers = new WeakMap<MazeContext, Offer>();
     /** Which visitor was told by the website that nothing is there: for that one it stays so. */
     const toldNothing = new Map<string, number>();
     let cannotAskUntil = 0;
@@ -1013,7 +1017,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
     const tries = new Map<string, { since: number; count: number; last: number }>();
     const comebacks = new Map<string, { since: number; count: number; last: number }>();
     /** Requests of theirs that the website is asked about, because it alone can say whether what they show is right. */
-    const comingBack = new WeakSet<DecoyContext>();
+    const comingBack = new WeakSet<MazeContext>();
     /** The search engines (rule 12), and which list of them this is. */
     let known: Known | null = null;
     let knownVersion = "";
@@ -1049,11 +1053,11 @@ export function createDecoy(options: DecoyOptions): Decoy {
     const people = createScales(now, "people", wasGiven);
     /** What the website gives to whom (rule 17), and who is to be shown an answer before it goes out. */
     const given = createGiven(now);
-    const looks = new WeakMap<DecoyContext, Look>();
+    const looks = new WeakMap<MazeContext, Look>();
     /** Requests whose visitor was given what is theirs, because they named who they are. */
-    const theirOwn = new WeakSet<DecoyContext>();
+    const theirOwn = new WeakSet<MazeContext>();
     /** Requests that something else was said to than what the website said. */
-    const keptFrom = new WeakSet<DecoyContext>();
+    const keptFrom = new WeakSet<MazeContext>();
     /** What the service was told of each address lately. */
     const toldOfDoor = new Map<string, number>();
     /** Programs that were given something under several people's sign-ins: servers of the website's own, that ask on behalf of its visitors. */
@@ -1064,8 +1068,8 @@ export function createDecoy(options: DecoyOptions): Decoy {
     /** The sign-ins each program showed lately: one that was guessed is not shown again. */
     const shownBefore = createLately(now, HOLD_MS);
     /** What was sent with a request, where it was looked at, and who has to be shown what is still to come of it. */
-    const sentWith = new WeakMap<DecoyContext, Sent>();
-    const followed = new WeakMap<DecoyContext, Follow>();
+    const sentWith = new WeakMap<MazeContext, Sent>();
+    const followed = new WeakMap<MazeContext, Follow>();
     /** Until when somebody has just signed in with a name and a password: with each program, with any at each network address, and in a browser there. */
     const signedInFrom = new Map<string, number>();
     /** Until when it counts that something worked at an address, whoever did it: "POST /api/orders". */
@@ -1076,7 +1080,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
     /** The names that were not there, and until when they count: not those on a shelf (given.ts) or among what a website shows to everybody, where a name is only looked up. */
     const namesMissed = new Map<string, Map<string, number>>();
     /** Requests of a front end's that go on though it is held (isFrontEnd). They are counted like all others. */
-    const goingOn = new WeakSet<DecoyContext>();
+    const goingOn = new WeakSet<MazeContext>();
     /** Until when it counts that somebody at a network address was given one of the things in a folder. */
     const foundAt = new Map<string, number>();
     /** Until when a program counts as one that reads pages, until when as one that is given data, and until when what it hands on has to be words, with what it handed on last (isOnlyHandedOn). */
@@ -1144,7 +1148,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
      * Whether the website itself has nothing at an address. It is asked once and its answer is
      * remembered for a while. When it cannot be asked, the address is taken to be the website's.
      */
-    async function nothingThere(pathname: string, context: DecoyContext, mayAsk: () => boolean = () => true): Promise<boolean> {
+    async function nothingThere(pathname: string, context: MazeContext, mayAsk: () => boolean = () => true): Promise<boolean> {
         const status = await outsidersStatus(pathname, context, mayAsk);
         return status !== null && isNothing(status);
     }
@@ -1153,7 +1157,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
      * The status the website itself answers an outsider with at an address, or null when it is
      * not known. The website is asked once and its answer is remembered for a while.
      */
-    async function outsidersStatus(pathname: string, context: DecoyContext, mayAsk: () => boolean = () => true, search = ""): Promise<number | null> {
+    async function outsidersStatus(pathname: string, context: MazeContext, mayAsk: () => boolean = () => true, search = ""): Promise<number | null> {
         // An address that could be read as another host is never asked about: the question would leave the website.
         if (!/^\/(?!\/)/.test(pathname) || pathname.includes("\\")) {
             return null;
@@ -1201,7 +1205,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
     async function call(path: string, init: RequestInit, withinMs = timeoutMs): Promise<Response | null> {
         if (options.log === true) {
             const along = Object.entries({ "x-decoy-client": client, ...(init.headers as Record<string, string> | undefined) }).map(([name, value]) => `, ${name}: ${value}`);
-            warn(`Cantic Decoy sends ${init.method ?? "GET"} ${endpoint}${path} (with your site key${along.join("")})${typeof init.body === "string" ? ` ${init.body}` : ""}`);
+            warn(`Cantic Maze sends ${init.method ?? "GET"} ${endpoint}${path} (with your site key${along.join("")})${typeof init.body === "string" ? ` ${init.body}` : ""}`);
         }
         const abort = new AbortController();
         const timer = setTimeout(() => abort.abort(), withinMs);
@@ -1244,7 +1248,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
     function sayAlone(reason: string) {
         if (reason !== warned) {
             warned = reason;
-            warn(pack === null ? `Cantic Decoy is letting everything through: ${reason}` : `Cantic Decoy goes on without news from the maze service: ${reason}. What hunts your website is shut out all the same.`);
+            warn(pack === null ? `Cantic Maze is letting everything through: ${reason}` : `Cantic Maze goes on without news from the maze service: ${reason}. What hunts your website is shut out all the same.`);
         }
     }
 
@@ -1252,7 +1256,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
     function tellUnguarded() {
         if (unguarded.size > unguardedTold) {
             unguardedTold = unguarded.size;
-            warn(`Cantic Decoy is not asked about these addresses of your website: ${[...unguarded].join(", ")}. Whoever is caught can still use them. Your own proxy or middleware answers them first, or its matcher leaves them out: put the plugin in front of it (decoyFirst).`);
+            warn(`Cantic Maze is not asked about these addresses of your website: ${[...unguarded].join(", ")}. Whoever is caught can still use them. Your own proxy or middleware answers them first, or its matcher leaves them out: put the plugin in front of it (mazeFirst).`);
         }
     }
 
@@ -1333,7 +1337,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
                 prefixes.length < named.length || advertise.robots.length < robots.length || advertise.links.length < links.length || advertise.comments.length < comments.length;
             if (leftOut && !refused) {
                 refused = true;
-                warn("Cantic Decoy left out part of the maze service's list: an area or an address without this website's mark, or one you said never to plant.");
+                warn("Cantic Maze left out part of the maze service's list: an area or an address without this website's mark, or one you said never to plant.");
             }
             pack = {
                 ...fresh,
@@ -1422,7 +1426,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
         if (against !== null) {
             // Not asked for again: these rules will not get any better. Only this machine may.
             rulesRefused = { number, until: against.startsWith(TOO_SLOW) ? now() + HOLD_MS : Number.POSITIVE_INFINITY };
-            warn(`Cantic Decoy goes on by the rules it has. Newer ones, number ${number}, are not used: ${against}.`);
+            warn(`Cantic Maze goes on by the rules it has. Newer ones, number ${number}, are not used: ${against}.`);
         }
     }
 
@@ -1453,7 +1457,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
      * as is known no server in front keeps to itself who comes. Nobody is held for one, nothing is counted, and what it is given is nobody's
      * business. As long as it is not known who stands in front a sure trick in it is refused all the same, by what counts for somebody who is signed in.
      */
-    function isOurOwn(request: Request, context: DecoyContext): boolean {
+    function isOurOwn(request: Request, context: MazeContext): boolean {
         const { clientIp } = pack === null ? toldBy(context) : visitorOf(request, context, pack);
         // Past the server in front, which writes down everybody who comes by it, something on this machine asks the website itself.
         const from = clientIp === "" && pack?.knowsFront === true ? (context.connected ?? "") : clientIp;
@@ -1461,7 +1465,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
     }
 
     /** What shows a hunt in what was sent with a request (sent.ts), as far as that has come. It is looked at once, however often that is asked. */
-    function signsSent(request: Request, pathname: string, context: DecoyContext, method: string): Promise<Found[]> {
+    function signsSent(request: Request, pathname: string, context: MazeContext, method: string): Promise<Found[]> {
         const { headers } = request;
         const isEmpty = !headers.has("transfer-encoding") && (headers.get("content-length") ?? (method === "GET" || method === "HEAD" ? "0" : "")).trim() === "0";
         if (isEmpty || method === "OPTIONS") {
@@ -1501,7 +1505,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
         return found;
     }
 
-    async function lookThrough(request: Request, context: DecoyContext, type: string, sent: Sent, makeLook: () => LookAtSent): Promise<Found[]> {
+    async function lookThrough(request: Request, context: MazeContext, type: string, sent: Sent, makeLook: () => LookAtSent): Promise<Found[]> {
         // Where the website is given all of it at once, nothing can be waited for afterwards.
         const withinMs = context.isGivenWhole === true ? undefined : sentWithinMs(request.headers.has("content-length"));
         const { bytes, isWhole } = await (context.sent?.() ?? beginningOf(request, LOOKED_AT, (first) => isNoText(type, first), withinMs, context.isGivenWhole));
@@ -1599,7 +1603,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
      * The service looks whether the plugin is here when it has something new for it, or when its owner
      * has it looked at. Its list is fetched then, behind the answer's back, unless it just was.
      */
-    function packSoon(context: DecoyContext) {
+    function packSoon(context: MazeContext) {
         if (loading !== null || now() - askedAt < RETRY_WHILE_BUILDING_MS) {
             return;
         }
@@ -1612,7 +1616,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
     }
 
     /** Tells a platform that stops once a visitor is served that a newer list is still on its way. Nobody waits for it. */
-    function untilFetched(context: DecoyContext) {
+    function untilFetched(context: MazeContext) {
         if (loading !== null) {
             context.waitUntil?.(loading.then(() => learning).catch(() => undefined));
         }
@@ -1716,7 +1720,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
             unseen += browser ? 1 : 1 / 25;
             if (!seenOne && !saidUnseen && unseen > 19.9) {
                 saidUnseen = true;
-                warn(`Cantic Decoy cannot hold anyone: it cannot tell this website's visitors apart (requests reach it from ${ip === "" ? "no address at all" : ip}). Behind proxies of your own, say how many stand in front of it: CANTIC_TRUST_PROXY=1.`);
+                warn(`Cantic Maze cannot hold anyone: it cannot tell this website's visitors apart (requests reach it from ${ip === "" ? "no address at all" : ip}). Behind proxies of your own, say how many stand in front of it: CANTIC_TRUST_PROXY=1.`);
             }
             return null;
         }
@@ -1793,7 +1797,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
                 holds.delete(names.led);
             }
         }
-        warn(`Cantic Decoy holds nobody by the address ${network}: many different people come from it, so it is a proxy or a shared network. Behind proxies of your own, say how many stand in front of the website: CANTIC_TRUST_PROXY=1.`);
+        warn(`Cantic Maze holds nobody by the address ${network}: many different people come from it, so it is a proxy or a shared network. Behind proxies of your own, say how many stand in front of the website: CANTIC_TRUST_PROXY=1.`);
         return true;
     }
 
@@ -2048,7 +2052,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
     }
 
     /** Lets a visitor go that has signed in, or that did nothing after all (isOver), here and on the service's list, so that no other copy of the plugin holds it. */
-    function letIn(request: Request, url: URL, context: DecoyContext, current: LoadedPack, who: Who, over = false) {
+    function letIn(request: Request, url: URL, context: MazeContext, current: LoadedPack, who: Who, over = false) {
         const names = [who.visitor, ...who.under, who.network, ...(over ? [...who.along, who.signedIn, who.address, who.crowd] : [])];
         letGo(who);
         if (over) {
@@ -2123,7 +2127,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
             pack?.heldElsewhere.delete(name);
         }
         shownBy.delete(marked);
-        warn("Cantic Decoy gives nobody a mark for a day: something between your website and its visitors keeps pages that must not be kept, and hands one visitor's to others.");
+        warn("Cantic Maze gives nobody a mark for a day: something between your website and its visitors keeps pages that must not be kept, and hands one visitor's to others.");
         return true;
     }
 
@@ -2197,7 +2201,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
         if (!plumbing.note(header, who.network)) {
             return false;
         }
-        warn(`Cantic Decoy no longer takes ${called} as a sign: several of this website's visitors send it.`);
+        warn(`Cantic Maze no longer takes ${called} as a sign: several of this website's visitors send it.`);
         return true;
     }
 
@@ -2239,7 +2243,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
 
     // ---- What is told to the maze service, and what comes back.
 
-    async function tell(request: Request, url: URL, context: DecoyContext, current: LoadedPack, told: Told, body: Uint8Array): Promise<Response | null> {
+    async function tell(request: Request, url: URL, context: MazeContext, current: LoadedPack, told: Told, body: Uint8Array): Promise<Response | null> {
         if (current.isAlone === true) {
             return null;
         }
@@ -2324,7 +2328,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
      * What a held visitor is answered at one of the website's own addresses (view.ts). Whatever goes
      * wrong with that, it is never answered as anybody else would be.
      */
-    async function answerHeld(context: DecoyContext, url: URL, method: string, request: Request, who: Who | null, earlier: boolean): Promise<Response> {
+    async function answerHeld(context: MazeContext, url: URL, method: string, request: Request, who: Who | null, earlier: boolean): Promise<Response> {
         try {
             return await view.answer(askingOf(context, url, method, request, who, earlier));
         } catch {
@@ -2333,7 +2337,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
     }
 
     /** One request, as view.ts has to know it. */
-    function askingOf(context: DecoyContext, url: URL, method: string, request: Request, who: Who | null, earlier: boolean): Asking {
+    function askingOf(context: MazeContext, url: URL, method: string, request: Request, who: Who | null, earlier: boolean): Asking {
         const { clientIp, vouched } = pack === null ? toldBy(context) : visitorOf(request, context, pack);
         return { request, url, target: context.target ?? url.pathname + url.search, method, website: context, visitor: who?.visitor ?? "", address: vouched && isPublicAddress(clientIp) ? clientIp : "", earlier };
     }
@@ -2480,7 +2484,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
      * Whether a stranger is given nothing at an address: turned away, or sent on. The website is asked as one, and its word holds for a while. What somebody is given there
      * who shows a sign-in they are given for that.
      */
-    async function isClosed(url: URL, context: DecoyContext): Promise<boolean> {
+    async function isClosed(url: URL, context: MazeContext): Promise<boolean> {
         // With all of the question: a list may be closed to strangers, and one of its orders open to them.
         const search = strangersSearch(url);
         const status = search === undefined ? null : await outsidersStatus(url.pathname, context, undefined, search);
@@ -2494,7 +2498,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
     const signInOrKey = (headers: Headers, url: URL): number | undefined => signInMark(headers) ?? keyMark(headers, queryOf(url));
 
     /** Lets somebody go whom the website gave something where it gives strangers nothing: their sign-in is right, and they are held for nothing but what it refused them. */
-    function cameBack(request: Request, url: URL, context: DecoyContext, current: LoadedPack, who: Who, status: number) {
+    function cameBack(request: Request, url: URL, context: MazeContext, current: LoadedPack, who: Who, status: number) {
         if (status < 200 || status >= 300) {
             return;
         }
@@ -2516,7 +2520,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
      * Whether what the website gives somebody at an address is looked at before it goes out, and what is done then. It is where
      * they are not signed in, for certain, and what they ask for is data: whoever is signed in is given what is theirs.
      */
-    function lookFor(request: Request, url: URL, context: DecoyContext, current: LoadedPack, who: Who | null, method: string): Due | null {
+    function lookFor(request: Request, url: URL, context: MazeContext, current: LoadedPack, who: Who | null, method: string): Due | null {
         const { headers } = request;
         const reads = method === "GET" || (method === "POST" && rules().leaks.asks.test(url.pathname));
         if (!reads || awaitsKnown(current, headers) || isCallback(method, url.pathname) || !mayHoldLoot(url.pathname, isApi(url.pathname))) {
@@ -2589,7 +2593,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
             if (isKept && isShutFirst && !toldOfNew.has(address)) {
                 // Whoever has just put up a page like that looks for the fault in their own code.
                 remember(toldOfNew, address, true);
-                warn(`Cantic Decoy keeps back what your website gives at ${address} to somebody who is not signed in: ${loot === "keys" ? "a key that opens something" : "people's details"}. In a week nobody in a browser was given any there, so it looks forgotten. If it is meant for everybody, say so on your private page.`);
+                warn(`Cantic Maze keeps back what your website gives at ${address} to somebody who is not signed in: ${loot === "keys" ? "a key that opens something" : "people's details"}. In a week nobody in a browser was given any there, so it looks forgotten. If it is meant for everybody, say so on your private page.`);
             }
             if (!isKept) {
                 if (!byHand && given.isForEverybody(address)) {
@@ -2641,7 +2645,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
      * Counts one answer of the website's. When a visitor's answers now add up to a hunt it is
      * held, and the service is told what they added up to. Returns whether that happened.
      */
-    function learn(request: Request, url: URL, context: DecoyContext, current: LoadedPack, who: Who, method: string, status: number, walked = 0, isChallenge = false): boolean {
+    function learn(request: Request, url: URL, context: MazeContext, current: LoadedPack, who: Who, method: string, status: number, walked = 0, isChallenge = false): boolean {
         if (awaitsKnown(current, request.headers)) {
             return false;
         }
@@ -2748,7 +2752,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
      * change something is never touched: an order must neither be cut off nor come in twice. Only a sign-in
      * is, which can be neither.
      */
-    async function weigh(request: Request, url: URL, context: DecoyContext, current: LoadedPack, who: Who | null, method: string, offer: Offer | null, due: Due | null): Promise<Response | null> {
+    async function weigh(request: Request, url: URL, context: MazeContext, current: LoadedPack, who: Who | null, method: string, offer: Offer | null, due: Due | null): Promise<Response | null> {
         const signsIn = method === "POST" && isSignIn(url.pathname);
         const { through } = context;
         if (context.answers === true && (due === null || through === undefined)) {
@@ -2812,7 +2816,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
     }
 
     /** The same for a page, whose answer is not seen: once somebody opens many, the website is asked what an outsider is answered there. */
-    async function weighPage(request: Request, url: URL, context: DecoyContext, who: Who, one: Passing, method: string, learned: (status: number) => boolean): Promise<Response | null> {
+    async function weighPage(request: Request, url: URL, context: MazeContext, who: Who, one: Passing, method: string, learned: (status: number) => boolean): Promise<Response | null> {
         // Without its query an address may say something else than it was asked, and what is only loaded is a page that a link
         // leads to: it is fetched before anybody wants it.
         const name = who.shared ? who.crowd : who.visitor;
@@ -2832,7 +2836,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
     }
 
     /** The website's answer to a request that went through the plugin, on its way back. */
-    function handedOn(shown: Response, context: DecoyContext, method: string): Response | null {
+    function handedOn(shown: Response, context: MazeContext, method: string): Response | null {
         if (isFixed(shown) && context.hasProxy !== true) {
             // Next.js has this one lying ready, and nothing of the website's runs for it: it hands it out itself, as it does to anybody.
             dropped(shown.body);
@@ -2846,7 +2850,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
      * knows whether anything is there. The request goes on through the plugin, once: where the website has
      * nothing, the maze answers in its place. Where the plugin cannot send it on, the website answers and that is all.
      */
-    async function weighOffer(url: URL, context: DecoyContext, method: string, offer: Offer, due: Due | null, learned: (status: number) => boolean): Promise<Response | null> {
+    async function weighOffer(url: URL, context: MazeContext, method: string, offer: Offer, due: Due | null, learned: (status: number) => boolean): Promise<Response | null> {
         const shown = context.through === undefined || now() < noThroughUntil ? null : await sentThrough(context.through);
         if (shown === null) {
             return null;
@@ -2892,7 +2896,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
     /** The names this website was asked by. */
     const namesOf = (url: URL, headers: Headers): string[] => [url.host, headers.get("host") ?? "", headers.get("x-forwarded-host") ?? ""];
 
-    async function answered(request: Request, context: DecoyContext, status: number, cookies: string[] = [], isChallenge = false, type = ""): Promise<void> {
+    async function answered(request: Request, context: MazeContext, status: number, cookies: string[] = [], isChallenge = false, type = ""): Promise<void> {
         try {
             const current = pack;
             if (current === null || !isHunting(current) || keptFrom.has(context)) {
@@ -2962,7 +2966,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
         }
     }
 
-    async function instead(request: Request, context: DecoyContext, status: number): Promise<Response | null> {
+    async function instead(request: Request, context: MazeContext, status: number): Promise<Response | null> {
         const offer = offers.get(context);
         if (offer === undefined || !isNothing(status)) {
             return null;
@@ -2976,7 +2980,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
         }
     }
 
-    async function handle(request: Request, context: DecoyContext = {}): Promise<Response | null> {
+    async function handle(request: Request, context: MazeContext = {}): Promise<Response | null> {
         const noted: Noted = { who: null, held: false };
         let answer: Response | null;
         try {
@@ -2994,7 +2998,7 @@ export function createDecoy(options: DecoyOptions): Decoy {
     }
 
     /** What becomes of one request. noted is told who it is from, once that is known. */
-    async function decide(request: Request, context: DecoyContext, noted: Noted): Promise<Response | null> {
+    async function decide(request: Request, context: MazeContext, noted: Noted): Promise<Response | null> {
         const url = new URL(request.url);
         const method = (context.method ?? request.method).toUpperCase();
         const { path: checkPath, text: checkText } = await siteCheck();
@@ -3670,12 +3674,12 @@ function namesOutsider(said: string): boolean {
 }
 
 /** Whose request it is by the platform's word, or by what the owner told the plugin. */
-function toldBy(context: DecoyContext): Visitor {
+function toldBy(context: MazeContext): Visitor {
     return { clientIp: context.clientIp?.trim() ?? "", vouched: context.vouched !== false };
 }
 
 /** Whose request it is: by what was tried out about this website if anything was (rule 11), and by the platform's or the owner's word where nothing was. */
-function visitorOf(request: Request, context: DecoyContext, current: LoadedPack): Visitor {
+function visitorOf(request: Request, context: MazeContext, current: LoadedPack): Visitor {
     return visitorBy(current.tellsApart, request.headers, context.connected) ?? toldBy(context);
 }
 
@@ -3712,7 +3716,7 @@ export function visitorBy(front: Front, headers: Headers, connected = ""): Visit
  *   direct   nothing stands in front: it is whoever connected
  *   0        nothing here says who a visitor is that a visitor could not have written
  */
-export function frontSeen(asked: string, headers: Headers, context: DecoyContext): string {
+export function frontSeen(asked: string, headers: Headers, context: MazeContext): string {
     const [from = "", forged = ""] = asked.trim().split(/\s+/);
     const askers = from.split(",").filter((address) => address !== "").map(visitorNetwork);
     const isAsker = (who: Visitor | null) => who !== null && who.vouched && askers.includes(visitorNetwork(who.clientIp));

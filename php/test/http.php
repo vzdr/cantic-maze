@@ -16,12 +16,12 @@ if (!isset($argv[1])) {
 }
 $isAlone = $argv[1] === '1';
 $root = dirname(__DIR__);
-$work = sys_get_temp_dir() . '/decoy-http-' . bin2hex(random_bytes(4));
+$work = sys_get_temp_dir() . '/maze-http-' . bin2hex(random_bytes(4));
 mkdir($work);
 copy(__DIR__ . '/stories/website.php', "$work/index.php");
 $port = 47820;
 // PHP keeps the first few thousand letters before they go out, as its own recommended settings have it.
-$server = proc_open([PHP_BINARY, '-d', 'output_buffering=4096', '-S', "127.0.0.1:$port", "$work/index.php"], [['file', '/dev/null', 'r'], ['file', "$work/log", 'a'], ['file', "$work/log", 'a']], $pipes, $work, ['DECOY' => "$root/cantic-decoy/standalone.php", 'CANTIC_FOLDER' => "$work/kept", 'CANTIC_TRUST_PROXY' => '1', 'PATH' => getenv('PATH')] + ($isAlone ? [] : ['PHP_CLI_SERVER_WORKERS' => $argv[1]]));
+$server = proc_open([PHP_BINARY, '-d', 'output_buffering=4096', '-S', "127.0.0.1:$port", "$work/index.php"], [['file', '/dev/null', 'r'], ['file', "$work/log", 'a'], ['file', "$work/log", 'a']], $pipes, $work, ['PLUGIN' => "$root/cantic-maze/standalone.php", 'CANTIC_FOLDER' => "$work/kept", 'CANTIC_TRUST_PROXY' => '1', 'PATH' => getenv('PATH')] + ($isAlone ? [] : ['PHP_CLI_SERVER_WORKERS' => $argv[1]]));
 register_shutdown_function(static function () use ($server) {
     proc_terminate($server);
 });
@@ -340,11 +340,11 @@ foreach ([['Authorization' => 'Bearer right'], ['X-Api-Key' => 'right']] as $key
 }
 // What the website gives somebody who is not signed in is looked at before it goes out, where it is data. Whichever way it is said,
 // it is the same to the letter where it goes out, and not a letter of it is where it does not.
-$kept = static function (): \Cantic\Decoy\Files {
-    return new \Cantic\Decoy\Files($GLOBALS['work'] . '/kept');
+$kept = static function (): \Cantic\Maze\Files {
+    return new \Cantic\Maze\Files($GLOBALS['work'] . '/kept');
 };
-foreach (['Rules', 'Signs', 'Reading', 'Sent', 'Visitors', 'Whose', 'Leaks', 'Held', 'Store', 'Scales', 'View', 'Inert', 'Beside', 'Given', 'Decoy', 'Input', 'Later', 'Look', 'Outgoing', 'Site'] as $part) {
-    require_once "$root/cantic-decoy/lib/$part.php";
+foreach (['Rules', 'Signs', 'Reading', 'Sent', 'Visitors', 'Whose', 'Leaks', 'Held', 'Store', 'Scales', 'View', 'Inert', 'Beside', 'Given', 'Maze', 'Input', 'Later', 'Look', 'Outgoing', 'Site'] as $part) {
+    require_once "$root/cantic-maze/lib/$part.php";
 }
 // Which programs are the website's own is known by now: it takes a day.
 $kept()->put('doors', ['began' => time() - 90000, 'leaky' => [], 'guarded' => [], 'callers' => []], 100000);
@@ -426,7 +426,7 @@ $got = $ask('198.51.100.97', '/api/ways/forgotten/customers?of=customers', $brow
 $check('a door that nobody used for a week is shut first, also in a browser, and nothing of what is behind it is out', $got[0] === 401 && strpos($got[1], 'person') === false && preg_grep('/^(?:X-Total|Set-Cookie)/i', $got[2]) === [], $got);
 $check('which costs them nothing', $ask('198.51.100.97', '/api/ways/wanted?of=products', $browser)[0] === 200 && $ask('198.51.100.97', '/', $browser)[0] === 200);
 $ask('198.51.100.97', '/api/ways/forgotten/customers?of=customers', $browser);
-$check('the website\'s own log says so once', substr_count((string) file_get_contents("$work/log"), 'Cantic Decoy keeps back what your website gives at /api/ways/forgotten/customers') === 1);
+$check('the website\'s own log says so once', substr_count((string) file_get_contents("$work/log"), 'Cantic Maze keeps back what your website gives at /api/ways/forgotten/customers') === 1);
 $check('whoever is signed in is given it as ever', strpos($ask('198.51.100.98', '/api/ways/forgotten/customers?of=customers', $customer)[1], 'person7@') !== false);
 
 $got = $ask('203.0.113.9', '/api/customers', ['X-Decoy-Inner' => str_repeat('0a', 16)]);
@@ -437,12 +437,12 @@ $knocks = static function (string $software): bool {
     $door = stream_socket_server('tcp://127.0.0.1:0');
     $port = (string) preg_replace('/^.*:/', '', (string) stream_socket_get_name($door, false));
     $_SERVER = ['SERVER_ADDR' => '127.0.0.1', 'SERVER_PORT' => $port, 'SERVER_SOFTWARE' => $software, 'REMOTE_ADDR' => '203.0.113.9'];
-    $files = new \Cantic\Decoy\Files(sys_get_temp_dir() . '/decoy-ask-' . bin2hex(random_bytes(4)));
+    $files = new \Cantic\Maze\Files(sys_get_temp_dir() . '/maze-ask-' . bin2hex(random_bytes(4)));
     $files->ready();
     $nothing = static function (): bool {
         return true;
     };
-    $heard = (new \Cantic\Decoy\Beside($files, 'time'))->ask(['method' => 'GET', 'target' => '/', 'host' => "shop.example.com:$port", 'headers' => [], 'seconds' => 1], $nothing, $nothing);
+    $heard = (new \Cantic\Maze\Beside($files, 'time'))->ask(['method' => 'GET', 'target' => '/', 'host' => "shop.example.com:$port", 'headers' => [], 'seconds' => 1], $nothing, $nothing);
     $files->clear();
     [$who, $none, $others] = [[$door], null, null];
     return !$heard && stream_select($who, $none, $others, 0) === 1;

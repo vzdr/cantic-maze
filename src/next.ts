@@ -1,14 +1,14 @@
 // Next.js: one small file in the website's code.
 //
 //   // proxy.ts (Next.js 16 and later)
-//   export { proxy } from "@cantic/decoy/next";               // reads CANTIC_SITE_KEY
+//   export { proxy } from "@cantic/maze/next";               // reads CANTIC_SITE_KEY
 //
 //   // middleware.ts (Next.js 15 and earlier)
-//   export { middleware } from "@cantic/decoy/next";
+//   export { middleware } from "@cantic/maze/next";
 //
 // or, in front of a proxy or middleware the website already has:
 //
-//   export const proxy = decoyFirst(yourProxy);               // see decoyFirst below
+//   export const proxy = mazeFirst(yourProxy);               // see mazeFirst below
 //
 // And one line in the root layout, so that something reading the website's pages comes across
 // a way into the maze (see tunnels below).
@@ -16,7 +16,9 @@
 import type { IncomingMessage } from "node:http";
 
 import { listen, type Underway } from "./answers.js";
-import { createDecoy, type Decoy, type DecoyContext, type DecoyOptions, firstForwarded, huntSetting, listed, proxiesInFront, reachedFrom, type Visitor, visitorBehind } from "./core.js";
+import { createMaze, endpointFrom, type Maze, type MazeContext, type MazeOptions, firstForwarded, huntSetting, listed, proxiesInFront, reachedFrom, type Visitor, visitorBehind } from "./core.js";
+import { createKeys, type Keys, runsInCopies, ticketIn } from "./keys.js";
+import { shelfHere } from "./shelf.js";
 import { askedName, INNER_HEADER, isAskedBy, isWrittenAsTold, KNOCK_HEADER, outsideAnswer, ownStatus, readOwnRobots, sendThrough, sentAnswer, strangersHeaders, TRIED_HEADER, underName } from "./inner.js";
 import { isPage } from "./leaks.js";
 import { askSelf, asWritten, isNearby, nodesHere, writtenIn } from "./self.js";
@@ -24,7 +26,7 @@ import { withoutKey } from "./small.js";
 import { isFixed, madeAnew, originOf, type Stranger, type Website, WITH_EVERY_PAGE } from "./view.js";
 import { whereOf } from "./where.js";
 
-export interface NextDecoyOptions extends Partial<DecoyOptions> {
+export interface NextMazeOptions extends Partial<MazeOptions> {
     /**
      * How many proxies of your own stand in front of the website, on a host that is not Vercel:
      * true or 1 for one. The plugin then takes a visitor's address from what they say (the
@@ -91,7 +93,7 @@ const KNOCK_AGAIN_MS = 10 * 60_000;
  * counts where the platform writes it itself: anywhere else it is whatever the sender wrote, or
  * what the maze service has to try out first (rule 11 in core.ts).
  */
-function visitorOf(request: Request, options: NextDecoyOptions): Visitor {
+function visitorOf(request: Request, options: NextMazeOptions): Visitor {
     const said = (name: string) => request.headers.get(name)?.trim() ?? "";
     // Vercel writes the address it was reached from into X-Real-IP, over anything the sender put there.
     if (env("VERCEL") !== undefined) {
@@ -289,14 +291,27 @@ function withWholeLocation(response: Response, request: Request, cameInOn: URL):
  * Makes the plugin from the options and the website's settings, once. Gives null until a site
  * key is set: the site then works exactly as before.
  */
-function decoyFrom(options: NextDecoyOptions): () => Decoy | null {
-    let decoy: Decoy | null = null;
-    return () => {
-        const siteKey = options.siteKey ?? env("CANTIC_SITE_KEY") ?? "";
-        if (siteKey.trim() === "") {
+function mazeFrom(options: NextMazeOptions): { keys: () => Keys; make: () => Maze | null } {
+    let plugin: Maze | null = null;
+    let known: Keys | undefined;
+    const keys = () =>
+        (known ??= createKeys({
+            siteKey: () => options.siteKey ?? env("CANTIC_SITE_KEY"),
+            site: options.site,
+            endpoint: endpointFrom(options.endpoint ?? env("CANTIC_ENDPOINT")),
+            fetch: options.fetch ?? ((input, init) => fetch(input, init)),
+            shelf: shelfHere(),
+            log: options.log ?? env("CANTIC_LOG") === "1",
+            warn: options.warn,
+            isAtHome: env("NODE_ENV") === "development",
+            isInCopies: runsInCopies(env),
+        }));
+    const make = () => {
+        const siteKey = keys().now();
+        if (siteKey === "") {
             return null;
         }
-        decoy ??= createDecoy({
+        plugin ??= createMaze({
             kind: "next",
             ...options,
             siteKey,
@@ -307,11 +322,12 @@ function decoyFrom(options: NextDecoyOptions): () => Decoy | null {
             hunt: options.hunt ?? huntSetting(env("CANTIC_HUNT")),
             log: options.log ?? env("CANTIC_LOG") === "1",
         });
-        return decoy;
+        return plugin;
     };
+    return { keys, make };
 }
 
-export function decoyProxy(options: NextDecoyOptions = {}): (request: Request, event?: NextEvent) => Promise<Response | undefined> {
+export function mazeProxy(options: NextMazeOptions = {}): (request: Request, event?: NextEvent) => Promise<Response | undefined> {
     const decide = deciding(options);
     return async (request, event) => (await decide(request, event, false)).answer;
 }
@@ -339,8 +355,8 @@ function canChange(headers: Headers): boolean {
 }
 
 /** isTheirs is whether a proxy of the website's own runs for a request as well. */
-function deciding(options: NextDecoyOptions): (request: Request, event: NextEvent | undefined, isTheirs: boolean) => Promise<Decided> {
-    const make = decoyFrom(options);
+function deciding(options: NextMazeOptions): (request: Request, event: NextEvent | undefined, isTheirs: boolean) => Promise<Decided> {
+    const { keys, make } = mazeFrom(options);
     const sayWithoutKey = withoutKey(options.warn);
     const say = options.warn ?? ((message: string) => console.warn(message));
     let warned = false;
@@ -353,32 +369,42 @@ function deciding(options: NextDecoyOptions): (request: Request, event: NextEven
     let underway: (() => Underway | undefined) | null | undefined;
     return async (request, event, isTheirs) => {
         try {
-            const decoy = make();
-            if (decoy === null) {
-                sayWithoutKey();
+            const plugin = make() ?? (await keys().look(), make());
+            if (plugin === null) {
+                const answer = await keys().answer(new URL(request.url).pathname, ticketIn((name) => request.headers.get(name)));
+                if (answer !== null) {
+                    return { answer };
+                }
+                const rung = keys().ring();
+                if (rung !== undefined && typeof event?.waitUntil === "function") {
+                    event.waitUntil(rung);
+                }
+                if (!keys().isToCome) {
+                    sayWithoutKey();
+                }
                 return GOES_ON;
             }
             if (underway === undefined) {
                 // On a server of the website's own the plugin hears how each request was answered (answers.ts).
-                underway = isHosted || options.fetch !== undefined ? null : listen((unseen, status, to) => (isDoor(unseen, status, to) ? decoy.passedBy(unseen.url?.split("?")[0] ?? "", whoseIs(unseen)) : undefined));
+                underway = isHosted || options.fetch !== undefined ? null : listen((unseen, status, to) => (isDoor(unseen, status, to) ? plugin.passedBy(unseen.url?.split("?")[0] ?? "", whoseIs(unseen)) : undefined));
             }
             const heard = underway?.();
             if (heard !== undefined) {
                 heard.seen = true;
             }
-            if (await decoy.isInner(request.headers)) {
+            if (await plugin.isInner(request.headers)) {
                 if (request.headers.has(KNOCK_HEADER)) {
                     return { answer: new Response(null, { status: 204, headers: { [KNOCK_HEADER]: request.headers.get("host") ?? "", "cache-control": "no-store" } }) };
                 }
                 // The plugin's own request: for the website's word, or for what becomes of the plugin's.
                 return request.headers.has(TRIED_HEADER) ? { answer: tried() } : itsOwn(request);
             }
-            const inner = await decoy.innerToken();
+            const inner = await plugin.innerToken();
             const url = new URL(request.url);
             const site = ownSite(url, options.siteUrl ?? env("CANTIC_SITE_URL"));
             if (site === null && !warned) {
                 warned = true;
-                say("Cantic Decoy does not know this website's own address here, so it can do only half of its work. Set CANTIC_SITE_URL to where your server listens, such as http://127.0.0.1:3000.");
+                say("Cantic Maze does not know this website's own address here, so it can do only half of its work. Set CANTIC_SITE_URL to where your server listens, such as http://127.0.0.1:3000.");
             }
             // Where Next.js runs the proxy in Node, the website can be asked under the very name its visitor
             // used, and it is seen how it writes its answers. On a server of the website's own it can elsewhere too: that is
@@ -393,20 +419,20 @@ function deciding(options: NextDecoyOptions): (request: Request, event: NextEven
                     named.gets = gets;
                     if (!gets && !saidDeaf) {
                         saidDeaf = true;
-                        say(`Cantic Decoy asked your website something at ${site.origin}, and that did not come back to it. So it does not see how your website answers, and recognises less. Set CANTIC_SITE_URL to where your server listens, such as http://127.0.0.1:3000, and let every address reach this file.`);
+                        say(`Cantic Maze asked your website something at ${site.origin}, and that did not come back to it. So it does not see how your website answers, and recognises less. Set CANTIC_SITE_URL to where your server listens, such as http://127.0.0.1:3000, and let every address reach this file.`);
                     }
                 });
                 waitUntil?.(tried);
             }
             const doFetch = options.fetch ?? (nodes !== null ? askSelf(nodes, name) : isReached || !named.gets ? fetch : underName(name));
             const isByName = isReached || named.gets;
-            if (site !== null && request.method === "GET" && url.pathname === "/robots.txt" && (await decoy.hasRobotsEntrances())) {
+            if (site !== null && request.method === "GET" && url.pathname === "/robots.txt" && (await plugin.hasRobotsEntrances())) {
                 // A proxy cannot change the pages Next.js renders, so every entrance goes here.
                 const original = await readOwnRobots(site, inner, request.headers, doFetch, isByName);
                 if (original === null) {
                     return GOES_ON;
                 }
-                return { answer: new Response(await decoy.robots(original, { everything: true }), { headers: { "content-type": "text/plain; charset=utf-8" } }) };
+                return { answer: new Response(await plugin.robots(original, { everything: true }), { headers: { "content-type": "text/plain; charset=utf-8" } }) };
             }
             const own = site === null ? undefined : (pathname: string, search?: string) => ownStatus(site, pathname, inner, request.headers, doFetch, search);
             // And so is what an outsider is shown there.
@@ -424,10 +450,10 @@ function deciding(options: NextDecoyOptions): (request: Request, event: NextEven
             // A live connection cannot be sent on through here: what came back would be an ordinary answer, and its visitor would wait for ever.
             const isLive = request.headers.has("upgrade");
             const through = watching && site !== null && isByName && !isLive ? () => sendThrough(request, site, inner, doFetch) : undefined;
-            const context: DecoyContext = { ...visitorOf(request, options), waitUntil, own, through, isGivenWhole: true, answers: heard !== undefined, hasProxy: isTheirs, ...website };
-            const answer = await decoy.handle(request, context);
+            const context: MazeContext = { ...visitorOf(request, options), waitUntil, own, through, isGivenWhole: true, answers: heard !== undefined, hasProxy: isTheirs, ...website };
+            const answer = await plugin.handle(request, context);
             if (answer === null && heard !== undefined) {
-                heard.then = (status, cookies, isChallenge, type) => void decoy.answered(request, context, status, cookies, isChallenge, type);
+                heard.then = (status, cookies, isChallenge, type) => void plugin.answered(request, context, status, cookies, isChallenge, type);
             }
             if (answer === null || answer === itself) {
                 return answer === null ? GOES_ON : { answer, goesOn: "as a stranger's" };
@@ -490,11 +516,11 @@ export type NextAnswer = Response | null | undefined | void;
  * people in, say, or picks a language.
  *
  *   // proxy.ts (or middleware.ts)
- *   import { decoyFirst } from "@cantic/decoy/next";
+ *   import { mazeFirst } from "@cantic/maze/next";
  *
  *   function mine(request: NextRequest) { ... what the file did before ... }
  *
- *   export const proxy = decoyFirst(mine, (pathname) => pathname.startsWith("/dashboard"));
+ *   export const proxy = mazeFirst(mine, (pathname) => pathname.startsWith("/dashboard"));
  *   export const config = { matcher: ["/", "/((?!_next/static|_next/image).*)"] };
  *
  * Two things matter. The matcher has to let every address through to this file: the plugin
@@ -505,11 +531,11 @@ export type NextAnswer = Response | null | undefined | void;
  * The website's own function then runs only where the second argument says, which is where its
  * own matcher used to let it run. Left out, it runs everywhere.
  */
-export function decoyFirst<R extends Request, Rest extends unknown[]>(
+export function mazeFirst<R extends Request, Rest extends unknown[]>(
     // What it answers with is Next.js's to understand: every login library says that in a type of its own.
     theirs: (request: R, ...rest: Rest) => unknown,
     only?: (pathname: string, request: R) => boolean,
-    options: NextDecoyOptions = {},
+    options: NextMazeOptions = {},
 ): (request: R, ...rest: Rest) => Promise<NextAnswer> {
     const decide = deciding(options);
     return async (request, ...rest) => {
@@ -527,7 +553,7 @@ export function decoyFirst<R extends Request, Rest extends unknown[]>(
  * The same in a file of the plugin's own, with the website's file left as it was, beside it:
  *
  *   // middleware.ts
- *   import { inFrontOf } from "@cantic/decoy/next";
+ *   import { inFrontOf } from "@cantic/maze/next";
  *   import * as site from "./middleware.site";
  *
  *   export const middleware = inFrontOf(site);
@@ -540,21 +566,21 @@ export function decoyFirst<R extends Request, Rest extends unknown[]>(
  * On Next.js 13 and 14 the config may leave live connections out. Then it names the addresses of the website's
  * file once more, and is given as asked: where that file runs for others by now, this says so.
  */
-export function inFrontOf(site: object, options: NextDecoyOptions = {}, asked?: { matcher: unknown }): (request: Request, ...rest: unknown[]) => Promise<NextAnswer> {
+export function inFrontOf(site: object, options: NextMazeOptions = {}, asked?: { matcher: unknown }): (request: Request, ...rest: unknown[]) => Promise<NextAnswer> {
     const { proxy: asProxy, middleware: asMiddleware, default: otherwise, config } = site as Record<"proxy" | "middleware" | "default" | "config", unknown>;
     const theirs = asProxy ?? asMiddleware ?? otherwise;
     if (typeof theirs !== "function") {
-        throw new Error("Cantic Decoy stands in front of a file that has no proxy or middleware in it. Put it back there, or take the plugin's file away.");
+        throw new Error("Cantic Maze stands in front of a file that has no proxy or middleware in it. Put it back there, or take the plugin's file away.");
     }
     const only = whereOf(config);
     const written = (matcher: unknown) => [matcher ?? "/:path*"].flat().map((one) => JSON.stringify(one));
     const others = asked === undefined ? [] : written((config as { matcher?: unknown } | undefined)?.matcher).filter((one) => !written(asked.matcher).includes(one));
     if (others.length > 0) {
         (options.warn ?? ((message: string) => console.warn(message)))(
-            `Cantic Decoy: your own middleware runs for ${others.join(", ")} by now, and the file in front of it does not name that. Whoever asks for a live connection there goes by both of them. Bring it up to date: npx @cantic/decoy@latest update`,
+            `Cantic Maze: your own middleware runs for ${others.join(", ")} by now, and the file in front of it does not name that. Whoever asks for a live connection there goes by both of them. Bring it up to date: npx @cantic/maze@latest update`,
         );
     }
-    return decoyFirst(theirs as (request: Request, ...rest: unknown[]) => unknown, only, options);
+    return mazeFirst(theirs as (request: Request, ...rest: unknown[]) => unknown, only, options);
 }
 
 /**
@@ -570,7 +596,7 @@ const TUNNELS_BUILD_WAIT_MS = 3000;
  * the pages Next.js renders, so the website's root layout carries it:
  *
  *   // app/layout.tsx
- *   import { tunnels } from "@cantic/decoy/next";
+ *   import { tunnels } from "@cantic/maze/next";
  *
  *   export default async function RootLayout({ children }: { children: React.ReactNode }) {
  *       return (
@@ -588,15 +614,15 @@ const TUNNELS_BUILD_WAIT_MS = 3000;
  * nothing. Pages made while the website is built wait a moment for the list, so that they
  * carry it from the start.
  */
-export function decoyTunnels(options: NextDecoyOptions = {}): () => Promise<string> {
+export function mazeTunnels(options: NextMazeOptions = {}): () => Promise<string> {
     // Next.js keeps what a page asks for while a website is built, for a year, and a server that builds websites keeps that from one build to the next. The ways into the
     // maze change every week. So each day asks in a way of its own.
     const today = () => `day=${Math.floor(Date.now() / 86_400_000)}`;
-    const make = decoyFrom({ ...options, fetch: options.fetch ?? ((input, init) => fetch(`${String(input)}${String(input).includes("?") ? "&" : "?"}${today()}`, init)) });
+    const { make } = mazeFrom({ ...options, fetch: options.fetch ?? ((input, init) => fetch(`${String(input)}${String(input).includes("?") ? "&" : "?"}${today()}`, init)) });
     return async () => {
         try {
-            const decoy = make();
-            if (decoy === null) {
+            const plugin = make();
+            if (plugin === null) {
                 return "";
             }
             const building = env("NEXT_PHASE") === "phase-production-build";
@@ -605,7 +631,7 @@ export function decoyTunnels(options: NextDecoyOptions = {}): () => Promise<stri
                 timer = setTimeout(() => resolve(""), building ? TUNNELS_BUILD_WAIT_MS : 0);
             });
             try {
-                return await Promise.race([decoy.tunnelsHtml({ waits: building }), tooLate]);
+                return await Promise.race([plugin.tunnelsHtml({ waits: building }), tooLate]);
             } finally {
                 clearTimeout(timer);
             }
@@ -616,13 +642,10 @@ export function decoyTunnels(options: NextDecoyOptions = {}): () => Promise<stri
 }
 
 /** Ready-made hidden markup for the root layout of a Next.js website. */
-export const tunnels = decoyTunnels();
+export const tunnels = mazeTunnels();
 
 /** Ready-made proxy for Next.js 16 and later, for sites with no proxy of their own. */
-export const proxy = decoyProxy();
+export const proxy = mazeProxy();
 
 /** The same under the name Next.js 15 and earlier look for. */
 export const middleware = proxy;
-
-/** The earlier name of decoyProxy. */
-export const decoyMiddleware = decoyProxy;

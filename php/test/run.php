@@ -5,7 +5,7 @@
 //
 //   php php/test/run.php [how many differences to show]
 
-namespace Cantic\Decoy;
+namespace Cantic\Maze;
 
 error_reporting(E_ALL);
 // A few hundred days are a lot to have in mind at once.
@@ -16,8 +16,8 @@ set_error_handler(static function ($level, $said, $file, $line) {
     }
     return false;
 });
-$root = dirname(__DIR__) . '/cantic-decoy';
-foreach (['Rules', 'Signs', 'Reading', 'Sent', 'Visitors', 'Whose', 'Leaks', 'Held', 'Store', 'Scales', 'View', 'Inert', 'Beside', 'Given', 'Decoy', 'Input', 'Later', 'Look', 'Outgoing', 'Site'] as $part) {
+$root = dirname(__DIR__) . '/cantic-maze';
+foreach (['Rules', 'Signs', 'Reading', 'Sent', 'Visitors', 'Whose', 'Leaks', 'Held', 'Store', 'Scales', 'View', 'Inert', 'Beside', 'Given', 'Maze', 'Input', 'Later', 'Look', 'Outgoing', 'Site'] as $part) {
     require "$root/lib/$part.php";
 }
 
@@ -315,7 +315,7 @@ foreach ($small['inert'] as $number => [$type, $text, $mazes, $should]) {
     }), $should);
 }
 foreach ($small['robots'] as [$original, $paths, $should]) {
-    check('robots.txt with ' . implode(' ', $paths) . ": $original", Decoy::withRules($original, $paths), $should);
+    check('robots.txt with ' . implode(' ', $paths) . ": $original", Maze::withRules($original, $paths), $should);
 }
 foreach ($small['links'] as [$page, $at, $host, $should]) {
     check("links in a page at $at of $host", $sorted(array_map('strval', array_keys(Held::linksIn($page, $at, $host)))), $sorted($should));
@@ -435,33 +435,33 @@ $agree = 0;
 foreach ($vectors['days'] as $day => ['began' => $clock, 'doors' => $doors, 'front' => $front, 'ttl' => $ttl, 'held' => $elsewhere, 'light' => $light, 'leftOut' => $leftOut, 'steps' => $steps]) {
     $store = new Memory($now);
     $options = ['key' => $vectors['siteKey'], 'connected' => true, 'send' => $service, 'freshRules' => false, 'sessionCookies' => $leftOut, 'warn' => 'strlen'];
-    (new Decoy($store, $options, $now))->refresh();
+    (new Maze($store, $options, $now))->refresh();
     foreach ($steps as $number => $step) {
         [$at, $name, $address, $method, $target, $headers, $status, $should, $sent, $type, $text] = $step;
         $clock = $at;
         $isNews = isset($step[11]);
         $elsewhere = $step[11] ?? $elsewhere;
         // As in life: everything but what is in the store is forgotten between two requests.
-        $decoy = new Decoy($store, $options, $now);
-        ($isNews || $decoy->isStale()) && $decoy->refresh();
+        $maze = new Maze($store, $options, $now);
+        ($isNews || $maze->isStale()) && $maze->refresh();
         $request = new Request($method, $target, $headers + ['host' => 'shop.example.com'], $address);
         $request->sent = $sent;
-        $outcome = $decoy->handle($request, static function () use ($step, $status): int {
+        $outcome = $maze->handle($request, static function () use ($step, $status): int {
             return $step[13] ?? $status;
         });
         // Where the website says itself that there is nothing, the maze may answer in its place.
         if ($status === 404 && ($outcome === null || $outcome->do === Outcome::OUTSIDE)) {
-            $outcome = $decoy->nothingThere($request) ?? $outcome;
+            $outcome = $maze->nothingThere($request) ?? $outcome;
         }
         if ($outcome !== null && $outcome->do !== Outcome::ANSWER) {
             // What goes out is what the website shows a stranger.
-            $decoy->showed(...($step[14] ?? [$status, $type ?: 'text/html']));
+            $maze->showed(...($step[14] ?? [$status, $type ?: 'text/html']));
         }
-        $isLooked = $outcome === null && $text !== null && $decoy->isDue($request);
-        $isSample = $isLooked && $decoy->isSample($request);
-        $isKept = $isLooked && $status < 300 && Leaks::isLookedThrough($type) && $decoy->keepsBack($request, $type, $vectors['texts'][$text], 'shop.example.com', $isSample) !== null;
+        $isLooked = $outcome === null && $text !== null && $maze->isDue($request);
+        $isSample = $isLooked && $maze->isSample($request);
+        $isKept = $isLooked && $status < 300 && Leaks::isLookedThrough($type) && $maze->keepsBack($request, $type, $vectors['texts'][$text], 'shop.example.com', $isSample) !== null;
         if ($outcome === null) {
-            $decoy->answered($request, $status, [], null, '', false, $step[12] ?? false, $type);
+            $maze->answered($request, $status, [], null, '', false, $step[12] ?? false, $type);
         }
         $is = $outcome !== null ? 'plugin' : ($isKept ? 'kept' : 'website');
         $agree += $is === $should ? 1 : 0;

@@ -4,7 +4,7 @@
 // a limit of its own for that: beyond it a pattern says neither yes nor no. The same as plugin/test/quick.test.ts, and
 // what is PHP's own in it: that a look which PHP gave up on never counts as nothing found.
 
-namespace Cantic\Decoy;
+namespace Cantic\Maze;
 
 $fills = ['a', '1', 'a1', ',', '}', '{', '[', ']', ' ', '%2', '%20', '%25', '.', '/', 'a/', '-', '@', 'a@', 'a@b.', "'", '"', '=', '&', 'a=&', '/*', "\n", "\r\n", 'select ', '${', '{{', '<a ', "\u{c720}", 'x-', '_', ':', '"a":', '"a": "', 'http:', ' or ', '\\', '\\"', '../', ';', 'a=1;', 'a, ', "\t", 'a b ', 'a.b.', '(', ')'];
 $long = static function (string $piece, int $letters): string {

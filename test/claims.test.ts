@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { createDecoy, type DecoyContext, HOLD_MS } from "../src/core.js";
+import { createMaze, type MazeContext, HOLD_MS } from "../src/core.js";
 import { rules } from "../src/rules.js";
 import { answer, ENDPOINT, fakeMaze, mazeCalls, OTHER_TRICKS, pack, quiet, sha256, SITE_KEY, visit, warmed } from "./helpers.js";
 
@@ -30,24 +30,24 @@ function shopAnswers(request: Request): Response {
     return new Response("nothing here", { status: 404 });
 }
 
-function shop(overrides: Parameters<typeof pack>[0] = {}, options: Partial<Parameters<typeof createDecoy>[0]> = {}) {
+function shop(overrides: Parameters<typeof pack>[0] = {}, options: Partial<Parameters<typeof createMaze>[0]> = {}) {
     let clock = Date.now();
     const said: string[] = [];
     const maze = fakeMaze(pack(overrides));
     maze.mazeResponse = () => answer("made up", 200, [["content-type", "text/plain"]]);
-    const decoy = warmed(createDecoy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, now: () => clock, warn: (line) => void said.push(line), ...options }));
-    const context = (from: string, more: Partial<DecoyContext> = {}): DecoyContext => ({ clientIp: from, answers: true, own: async (pathname) => shopAnswers(visit(pathname)).status, outside: async (pathname) => shopAnswers(visit(pathname)), ...more });
+    const plugin = warmed(createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, now: () => clock, warn: (line) => void said.push(line), ...options }));
+    const context = (from: string, more: Partial<MazeContext> = {}): MazeContext => ({ clientIp: from, answers: true, own: async (pathname) => shopAnswers(visit(pathname)).status, outside: async (pathname) => shopAnswers(visit(pathname)), ...more });
     /** Asks for something, and says who answered: the shop itself, or the plugin in its place. */
-    const ask = async (from: string, address: string, headers: Record<string, string> = {}, method = "GET", more: Partial<DecoyContext> = {}) => {
+    const ask = async (from: string, address: string, headers: Record<string, string> = {}, method = "GET", more: Partial<MazeContext> = {}) => {
         // Between two requests what goes on in the background has its turn, as it has wherever they come over a network.
         await new Promise((resolve) => setImmediate(resolve));
         const request = visit(address, headers, method, method === "GET" || method === "HEAD" ? undefined : "{}");
-        const shown = await decoy.handle(request, context(from, more));
+        const shown = await plugin.handle(request, context(from, more));
         if (shown !== null) {
             return { by: "plugin", status: shown.status, headers: shown.headers, text: await shown.text() };
         }
         const own = shopAnswers(request);
-        await decoy.answered(request, context(from, more), own.status, own.headers.getSetCookie());
+        await plugin.answered(request, context(from, more), own.status, own.headers.getSetCookie());
         return { by: "shop", status: own.status, headers: own.headers, text: await own.text() };
     };
     /** How many addresses can be asked for before the plugin steps in, up to a most. */
@@ -59,7 +59,7 @@ function shop(overrides: Parameters<typeof pack>[0] = {}, options: Partial<Param
         }
         return Number.POSITIVE_INFINITY;
     };
-    return { ask, until, maze, decoy, said, later: (ms: number) => void (clock += ms) };
+    return { ask, until, maze, plugin, said, later: (ms: number) => void (clock += ms) };
 }
 
 describe("a visitor that walks through the website is held, whatever it says of itself", () => {
@@ -99,7 +99,7 @@ describe("a visitor that walks through the website is held, whatever it says of 
     });
 
     it("whoever really works there and signs in is let go, and stays so", async () => {
-        const { ask, decoy } = shop({ lets: true });
+        const { ask, plugin } = shop({ lets: true });
         for (let number = 0; number < 40; number++) {
             await ask(ATTACKER, `/api/thing-${"abcdefghijklmnopqrstuvwxyz"[number % 26]}${number > 25 ? "x" : ""}`, says("same-origin", "empty", `${CHROME} face/${number}`));
         }
@@ -107,9 +107,9 @@ describe("a visitor that walks through the website is held, whatever it says of 
         expect((await ask(ATTACKER, "/pricing?x=1", colleague)).by, "all browsers there are held by now").toBe("plugin");
         // The shop says the sign-in is right. That is the shop's to judge, and it lets this browser go.
         const signIn = () => visit("/api/login", colleague, "POST", "{}");
-        const context: DecoyContext = { clientIp: ATTACKER, answers: true, own: async () => 200, outside: async () => new Response("") };
-        expect(await decoy.handle(signIn(), context)).toBeNull();
-        await decoy.answered(signIn(), context, 200, ["session=good"]);
+        const context: MazeContext = { clientIp: ATTACKER, answers: true, own: async () => 200, outside: async () => new Response("") };
+        expect(await plugin.handle(signIn(), context)).toBeNull();
+        await plugin.answered(signIn(), context, 200, ["session=good"]);
         expect((await ask(ATTACKER, "/pricing?x=1", { ...colleague, cookie: "session=good" })).by).toBe("shop");
         expect((await ask(ATTACKER, "/pricing?x=1", says("same-origin", "empty", `${CHROME} another`))).by, "and nobody else").toBe("plugin");
     });

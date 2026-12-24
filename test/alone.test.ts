@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { createDecoy, type DecoyContext } from "../src/core.js";
+import { createMaze, type MazeContext } from "../src/core.js";
 import { lookedAt } from "../src/leaks.js";
 import { ENDPOINT, fakeMaze, mazeCalls, pack, settled, SITE_KEY, visit } from "./helpers.js";
 
@@ -21,22 +21,22 @@ function start(packResponse: () => Response | Promise<Response>) {
     maze.packResponse = packResponse;
     maze.mazeResponse = () => Response.json({ pass: true });
     const warnings: string[] = [];
-    const decoy = createDecoy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, now: () => clock, warn: (line) => void warnings.push(line) });
+    const plugin = createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, now: () => clock, warn: (line) => void warnings.push(line) });
     const ask = async (from: string, address: string, headers: Record<string, string> = TOOL, method = "GET", body?: string) => {
         const request = visit(address, headers, method, body);
         const { pathname } = new URL(request.url);
-        const context: DecoyContext = { clientIp: from, answers: true, own: async (asked) => said(asked).status, outside: async (asked) => said(asked) };
-        const instead = await decoy.handle(request, context);
+        const context: MazeContext = { clientIp: from, answers: true, own: async (asked) => said(asked).status, outside: async (asked) => said(asked) };
+        const instead = await plugin.handle(request, context);
         if (instead !== null) {
             return "plugin";
         }
         const shown = said(pathname);
-        const look = decoy.lookAt(context);
+        const look = plugin.lookAt(context);
         const other = look === null ? null : await lookedAt(shown, look);
-        await decoy.answered(request, context, other?.status ?? shown.status);
+        await plugin.answered(request, context, other?.status ?? shown.status);
         return other === null ? "shop" : "plugin";
     };
-    return { ask, decoy, maze, warnings, pass: (ms: number) => (clock += ms) };
+    return { ask, plugin, maze, warnings, pass: (ms: number) => (clock += ms) };
 }
 
 describe.each<[string, () => Response | Promise<Response>]>([
@@ -81,7 +81,7 @@ describe("a key that the service does not know, or no more", () => {
         for (const address of [TRICK, "/.env", "/pricing?x=1", "/api/customers"]) {
             expect(await ask("203.0.113.9", address), address).toBe("shop");
         }
-        expect(warnings).toEqual(["Cantic Decoy is letting everything through: unknown site key"]);
+        expect(warnings).toEqual(["Cantic Maze is letting everything through: unknown site key"]);
     });
 });
 

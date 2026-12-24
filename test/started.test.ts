@@ -21,9 +21,9 @@ const SRC = path.join(import.meta.dirname, "..", "src");
 const SERVER = 'const express = require("express");\nconst app = express();\napp.listen(3000);\n';
 
 beforeAll(() => {
-    top = fs.mkdtempSync(path.join(os.tmpdir(), "decoy-started-"));
+    top = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-started-"));
     shop = path.join(top, "my shop é");
-    const own = path.join(shop, "node_modules/@cantic/decoy");
+    const own = path.join(shop, "node_modules/@cantic/maze");
     // By import and by require, as in the package.
     for (const [folder, module] of [["dist", ts.ModuleKind.ESNext], ["dist/cjs", ts.ModuleKind.CommonJS]] as const) {
         fs.mkdirSync(path.join(own, folder), { recursive: true });
@@ -36,15 +36,15 @@ beforeAll(() => {
     fs.writeFileSync(path.join(own, "package.json"), JSON.stringify({ type: "module", version: VERSION, exports: (JSON.parse(fs.readFileSync(path.join(SRC, "../package.json"), "utf8")) as { exports: unknown }).exports }));
     // As npm links it: it is run by another name than its own.
     fs.mkdirSync(path.join(shop, "node_modules/.bin"));
-    fs.symlinkSync("../@cantic/decoy/dist/cli.js", path.join(shop, "node_modules/.bin/cantic-decoy"));
-    fs.writeFileSync(path.join(shop, "package.json"), JSON.stringify({ dependencies: { express: "5", "@cantic/decoy": VERSION } }));
+    fs.symlinkSync("../@cantic/maze/dist/cli.js", path.join(shop, "node_modules/.bin/cantic-maze"));
+    fs.writeFileSync(path.join(shop, "package.json"), JSON.stringify({ dependencies: { express: "5", "@cantic/maze": VERSION } }));
     fs.writeFileSync(path.join(shop, "server.js"), SERVER);
 });
 afterAll(() => fs.rmSync(top, { recursive: true, force: true }));
 
 /** Nothing it does here is to reach anybody: there is no service, and no home of this person's. */
 const run = (...args: string[]) => {
-    const { status, stdout, stderr } = spawnSync(process.execPath, ["node_modules/.bin/cantic-decoy", ...args], { cwd: shop, encoding: "utf8", env: { PATH: process.env.PATH, HOME: path.join(top, "home"), CI: "1" }, timeout: 20_000 });
+    const { status, stdout, stderr } = spawnSync(process.execPath, ["node_modules/.bin/cantic-maze", ...args], { cwd: shop, encoding: "utf8", env: { PATH: process.env.PATH, HOME: path.join(top, "home"), CI: "1" }, timeout: 20_000 });
     return { status, stdout, stderr };
 };
 
@@ -53,7 +53,7 @@ describe("the installer, started in a folder with a space in its name", () => {
         expect(run("--version")).toEqual({ status: 0, stdout: `${VERSION}\n`, stderr: "" });
         expect(run("check")).toMatchObject({ status: 1, stderr: "", stdout: expect.stringContaining("No site key was found in this folder.") });
         expect(run("open")).toMatchObject({ status: 1, stderr: "", stdout: expect.stringContaining("was not made on this computer") });
-        expect(run("shop.acme-store.com", "--dry-run")).toMatchObject({ status: 0, stderr: "", stdout: expect.stringContaining("app.use(decoyNode());") });
+        expect(run("shop.acme-store.com", "--dry-run")).toMatchObject({ status: 0, stderr: "", stdout: expect.stringContaining("app.use(mazeNode());") });
     });
 
     it("puts the plugin in and takes it out again", () => {
@@ -61,7 +61,7 @@ describe("the installer, started in a folder with a space in its name", () => {
         const done = run("--key", "cd_0123456789abcdef", "--endpoint", "http://127.0.0.1:9", "--no-install");
         expect(done).toMatchObject({ status: 0, stderr: "" });
         expect(done.stdout).toContain("Added the plugin to server.js.");
-        expect(fs.readFileSync(path.join(shop, "server.js"), "utf8")).toContain("app.use(decoyNode());");
+        expect(fs.readFileSync(path.join(shop, "server.js"), "utf8")).toContain("app.use(mazeNode());");
         expect(run("remove", "--no-install")).toMatchObject({ status: 0, stderr: "", stdout: expect.stringContaining("Taken out of this folder:") });
         expect(fs.readFileSync(path.join(shop, "server.js"), "utf8")).toBe(SERVER);
         expect(fs.existsSync(path.join(shop, ".env"))).toBe(false);
@@ -105,8 +105,8 @@ server.listen(0, "127.0.0.1", async () => {
         fs.writeFileSync(path.join(shop, "site.mjs"), `import http from "node:http";\n${SITE}`);
         fs.writeFileSync(path.join(shop, "site.cjs"), `const http = require("node:http");\n${SITE}`);
         // Where a host lets nobody say how Node is started: a line in the website's own code, before all else in it or after.
-        fs.writeFileSync(path.join(shop, "inside.mjs"), `import "@cantic/decoy/start";\nimport http from "node:http";\n${SITE}`);
-        fs.writeFileSync(path.join(shop, "inside.cjs"), `const http = require("node:http");\n${SITE}\nrequire("@cantic/decoy/start");\n`);
+        fs.writeFileSync(path.join(shop, "inside.mjs"), `import "@cantic/maze/start";\nimport http from "node:http";\n${SITE}`);
+        fs.writeFileSync(path.join(shop, "inside.cjs"), `const http = require("node:http");\n${SITE}\nrequire("@cantic/maze/start");\n`);
     });
     afterAll(() => service.close());
 
@@ -122,20 +122,20 @@ server.listen(0, "127.0.0.1", async () => {
 
     it("has it there before anything of its own, by import and by require, and what it throws itself is said as ever", async () => {
         const guarded = ["/ 200 its own", "/.env 200 SECRET=fake_123", ...THROWN];
-        const byImport = ["--import", "@cantic/decoy/start"];
-        const byRequire = ["--require", "@cantic/decoy/start"];
+        const byImport = ["--import", "@cantic/maze/start"];
+        const byRequire = ["--require", "@cantic/maze/start"];
         const ways: [args: string[], answers: string[]][] = [[["site.mjs"], ALONE], [[...byImport, "site.mjs"], guarded], [[...byImport, "site.cjs"], guarded], [[...byRequire, "site.cjs"], guarded], [[...byImport, ...byRequire, "site.mjs"], guarded], [["inside.mjs"], guarded], [["inside.cjs"], guarded]];
         await Promise.all(ways.map(async ([args, answers]) => expect(await start(args), args.join(" ")).toEqual(answers)));
     }, 30_000);
 
     it("starts and answers as ever without a key, and where the plugin cannot be loaded", async () => {
-        expect(await start(["--import", "@cantic/decoy/start", "site.mjs"], "")).toEqual(["Cantic Decoy does nothing here: CANTIC_SITE_KEY is not set where this website runs.", ...ALONE]);
-        const part = path.join(shop, "node_modules/@cantic/decoy/dist/node.js");
+        expect(await start(["--import", "@cantic/maze/start", "site.mjs"], "")).toEqual(["Cantic Maze does nothing here: CANTIC_SITE_KEY is not set where this website runs.", ...ALONE]);
+        const part = path.join(shop, "node_modules/@cantic/maze/dist/node.js");
         const whole = fs.readFileSync(part);
         try {
             fs.writeFileSync(part, "this is no code\n");
-            const [said, ...answers] = await start(["--import", "@cantic/decoy/start", "site.mjs"]);
-            expect(said).toMatch(/^Cantic Decoy cannot be loaded, and this website runs without it: SyntaxError: /);
+            const [said, ...answers] = await start(["--import", "@cantic/maze/start", "site.mjs"]);
+            expect(said).toMatch(/^Cantic Maze cannot be loaded, and this website runs without it: SyntaxError: /);
             expect(answers).toEqual(ALONE);
         } finally {
             fs.writeFileSync(part, whole);

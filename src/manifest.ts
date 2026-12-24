@@ -73,6 +73,40 @@ function withPackage(source: string, name: string, version: string): string {
     return next !== undefined ? `${source.slice(0, next.at)}${line},${gapBefore(source, next.at)}${source.slice(next.at)}` : `${source.slice(0, last.to)},${gapBefore(source, last.at)}${line}${source.slice(last.to)}`;
 }
 
+/** Takes an entry out of a list, with what stands between it and its neighbour. */
+const cutFrom = (source: string, list: Entry[], at: number): string =>
+    at + 1 < list.length ? source.slice(0, list[at].at) + source.slice(list[at + 1].at) : source.slice(0, list[at - 1].to) + source.slice(list[at].to);
+
+/** What a package.json tells the plugin on a server in Node: which website this is (shelf.ts). */
+const NUMBER_IN = "cantic";
+const numberEntry = (source: string): Entry | undefined => {
+    const own = entryOf(source, NUMBER_IN);
+    return own === undefined || source[own.from] !== "{" ? undefined : entriesAt(source, own.from).find(({ name }) => name === "site");
+};
+
+/** The same package.json with the website's number in it, as its last entry. */
+export function withNumber(source: string, number: string): string {
+    const there = numberEntry(source);
+    if (there !== undefined) {
+        return source.slice(0, there.from) + JSON.stringify(number) + source.slice(there.to);
+    }
+    const open = source.indexOf("{");
+    if (open < 0 || entryOf(source, NUMBER_IN) !== undefined) {
+        return source;
+    }
+    const last = entriesAt(source, open).at(-1);
+    const at = last?.to ?? open + 1;
+    return `${source.slice(0, at)}${last === undefined ? "" : ","}${last === undefined ? "\n  " : gapBefore(source, last.at)}"${NUMBER_IN}": { "site": "${number}" }${source.slice(at)}`;
+}
+
+/** The same without it. */
+export function withoutNumber(source: string): string {
+    const all = entriesAt(source, Math.max(0, source.indexOf("{")));
+    const at = all.findIndex(({ name }) => name === NUMBER_IN);
+    const isOurs = at >= 0 && /^\{\s*"site"\s*:\s*"cs_[0-9a-f]{32}"\s*\}$/.test(source.slice(all[at].from, all[at].to));
+    return isOurs && all.length > 1 ? cutFrom(source, all, at) : source;
+}
+
 /** The same package.json without a package. */
 function withoutPackage(source: string, name: string): string {
     const own = entryOf(source, "dependencies");
@@ -81,15 +115,13 @@ function withoutPackage(source: string, name: string): string {
     if (own === undefined || place < 0) {
         return source;
     }
-    /** Takes an entry out of a list, with what stands between it and its neighbour. */
-    const cut = (list: Entry[], at: number) => (at + 1 < list.length ? source.slice(0, list[at].at) + source.slice(list[at + 1].at) : source.slice(0, list[at - 1].to) + source.slice(list[at].to));
     if (all.length > 1) {
-        return cut(all, place);
+        return cutFrom(source, all, place);
     }
     const whole = entriesAt(source, source.indexOf("{"));
     const at = whole.findIndex((entry) => entry.at === own.at);
     // On lines of its own the list came with the package, and goes with it.
-    return whole.length > 1 && source.slice(own.from, own.to).includes("\n") ? cut(whole, at) : `${source.slice(0, own.from)}{}${source.slice(own.to)}`;
+    return whole.length > 1 && source.slice(own.from, own.to).includes("\n") ? cutFrom(source, whole, at) : `${source.slice(0, own.from)}{}${source.slice(own.to)}`;
 }
 
 /** Two pieces of JSON as one text each, whatever order they are in. A list of packages with nothing in it is none. */

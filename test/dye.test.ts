@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { createDecoy, type DecoyContext, HOLD_MS, HOLD_PERSON_MS, type Pack, TEST_HEADER } from "../src/core.js";
+import { createMaze, type MazeContext, HOLD_MS, HOLD_PERSON_MS, type Pack, TEST_HEADER } from "../src/core.js";
 import { givesAway, isPeoples, isText } from "../src/leaks.js";
 import { ENDPOINT, fakeMaze, ITS_MARK, mazeCalls, OTHER_TRICKS, pack, quiet, sha256, SITE_KEY, visit, warmed, within } from "./helpers.js";
 
@@ -31,10 +31,10 @@ const answers = (pathname: string) => {
 
 function start(overrides: Partial<Pack> = {}, clock: { at: number } = { at: Date.now() }) {
     const maze = fakeMaze(pack(overrides));
-    const decoy = warmed(createDecoy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, now: () => clock.at, ...quiet }));
+    const plugin = warmed(createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, now: () => clock.at, ...quiet }));
     const ask = async (from: string, address: string, headers: Record<string, string> = {}, method = "GET") => {
-        const context: DecoyContext = { clientIp: from, answers: true, own: async (pathname) => answers(pathname).status, outside: async (pathname) => answers(pathname) };
-        const shown = await decoy.handle(visit(address, headers, method, method === "GET" ? undefined : "{}"), context);
+        const context: MazeContext = { clientIp: from, answers: true, own: async (pathname) => answers(pathname).status, outside: async (pathname) => answers(pathname) };
+        const shown = await plugin.handle(visit(address, headers, method, method === "GET" ? undefined : "{}"), context);
         const answer = shown ?? answers(address.split("?")[0]);
         return { by: shown === null ? "website" : "plugin", status: answer.status, text: await answer.text(), mark: markIn(shown), cookies: shown?.headers.getSetCookie() ?? [] };
     };
@@ -43,7 +43,7 @@ function start(overrides: Partial<Pack> = {}, clock: { at: number } = { at: Date
         await ask(from, TRICK, headers);
         return (await ask(from, "/pricing?x=1", headers)).mark;
     };
-    return { maze, decoy, ask, hunts, clock };
+    return { maze, plugin, ask, hunts, clock };
 }
 /** The mark in an answer, and none of the cookies that are the website's own. */
 const markIn = (shown: Response | null) => shown?.headers.getSetCookie().find((line) => ITS_MARK.test(line))?.split(";")[0] ?? "";
@@ -158,21 +158,21 @@ describe("the mark", () => {
     });
 
     it("is given to nobody but whoever is held for something it did", async () => {
-        const { ask, decoy } = start();
+        const { ask, plugin } = start();
         for (const headers of [PERSON, { "user-agent": "curl/8.7" }] as Record<string, string>[]) {
             expect((await ask(SOMEBODY, "/pricing", headers)).cookies).toEqual([]);
         }
         // The owner's own check.
-        const test = await decoy.handle(visit("/.env", { [TEST_HEADER]: await sha256(`cantic-decoy-test:${SITE_KEY}`) }), { clientIp: SOMEBODY });
+        const test = await plugin.handle(visit("/.env", { [TEST_HEADER]: await sha256(`cantic-decoy-test:${SITE_KEY}`) }), { clientIp: SOMEBODY });
         expect(test?.headers.getSetCookie()).toEqual([]);
         // Something that was only refused a lot may turn out to be somebody's app.
         const app = start();
         const gated = ["a", "b", "c", "d", "e", "f"].map((name) => `/api/${name}`);
         for (const address of gated) {
-            const context: DecoyContext = { clientIp: SOMEBODY, answers: true, own: async () => 401, outside: async () => new Response("no", { status: 401 }) };
+            const context: MazeContext = { clientIp: SOMEBODY, answers: true, own: async () => 401, outside: async () => new Response("no", { status: 401 }) };
             const request = visit(address, { "user-agent": "ShopApp/4.2" });
-            expect((await app.decoy.handle(request, context))?.headers.getSetCookie() ?? []).toEqual([]);
-            await app.decoy.answered(request, context, 401);
+            expect((await app.plugin.handle(request, context))?.headers.getSetCookie() ?? []).toEqual([]);
+            await app.plugin.answered(request, context, 401);
         }
         // Nor is anybody while the website only watches.
         const watched = start({ watch: true });
@@ -184,15 +184,15 @@ describe("the mark", () => {
         const names = new Set<string>();
         for (let site = 0; site < 40; site++) {
             const maze = fakeMaze();
-            const decoy = createDecoy({ siteKey: `cd_${site}`, endpoint: ENDPOINT, fetch: maze.fetch, ...quiet });
-            const context: DecoyContext = { clientIp: FIRST, outside: async (pathname) => answers(pathname) };
-            await decoy.handle(visit("/.env"), context);
-            const mark = markIn(await decoy.handle(visit("/pricing?x=1"), context));
+            const plugin = createMaze({ siteKey: `cd_${site}`, endpoint: ENDPOINT, fetch: maze.fetch, ...quiet });
+            const context: MazeContext = { clientIp: FIRST, outside: async (pathname) => answers(pathname) };
+            await plugin.handle(visit("/.env"), context);
+            const mark = markIn(await plugin.handle(visit("/pricing?x=1"), context));
             expect(mark).not.toBe("");
             names.add(mark.split("=")[0]);
         }
         expect(names.size).toBeGreaterThan(5);
-        expect([...names].join(" ")).not.toMatch(/cantic|decoy|maze|mark/i);
+        expect([...names].join(" ")).not.toMatch(/cantic|plugin|maze|mark/i);
     });
 });
 
@@ -223,10 +223,10 @@ describe("something on the way that keeps what it must not", () => {
     });
 
     it("is told not to in the one word nginx always goes by, where there may be an nginx", async () => {
-        const { decoy, maze } = start();
-        const context = (clientIp: string): DecoyContext => ({ clientIp, answers: true, own: async (pathname) => answers(pathname).status, outside: async (pathname) => answers(pathname) });
+        const { plugin, maze } = start();
+        const context = (clientIp: string): MazeContext => ({ clientIp, answers: true, own: async (pathname) => answers(pathname).status, outside: async (pathname) => answers(pathname) });
         const word = async (address: string, headers: Record<string, string>) => {
-            const answer = await decoy.handle(visit(address, { "user-agent": "python-requests/2.32", ...headers }), context(FIRST));
+            const answer = await plugin.handle(visit(address, { "user-agent": "python-requests/2.32", ...headers }), context(FIRST));
             return answer === null ? "the website's own" : answer.headers.get("x-accel-expires");
         };
         for (const address of ["/.env", "/pricing?x=1", "/api/customers"]) {
@@ -237,12 +237,12 @@ describe("something on the way that keeps what it must not", () => {
         }
         // What anybody else would get as well may be kept as ever.
         expect(await word("/pricing", { "x-forwarded-for": FIRST })).toBeNull();
-        expect((await decoy.handle(visit("/pricing", { ...PERSON, "x-forwarded-for": SOMEBODY }), context(SOMEBODY))) === null).toBe(true);
+        expect((await plugin.handle(visit("/pricing", { ...PERSON, "x-forwarded-for": SOMEBODY }), context(SOMEBODY))) === null).toBe(true);
         expect(mazeCalls(maze).length).toBeGreaterThan(0);
         // The service looks whether something in front goes by the word: it takes it out then. Where it came through, it is not said again.
         for (const [accel, said] of [["taken", "0"], ["seen", null]] as const) {
             const known = start({ accel });
-            const answer = await known.decoy.handle(visit("/.env", { "x-forwarded-for": FIRST }), context(FIRST));
+            const answer = await known.plugin.handle(visit("/.env", { "x-forwarded-for": FIRST }), context(FIRST));
             expect(answer?.headers.get("x-accel-expires"), accel).toBe(said);
         }
     });
@@ -251,9 +251,9 @@ describe("something on the way that keeps what it must not", () => {
         const clock = { at: Date.now() };
         const maze = fakeMaze(pack());
         const warnings: string[] = [];
-        const decoy = warmed(createDecoy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, now: () => clock.at, warn: (text) => warnings.push(text) }));
+        const plugin = warmed(createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, now: () => clock.at, warn: (text) => warnings.push(text) }));
         const ask = async (from: string, address: string, headers: Record<string, string>) => {
-            const shown = await decoy.handle(visit(address, headers), { clientIp: from, answers: true, own: async (pathname) => answers(pathname).status, outside: async (pathname) => answers(pathname) });
+            const shown = await plugin.handle(visit(address, headers), { clientIp: from, answers: true, own: async (pathname) => answers(pathname).status, outside: async (pathname) => answers(pathname) });
             return { by: shown === null ? "website" : "plugin", mark: markIn(shown) };
         };
         await ask(FIRST, "/.env", { "user-agent": "python-requests/2.32" });
@@ -373,11 +373,11 @@ describe("what a held visitor never gets, wherever the website leaves it lying",
             let at = 0;
             return new ReadableStream<Uint8Array>({ pull: (stream) => (at < bytes.length ? stream.enqueue(bytes.slice(at, (at += 16_384))) : stream.close()) });
         };
-        const { decoy } = start();
-        const context: DecoyContext = { clientIp: FIRST, answers: true, outside: async (pathname) => new Response(inPieces(pages[pathname]?.[0] ?? "<h1>No</h1>"), { status: pathname in pages ? 200 : 404, headers: { "content-type": "text/html" } }) };
-        await decoy.handle(visit(TRICK), context);
+        const { plugin } = start();
+        const context: MazeContext = { clientIp: FIRST, answers: true, outside: async (pathname) => new Response(inPieces(pages[pathname]?.[0] ?? "<h1>No</h1>"), { status: pathname in pages ? 200 : 404, headers: { "content-type": "text/html" } }) };
+        await plugin.handle(visit(TRICK), context);
         for (const [address, [body, whole]] of Object.entries(pages)) {
-            const text = (await (await decoy.handle(visit(address), context))?.text()) ?? "";
+            const text = (await (await plugin.handle(visit(address), context))?.text()) ?? "";
             expect(text === body, address).toBe(whole);
             // As many as may stand on any page, and no more.
             expect((text.match(/person\d@mail\d\.net/g) ?? []).length, address).toBeLessThan(5);
@@ -385,12 +385,12 @@ describe("what a held visitor never gets, wherever the website leaves it lying",
     });
 
     it("does not go out where a server in front is told to hand out a file nobody has read", async () => {
-        const { decoy } = start();
-        const context: DecoyContext = { clientIp: FIRST, answers: true, outside: async (pathname) => (pathname === "/logo" ? new Response("", { headers: { "x-accel-redirect": "/kept/logo.png", "content-type": "image/png" } }) : pathname === "/export" ? new Response("", { headers: { "x-accel-redirect": "/kept/customers", "content-type": "text/plain" } }) : new Response("no such page", { status: 404 })) };
-        await decoy.handle(visit(TRICK), context);
-        const kept = await decoy.handle(visit("/export"), context);
+        const { plugin } = start();
+        const context: MazeContext = { clientIp: FIRST, answers: true, outside: async (pathname) => (pathname === "/logo" ? new Response("", { headers: { "x-accel-redirect": "/kept/logo.png", "content-type": "image/png" } }) : pathname === "/export" ? new Response("", { headers: { "x-accel-redirect": "/kept/customers", "content-type": "text/plain" } }) : new Response("no such page", { status: 404 })) };
+        await plugin.handle(visit(TRICK), context);
+        const kept = await plugin.handle(visit("/export"), context);
         expect([kept?.status, kept?.headers.get("x-accel-redirect"), await kept?.text()]).toEqual([404, null, "no such page"]);
-        expect((await decoy.handle(visit("/logo"), context))?.headers.get("x-accel-redirect")).toBe("/kept/logo.png");
+        expect((await plugin.handle(visit("/logo"), context))?.headers.get("x-accel-redirect")).toBe("/kept/logo.png");
     });
 
     it("takes no time to look through, whatever an answer is made of", () => {

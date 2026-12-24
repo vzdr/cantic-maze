@@ -3,7 +3,7 @@
 // nobody who goes straight for them, and that everybody it was made for is given what they always were. The stories of
 // plugin/test/doors.test.ts, and what is PHP's own in it: what is written down, and for whom nothing ever is.
 
-namespace Cantic\Decoy;
+namespace Cantic\Maze;
 
 $tool = ['user-agent' => 'python-requests/2.32', 'accept' => '*/*', 'host' => 'shop.example.com'];
 $curl = ['user-agent' => 'curl/8.7', 'host' => 'shop.example.com'];
@@ -71,12 +71,12 @@ $shop = static function (?array $list = ['doors' => ['knows' => true]], array $o
                 $this->told[] = [substr($address, strpos($address, '/v1/')), json_decode((string) $body, true)];
                 return ['status' => 200, 'body' => '{"pass":true}'];
             }]);
-            $list === null || $this->decoy()->refresh();
+            $list === null || $this->maze()->refresh();
         }
 
-        public function decoy(): Decoy
+        public function maze(): Maze
         {
-            return new Decoy($this->store, $this->options, $this->now);
+            return new Maze($this->store, $this->options, $this->now);
         }
 
         /** Asks for something, and says who answered: the shop or the plugin, and "kept" where that was the shop's own answer first. */
@@ -84,25 +84,25 @@ $shop = static function (?array $list = ['doors' => ['knows' => true]], array $o
         {
             $request = new Request($method, $target, $headers, $from);
             $request->sent = $sent === '' ? null : $sent;
-            $decoy = $this->decoy();
+            $maze = $this->maze();
             $by = 'plugin';
             $asStranger = function (string $path): ?int {
                 $this->asked[] = $path;
                 return $this->hears ? ($this->says)($path, '', false)[0] : null;
             };
-            $outcome = $decoy->handle($request, $asStranger);
+            $outcome = $maze->handle($request, $asStranger);
             if ($outcome !== null && $outcome->do !== Outcome::ANSWER) {
                 [$status, $shown] = ($this->says)($request->path, '', false);
-                $decoy->showed($status, is_string($shown) ? 'text/html' : 'application/json');
+                $maze->showed($status, is_string($shown) ? 'text/html' : 'application/json');
             }
             if ($outcome === null) {
                 $isSignedIn = strpos(($headers['cookie'] ?? '') . ($headers['authorization'] ?? '') . ($headers['x-api-key'] ?? ''), 'good') !== false;
                 [$status, $said] = ($this->says)($request->path, $request->query, $isSignedIn);
-                $kept = $status === 200 && $decoy->isDue($request) ? $decoy->keepsBack($request, 'application/json', (string) json_encode($said, JSON_UNESCAPED_SLASHES), 'shop.example.com', $decoy->isSample($request)) : null;
-                $decoy->answered($request, $status, [], null, '', $this->saysWho && $isSignedIn, false, is_string($said) ? 'text/html' : 'application/json');
+                $kept = $status === 200 && $maze->isDue($request) ? $maze->keepsBack($request, 'application/json', (string) json_encode($said, JSON_UNESCAPED_SLASHES), 'shop.example.com', $maze->isSample($request)) : null;
+                $maze->answered($request, $status, [], null, '', $this->saysWho && $isSignedIn, false, is_string($said) ? 'text/html' : 'application/json');
                 $by = $kept === null ? 'shop' : "kept: $kept";
             }
-            $decoy->finish(false);
+            $maze->finish(false);
             return $by;
         }
 
@@ -340,7 +340,7 @@ check('nor does it take a service to say it', [$site->ask('203.0.113.9', '/api/c
 $site = $shop(['doors' => ['knows' => true]], ['open' => ['/api/customers']]);
 check('and with one it goes by both', [$site->ask('203.0.113.9', '/api/customers', $tool), $site->ask('203.0.113.10', '/api/admin/export', $tool)], ['shop', 'kept: people']);
 $site = $shop(['doors' => ['knows' => true, 'shut' => ['/api/customers']]], ['open' => ['/api/customers', '/api/config']]);
-check('of which the word on the private page is the last', [$site->ask('203.0.113.9', '/api/customers', $tool), $site->ask('203.0.113.10', '/api/config', $tool), $site->decoy()->doorsNow()], ['kept: people', 'shop', ['/api/customers' => 'shut', '/api/config' => 'open']]);
+check('of which the word on the private page is the last', [$site->ask('203.0.113.9', '/api/customers', $tool), $site->ask('203.0.113.10', '/api/config', $tool), $site->maze()->doorsNow()], ['kept: people', 'shop', ['/api/customers' => 'shut', '/api/config' => 'open']]);
 $clock = 1800000000;
 
 // What the owner's page on the website itself says of such an address: who is given what is there, by what really becomes of them.
@@ -348,25 +348,25 @@ $site = $shop(null, ['warn' => 'strlen']);
 $isGiven = static function (array $who, string $from, string $address = '/api/customers') use (&$site): bool {
     return $site->ask($from, $address, $who) === 'shop';
 };
-$days = [[$site->decoy()->doorsNow(), $isGiven($tool, '203.0.113.1'), $isGiven($browser, '198.51.100.1')]];
-$days[] = [$site->decoy()->doorsNow(), $isGiven($curl, '203.0.113.2'), $isGiven($browser, '198.51.100.1')];
+$days = [[$site->maze()->doorsNow(), $isGiven($tool, '203.0.113.1'), $isGiven($browser, '198.51.100.1')]];
+$days[] = [$site->maze()->doorsNow(), $isGiven($curl, '203.0.113.2'), $isGiven($browser, '198.51.100.1')];
 $clock += 26 * $hour;
-$days[] = [$site->decoy()->doorsNow(), $isGiven($tool, '203.0.113.3'), $isGiven($curl, '203.0.113.2'), $isGiven($browser, '198.51.100.1')];
+$days[] = [$site->maze()->doorsNow(), $isGiven($tool, '203.0.113.3'), $isGiven($curl, '203.0.113.2'), $isGiven($browser, '198.51.100.1')];
 foreach (['198.51.100.2', '198.51.100.3'] as $from) {
     $isGiven($browser, $from);
 }
-$days[] = [$site->decoy()->doorsNow(), $isGiven($tool, '203.0.113.4'), $isGiven($browser, '198.51.100.1')];
+$days[] = [$site->maze()->doorsNow(), $isGiven($tool, '203.0.113.4'), $isGiven($browser, '198.51.100.1')];
 check('who is given what is there now, the owner is told as it is: first everybody', array_slice($days, 0, 2), [[[], true, true], [['/api/customers' => 'learning'], true, true]]);
 check('from the second day on browsers, and the programs that were there on the first', $days[2], [['/api/customers' => 'browsers'], false, true, true]);
 check('and everybody, once three people were given it in their browsers', $days[3], [['/api/customers' => 'everybody'], true, true]);
 $clock += 9 * 24 * $hour;
 $isGiven($browser, '198.51.100.1', '/api/clients');
-check('nobody at a list of people that nobody in a browser was given anything at in a week', [array_slice($site->decoy()->doorsNow(), 0, 1), $isGiven($tool, '203.0.113.5', '/api/clients'), $isGiven($browser, '198.51.100.1', '/api/clients')], [['/api/clients' => 'nobody'], false, false]);
+check('nobody at a list of people that nobody in a browser was given anything at in a week', [array_slice($site->maze()->doorsNow(), 0, 1), $isGiven($tool, '203.0.113.5', '/api/clients'), $isGiven($browser, '198.51.100.1', '/api/clients')], [['/api/clients' => 'nobody'], false, false]);
 $isGiven($tool, '203.0.113.6', '/api/config');
 $clock += 26 * $hour;
-check('while what is no such list is given to browsers from the first on, but for a day after something hunted there', [array_slice($site->decoy()->doorsNow(), 0, 1), $isGiven($browser, '198.51.100.1', '/api/config')], [['/api/config' => 'browsers'], true]);
+check('while what is no such list is given to browsers from the first on, but for a day after something hunted there', [array_slice($site->maze()->doorsNow(), 0, 1), $isGiven($browser, '198.51.100.1', '/api/config')], [['/api/config' => 'browsers'], true]);
 $clock += 31 * 24 * $hour;
-check('and nothing of one that gave nothing for a month', $site->decoy()->doorsNow(), []);
+check('and nothing of one that gave nothing for a month', $site->maze()->doorsNow(), []);
 $clock = 1800000000;
 $site = $shop(['watch' => true, 'doors' => ['knows' => true]]);
 check('where the owner only watches everything goes out as ever, and is told of', [$site->ask('203.0.113.9', '/api/customers', $tool), $site->doors()[0]['kept'] ?? null], ['shop', false]);
@@ -389,7 +389,7 @@ $settled = static function (array $doors = [], bool $isAlone = false, array $opt
 $site = $settled();
 check('is shut to whoever comes by first, also in a browser, and nothing is held against them', [$site->ask('198.51.100.7', '/api/customers', $browser), $site->ask('198.51.100.7', '/api/customers', $app), $site->ask('198.51.100.7', '/api/products', $browser), count(preg_grep('/^h-/', array_keys($site->store->kept)))], ['kept: people', 'kept: people', 'shop', 0]);
 check('the owner is told of it on their private page', [array_values(array_unique(array_column($site->doors(), 'kept'))), $site->doors()[0]['door'], $site->doors()[0]['gives']], [[true], '/api/customers', 'people']);
-check('and once in the website\'s own log, where whoever has just put up such a page looks', $warned, ['Cantic Decoy keeps back what your website gives at /api/customers to somebody who is not signed in: people\'s details. In a week nobody in a browser was given any there, so it looks forgotten. If it is meant for everybody, say so on your private page.']);
+check('and once in the website\'s own log, where whoever has just put up such a page looks', $warned, ['Cantic Maze keeps back what your website gives at /api/customers to somebody who is not signed in: people\'s details. In a week nobody in a browser was given any there, so it looks forgotten. If it is meant for everybody, say so on your private page.']);
 $site->ask('198.51.100.7', '/api/accounts', $browser);
 check('of a key as well', [count($warned), strpos($warned[1] ?? '', 'a key that opens something') !== false], [2, true]);
 check('what is no list of people is no such door: on many a website each page has a name of its own, and somebody is always the first. The owner hears of it all the same', [$site->ask('198.51.100.7', '/api/config', $browser), count($warned), array_slice($site->doors(), -1)[0]['door'], array_slice($site->doors(), -1)[0]['kept']], ['shop', 2, '/api/config', false]);
@@ -407,15 +407,15 @@ check('three who come by it open it as well', $said, ['kept: people', 'kept: peo
 // What an answer says is known only once it is there. That this one was new is known when it is asked for: nobody is given half of it.
 $site = $settled();
 $request = new Request('GET', '/api/customers', $browser, '198.51.100.7');
-$decoy = $site->decoy();
-$decoy->handle($request);
-check('its answer is looked at before any of it goes out, and that of an address where there was nothing goes out as it comes', [$decoy->isDue($request), $decoy->isSample($request)], [true, false]);
+$maze = $site->maze();
+$maze->handle($request);
+check('its answer is looked at before any of it goes out, and that of an address where there was nothing goes out as it comes', [$maze->isDue($request), $maze->isSample($request)], [true, false]);
 $site->ask('198.51.100.8', '/api/products', $browser);
 $clock += 2 * $hour;
 $request = new Request('GET', '/api/products', $browser, '198.51.100.7');
-$decoy = $site->decoy();
-$decoy->handle($request);
-check('for a day', [$decoy->isDue($request), $decoy->isSample($request)], [true, true]);
+$maze = $site->maze();
+$maze->handle($request);
+check('for a day', [$maze->isDue($request), $maze->isSample($request)], [true, true]);
 $site = $settled([], true);
 $site->ask('198.51.100.7', '/api/products', $browser);
 $clock += 6 * 24 * $hour;
@@ -426,7 +426,7 @@ $site = $settled([], true, ['kind' => 'wordpress']);
 $site->ask('198.51.100.7', '/api/products', $browser);
 $clock += 8 * 24 * $hour;
 $site->ask('198.51.100.7', '/api/customers', $browser);
-check('in a WordPress they have a button for it', [count($warned), substr($warned[0] ?? '', -92)], [1, 'If it is meant for everybody, press "This is public" beside it under Settings, Cantic Decoy.']);
+check('in a WordPress they have a button for it', [count($warned), substr($warned[0] ?? '', -91)], [1, 'If it is meant for everybody, press "This is public" beside it under Settings, Cantic Maze.']);
 $site = $shop(['watch' => true, 'doors' => ['knows' => true, 'settled' => true]], ['warn' => static function (string $said) use (&$warned): void {
     $warned[] = $said;
 }]);
@@ -477,7 +477,7 @@ foreach ([['cookie' => 'session=good'], ['authorization' => 'Bearer good']] as $
         return ($one[1]['tripped'] ?? []) === ['harvest'];
     }));
     check('the service is told of it once, and of no address that is held for it', [count($harvest), $harvest[0][1]['held'] ?? null, $harvest[0][1]['path'] ?? '', $harvest[0][1]['address'] ?? null, strlen($harvest[0][1]['visitor'] ?? '')], [1, true, '/api/invoices/3010', '', 16]);
-    check('and so does the owner on their own page', $site->decoy()->caught()[0]['signs'] ?? [], ['harvest']);
+    check('and so does the owner on their own page', $site->maze()->caught()[0]['signs'] ?? [], ['harvest']);
     $said = [$site->ask('203.0.113.9', '/api/orders', $how + $tool), $site->ask('203.0.113.9', '/api/orders', ['cookie' => 'session=good-too'] + $tool)];
     $clock += $hour + 1;
     $said[] = $site->ask('203.0.113.9', '/api/orders', $how + $tool);
@@ -760,9 +760,9 @@ check('of who was turned back there three letters as well', preg_match('/"turned
 
 $dueAs = static function (object $site, string $target, array $headers): string {
     $request = new Request('GET', $target, $headers, '198.51.100.77');
-    $decoy = $site->decoy();
-    $decoy->handle($request);
-    return !$decoy->isDue($request) ? 'as ever' : ($decoy->isSample($request) ? 'at once' : 'once it was looked at');
+    $maze = $site->maze();
+    $maze->handle($request);
+    return !$maze->isDue($request) ? 'as ever' : ($maze->isSample($request) ? 'at once' : 'once it was looked at');
 };
 $site = $shop(['doors' => ['knows' => true, 'open' => ['/api/hello'], 'shut' => ['/api/orders'], 'leaky' => ['/api/agents', '/api/config'], 'used' => ['/api/config'], 'guarded' => ['/api/agents', '/api/config', '/api/customers']]]);
 $site->ask('198.51.100.7', '/api/products', $browser);
@@ -775,15 +775,15 @@ check('how somebody\'s answer goes out who is not signed in: in a browser, in an
 check('whoever is signed in is never looked at', [$dueAs($site, '/api/customers', $signedIn), $dueAs($site, '/api/orders', $signedIn), $dueAs($site, '/api/agents', $signedIn)], ['as ever', 'as ever', 'as ever']);
 $site = $shop();
 $request = new Request('GET', '/api/customers', $browser, '198.51.100.7');
-$decoy = $site->decoy();
-$decoy->handle($request);
-$isSample = $decoy->isSample($request);
+$maze = $site->maze();
+$maze->handle($request);
+$isSample = $maze->isSample($request);
 // While that one was being answered the owner shut the address, or something hunted there.
 $site->store->change('pack', static function (array $pack): array {
     $pack['doors']['shut'] = ['/api/customers' => true];
     return $pack;
 }, 3600);
-$said = $site->decoy();
+$said = $site->maze();
 $said->handle($request);
 $isKept = $said->keepsBack($request, 'application/json', (string) json_encode($customers), 'shop.example.com', $isSample);
 $said->finish(false);

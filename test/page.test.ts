@@ -21,7 +21,7 @@ describe("what is left behind in a page", () => {
                 .replace(/<template id="[^"]+">(?:(?!<\/template>)[\s\S])*<\/template>/g, "");
             expect(left, markup).toBe("");
             // A link that stands in the page and is hidden is a trap to anybody who reads the source.
-            expect(markup).not.toMatch(/\b(?:hidden|nofollow|tabindex|display|trap|decoy|honeypot|maze)\b/i);
+            expect(markup).not.toMatch(/\b(?:hidden|nofollow|tabindex|display|trap|plugin|honeypot|maze)\b/i);
             expect(markup.length).toBeLessThan(620);
             expect(leftBehind(digestOf(site), LINKS, NOTES)).toBe(markup);
         }

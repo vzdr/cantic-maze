@@ -3,7 +3,7 @@
 // pattern of the plugin's is given a text that ends exactly where PHP's memory does. If one of them reads on, nothing here says so:
 // the whole test breaks off with it.
 
-namespace Cantic\Decoy;
+namespace Cantic\Maze;
 
 (static function () use ($root): void {
     $patterns = [];

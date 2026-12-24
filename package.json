@@ -1,6 +1,6 @@
 {
-  "name": "@cantic/decoy",
-  "version": "0.10.0",
+  "name": "@cantic/maze",
+  "version": "0.10.1",
   "description": "Shuts whoever hunts your website for a way in out of it, without telling them, and leads them into a maze of fakes. Visitors never notice.",
   "keywords": [
     "security",
@@ -15,9 +15,9 @@
   "homepage": "https://maze.cantic.ai",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/vzdr/cantic-decoy.git"
+    "url": "git+https://github.com/vzdr/cantic-maze.git"
   },
-  "bugs": "https://github.com/vzdr/cantic-decoy/issues",
+  "bugs": "https://github.com/vzdr/cantic-maze/issues",
   "author": "Cantic Ltd",
   "license": "Apache-2.0",
   "type": "module",
@@ -114,7 +114,7 @@
     "vitest": "^5.1.2"
   },
   "bin": {
-    "cantic-decoy": "./dist/cli.js"
+    "cantic-maze": "./dist/cli.js"
   },
   "engines": {
     "node": ">=20"

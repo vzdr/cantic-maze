@@ -7,10 +7,10 @@ import { PassThrough } from "node:stream";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { withDecoy } from "../src/cloudflare.js";
-import { createDecoy, type DecoyContext } from "../src/core.js";
+import { withMaze } from "../src/cloudflare.js";
+import { createMaze, type MazeContext } from "../src/core.js";
 import { asRuled, goesThroughKnownHole } from "../src/hunt.js";
-import { decoyNode } from "../src/node.js";
+import { mazeNode } from "../src/node.js";
 import { rules } from "../src/rules.js";
 import { huntInOrdinarySent, LOOKED_AT, signsInSent, triedIn } from "../src/sent.js";
 import { beginningOf } from "../src/small.js";
@@ -358,13 +358,13 @@ describe("a request with a trick in what it sent", () => {
     const BROWSER = { "user-agent": "Mozilla/5.0 (Macintosh) Chrome/143.0", "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors", "sec-fetch-dest": "empty", "content-type": JSON_TYPE };
     const said = (pathname: string) => (pathname === "/pricing" ? new Response("prices") : new Response('{"error":"Sign in first."}', { status: 401, headers: { "content-type": JSON_TYPE } }));
 
-    function start(options: Partial<Parameters<typeof createDecoy>[0]> = {}) {
+    function start(options: Partial<Parameters<typeof createMaze>[0]> = {}) {
         const maze = fakeMaze(pack());
         maze.mazeResponse = () => Response.json({ pass: true });
-        const decoy = warmed(createDecoy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, ...quiet, ...options }));
+        const plugin = warmed(createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, ...quiet, ...options }));
         /** What the website was sent as a stranger, in the place of what came. */
         const sentOn: string[] = [];
-        const context = (clientIp: string): DecoyContext => ({
+        const context = (clientIp: string): MazeContext => ({
             clientIp,
             answers: true,
             own: async (pathname) => said(pathname).status,
@@ -372,11 +372,11 @@ describe("a request with a trick in what it sent", () => {
             send: async (_pathname, _type, body) => (sentOn.push(body), new Response('{"error":"Wrong email or password."}', { status: 401, headers: { "content-type": JSON_TYPE } })),
         });
         const send = async (from: string, sent: unknown, headers: Record<string, string> = TOOL, address = LOGIN) => {
-            const answer = await decoy.handle(visit(address, headers, "POST", typeof sent === "string" ? sent : JSON.stringify(sent)), context(from));
+            const answer = await plugin.handle(visit(address, headers, "POST", typeof sent === "string" ? sent : JSON.stringify(sent)), context(from));
             return answer === null ? null : { status: answer.status, text: await answer.text() };
         };
-        const isHeld = async (from: string, headers: Record<string, string> = TOOL) => (await decoy.handle(visit("/pricing?plan=pro", headers), context(from))) !== null;
-        return { decoy, maze, sentOn, send, isHeld };
+        const isHeld = async (from: string, headers: Record<string, string> = TOOL) => (await plugin.handle(visit("/pricing?plan=pro", headers), context(from))) !== null;
+        return { plugin, maze, sentOn, send, isHeld };
     }
 
     it("never reaches the website, from the very first: whoever sent it is told what everybody is whose password is wrong", async () => {
@@ -436,8 +436,8 @@ describe("a request with a trick in what it sent", () => {
     it("does not get past a plugin that has only just started", async () => {
         const maze = fakeMaze(pack());
         maze.mazeResponse = () => Response.json({ pass: true });
-        const decoy = createDecoy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, ...quiet });
-        const first = await decoy.handle(visit("/api/contacts", TOOL, "POST", JSON.stringify({ email: NO_ADDRESS })), { clientIp: "203.0.113.9", answers: true, outside: async () => said("/api/contacts") });
+        const plugin = createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, ...quiet });
+        const first = await plugin.handle(visit("/api/contacts", TOOL, "POST", JSON.stringify({ email: NO_ADDRESS })), { clientIp: "203.0.113.9", answers: true, outside: async () => said("/api/contacts") });
         expect(first?.status).toBe(401);
     });
 
@@ -451,7 +451,7 @@ describe("a request with a trick in what it sent", () => {
         const maze = fakeMaze(pack());
         maze.mazeResponse = () => Response.json({ pass: true });
         const got: string[] = [];
-        const worker = withDecoy({ endpoint: ENDPOINT, fetch: maze.fetch, origin: async (request) => (request.method === "POST" && got.push(await request.text()), said(new URL(request.url).pathname)) });
+        const worker = withMaze({ endpoint: ENDPOINT, fetch: maze.fetch, origin: async (request) => (request.method === "POST" && got.push(await request.text()), said(new URL(request.url).pathname)) });
         const send = (sent: string) => worker.fetch(visit("/api/contacts", { ...TOOL, "cf-connecting-ip": "203.0.113.9" }, "POST", sent), { CANTIC_SITE_KEY: SITE_KEY });
         await send(JSON.stringify({ email: NO_ADDRESS }));
         expect(got).toEqual([]);
@@ -492,7 +492,7 @@ describe("in a server of Node's", () => {
         const maze = fakeMaze(pack());
         maze.mazeResponse = () => Response.json({ pass: true });
         const doFetch = ((input: RequestInfo | URL, init?: RequestInit) => (String(input).startsWith(ENDPOINT) ? maze.fetch(input, init) : fetch(input, init))) as typeof fetch;
-        const plugin = decoyNode({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: doFetch, trustProxy: true, ...quiet });
+        const plugin = mazeNode({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: doFetch, trustProxy: true, ...quiet });
         server = createServer((req, res) => {
             before(req);
             void plugin(req, res, () => read(req, res));

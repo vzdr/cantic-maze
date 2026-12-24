@@ -11,11 +11,11 @@ import { runInNewContext } from "node:vm";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { createDecoy, type DecoyContext, type Pack } from "../src/core.js";
+import { createMaze, type MazeContext, type Pack } from "../src/core.js";
 import { carriesSignIn, isNamedByItself, isSure, showsKeyIn, signsOf } from "../src/hunt.js";
 import { ownStatus } from "../src/inner.js";
 import { isOnlyBegun, lookedAt, mayHoldLoot, WAITED_AT_MOST_MS, WAITED_FOR_MS } from "../src/leaks.js";
-import { decoyNode } from "../src/node.js";
+import { mazeNode } from "../src/node.js";
 import { signsInSent } from "../src/sent.js";
 import { ENDPOINT, fakeMaze, FROM_A_PAGE, onNode, pack, quiet, settled, type Shop, shut, SITE_KEY, visit, warmed } from "./helpers.js";
 
@@ -118,24 +118,24 @@ describe("code for somebody else's browser, in a form", () => {
 });
 
 /** A website that is asked one thing after the other from one address, with the plugin in front. Every answer is the website's own, or the plugin's. A stranger gets toStrangers wherever the plugin asks as one. */
-function website(current: Partial<Pack> = {}, options: Partial<Parameters<typeof createDecoy>[0]> = {}, toStrangers = 200, shows = () => Response.json({ error: "Sign in first." }, { status: 401 })) {
+function website(current: Partial<Pack> = {}, options: Partial<Parameters<typeof createMaze>[0]> = {}, toStrangers = 200, shows = () => Response.json({ error: "Sign in first." }, { status: 401 })) {
     let clock = 1_800_000_000_000;
     const maze = fakeMaze(pack({ lets: true, ...current }));
     maze.mazeResponse = () => Response.json({ pass: true });
     const warned: string[] = [];
-    const decoy = warmed(createDecoy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, now: () => clock, warn: (message) => void warned.push(message), ...options }));
+    const plugin = warmed(createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, now: () => clock, warn: (message) => void warned.push(message), ...options }));
     const ask = async (from: string, path: string, says: () => Response, headers: Record<string, string> = {}, method = "GET", sent?: string) => {
         clock += 1000;
         const request = visit(path, headers, ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"].includes(method) ? method : "GET", sent);
-        const context: DecoyContext = { clientIp: from, answers: true, method, own: async () => toStrangers, outside: async () => shows() };
-        const instead = await decoy.handle(request, context);
+        const context: MazeContext = { clientIp: from, answers: true, method, own: async () => toStrangers, outside: async () => shows() };
+        const instead = await plugin.handle(request, context);
         if (instead !== null) {
             return { by: "plugin", status: instead.status, isWaitedFor: false };
         }
-        const look = decoy.lookAt(context);
+        const look = plugin.lookAt(context);
         const other = look === null ? null : await lookedAt(says(), look);
         const { headers: said, status } = says();
-        await decoy.answered(request, context, other?.status ?? status, [], said.has("www-authenticate"), said.get("content-type") ?? "");
+        await plugin.answered(request, context, other?.status ?? status, [], said.has("www-authenticate"), said.get("content-type") ?? "");
         // An answer that is only a sample goes out at once, whatever comes of the look.
         const isWaitedFor = look !== null && look.isSample !== true;
         return isWaitedFor && other !== null ? { by: "plugin", status: other.status, isWaitedFor } : { by: "website", status: says().status, isWaitedFor };
@@ -797,10 +797,10 @@ describe("somebody whose requests are turned away through no fault of their own"
     it("is nobody whose guesses are only taken to be there, on a platform where the plugin does not see the answers", async () => {
         const maze = fakeMaze();
         maze.mazeResponse = () => Response.json({ pass: true });
-        const decoy = warmed(createDecoy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, ...quiet }));
+        const plugin = warmed(createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, ...quiet }));
         let gone = 0;
         for (; gone < 100; gone++) {
-            const answer = await decoy.handle(visit(`/api/thing-${String.fromCharCode(97 + (gone % 26))}${String.fromCharCode(97 + Math.floor(gone / 26))}`, FROM_A_PAGE), { clientIp: "192.0.2.77", answers: false, own: async () => 404, outside: async () => new Response("as a stranger", { status: 404 }), through: async () => new Response("as it is", { status: 404 }) });
+            const answer = await plugin.handle(visit(`/api/thing-${String.fromCharCode(97 + (gone % 26))}${String.fromCharCode(97 + Math.floor(gone / 26))}`, FROM_A_PAGE), { clientIp: "192.0.2.77", answers: false, own: async () => 404, outside: async () => new Response("as a stranger", { status: 404 }), through: async () => new Response("as it is", { status: 404 }) });
             if (answer !== null && (await answer.text()) !== "as it is") {
                 break;
             }
@@ -1002,9 +1002,9 @@ describe("a long look at what somebody sends", () => {
 
     it("waits for nobody whose visitor has gone, where a timer is gone with the request that set it", async () => {
         const maze = fakeMaze();
-        const decoy = warmed(createDecoy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, kind: "cloudflare", ...quiet }));
-        const send = (from: string) => decoy.handle(visit("/contact", FORM, "POST", long), { clientIp: from });
-        await decoy.handle(visit("/", PERSON_LOOKS), { clientIp: "198.51.100.61" });
+        const plugin = warmed(createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, kind: "cloudflare", ...quiet }));
+        const send = (from: string) => plugin.handle(visit("/contact", FORM, "POST", long), { clientIp: from });
+        await plugin.handle(visit("/", PERSON_LOOKS), { clientIp: "198.51.100.61" });
         await settled();
         const setTimer = globalThis.setTimeout;
         let isGone = true;
@@ -1024,11 +1024,11 @@ describe("a long look at what somebody sends", () => {
     it("lets others have their turn also in what was sent pressed, however short that was, and finds what stands at its end", async () => {
         const press = (text: string) => new Uint8Array(gzipSync(text));
         const maze = fakeMaze();
-        const decoy = warmed(createDecoy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, kind: "node", ...quiet }));
+        const plugin = warmed(createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, kind: "node", ...quiet }));
         const send = (from: string, text: string) => {
             const body = press(text);
             const headers = { ...FORM, "content-encoding": "gzip", "content-length": String(body.length) };
-            return decoy.handle(new Request("https://shop.example/contact", { method: "POST", headers, body }), { clientIp: from });
+            return plugin.handle(new Request("https://shop.example/contact", { method: "POST", headers, body }), { clientIp: from });
         };
         const setTimer = globalThis.setTimeout;
         let turns = 0;
@@ -1085,7 +1085,7 @@ describe("what a parser in front of the plugin has read already", () => {
         const note = (reason: unknown) => void failed.push(reason);
         process.on("unhandledRejection", note);
         const maze = fakeMaze(pack({ doors: { knows: true } }));
-        const plugin = decoyNode({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, trustProxy: true, ...quiet });
+        const plugin = mazeNode({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, trustProxy: true, ...quiet });
         const server = createServer((req, res) => {
             req.resume();
             req.on("end", () => {
@@ -1117,7 +1117,7 @@ describe("a large answer to a program that shows no sign-in", () => {
         [1024 * 1024, false],
     ])("arrives whole where the server has room for %i bytes, and the website waits until it is told to go on (it says how long it is: %s)", async (highWaterMark, isLengthSaid) => {
         const maze = fakeMaze(pack({ doors: { knows: true } }));
-        const plugin = decoyNode({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, trustProxy: true, ...quiet });
+        const plugin = mazeNode({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, trustProxy: true, ...quiet });
         const piece = `${"x".repeat(65_535)}\n`;
         const server = createServer({ highWaterMark }, (req, res) =>
             void plugin(req, res, () => {
@@ -1354,8 +1354,8 @@ describe("several requests on one connection, which wait for no answer", () => {
 describe("a large upload over HTTP/2 that the website turns away unread", () => {
     it("ends as soon as its sender has the answer", async () => {
         const maze = fakeMaze();
-        const decoy = decoyNode({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, trustProxy: true, ...quiet });
-        const server = http2.createServer((req, res) => void decoy(req as never, res as never, () => (res.writeHead(413), res.end("too large"))));
+        const plugin = mazeNode({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, trustProxy: true, ...quiet });
+        const server = http2.createServer((req, res) => void plugin(req as never, res as never, () => (res.writeHead(413), res.end("too large"))));
         await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
         const client = http2.connect(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
         const send = (bytes: number) =>

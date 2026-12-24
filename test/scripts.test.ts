@@ -6,8 +6,8 @@ import { filesStarted, pluginFirst, pluginGone, startedAlone, startedFirst } fro
 
 const FILES: Record<string, string> = { "react-router-serve": "./node_modules/@react-router/serve/bin.cjs", n8n: "../../node_modules/n8n/bin/n8n", "node-red": "./node_modules/node-red/red.js" };
 const fileOf = (tool: string) => FILES[tool] ?? null;
-const FIRST = "--import @cantic/decoy/start";
-const OF_TOOL = "node --import=@cantic/decoy/start";
+const FIRST = "--import @cantic/maze/start";
+const OF_TOOL = "node --import=@cantic/maze/start";
 
 describe("a script that starts a program which is the whole server", () => {
     it.each([

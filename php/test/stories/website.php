@@ -1,9 +1,9 @@
 <?php
 // A small website with holes, for test/http.php. It is the front controller of PHP's own web server.
-if (!defined('DECOY_TEST_WEBSITE') && getenv('DECOY') === false) {
+if (!defined('TEST_WEBSITE') && getenv('PLUGIN') === false) {
     return; // Read by test/run.php along with the stories: it is none.
 }
-require getenv('DECOY');
+require getenv('PLUGIN');
 $at = strtok($_SERVER['REQUEST_URI'], '?');
 if ($at === '/') {
     echo '<html><body>The shop <a href="/about">About</a></body></html>';

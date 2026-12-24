@@ -5,7 +5,7 @@
 // test/run.php runs this twice, with the machine code that PHP makes of patterns and without: some hosts leave it out. By itself it says what took
 // too long, and nothing where nothing did: php -d pcre.jit=0 test/alphabets.php
 
-namespace Cantic\Decoy;
+namespace Cantic\Maze;
 
 $texts = [
     'Greek' => 'Την Κυριακή επισκεφθήκαμε τα αξιοθέατα της παλιάς πόλης και γευματίσαμε υπέροχα δίπλα στο ποτάμι. Το προσωπικό ήταν εξυπηρετικότατο. ',
@@ -24,7 +24,7 @@ if (realpath((string) ($_SERVER['SCRIPT_FILENAME'] ?? '')) !== __FILE__) {
 
 error_reporting(E_ALL);
 foreach (['Rules', 'Signs', 'Reading', 'Sent', 'Visitors', 'Whose', 'Leaks'] as $part) {
-    require dirname(__DIR__) . "/cantic-decoy/lib/$part.php";
+    require dirname(__DIR__) . "/cantic-maze/lib/$part.php";
 }
 $hasMachineCode = ini_get('pcre.jit') && !function_exists(__NAMESPACE__ . '\preg_match');
 $looks = [

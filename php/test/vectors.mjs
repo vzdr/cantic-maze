@@ -1055,7 +1055,7 @@ async function lived(began, steps, next, { says, doors, front, ttl = 3600, held:
     let held = heldFirst;
     let clock = began;
     const marks = [];
-    const decoy = core.createDecoy({
+    const maze = core.createMaze({
         siteKey: SITE_KEY, endpoint: "https://maze.test", kind: "custom", now: () => clock, warn: () => undefined, freshRules: false, sessionCookies: leftOut,
         fetch: async (url, init) => {
             if (String(url).endsWith("/v1/pack")) return Response.json({ version: "1", mode: "active", ttlSeconds: ttl, traps: ["/.env", "/.git/config", "/.DS_Store"], prefixes: [], headers: {}, advertise: { robots: [], links: [], comments: [] }, hunt: true, watch: false, held, light, lets: true, known: "1", site: "https://shop.example.com/", front, doors });
@@ -1065,7 +1065,7 @@ async function lived(began, steps, next, { says, doors, front, ttl = 3600, held:
         },
     });
     // The list has to be there before the first of them comes, in both languages.
-    await decoy.matches("/");
+    await maze.matches("/");
     await new Promise((resolve) => setTimeout(resolve, 5));
     const out = [];
     for (let step = 0; step < steps; step++) {
@@ -1073,7 +1073,7 @@ async function lived(began, steps, next, { says, doors, front, ttl = 3600, held:
         clock += later;
         if (heldNow !== null) {
             held = heldNow;
-            await decoy.matches("/");
+            await maze.matches("/");
             await new Promise((resolve) => setTimeout(resolve, 5));
         }
         // isChallenge is whether the website asks for a sign-in in the words of HTTP.
@@ -1087,13 +1087,13 @@ async function lived(began, steps, next, { says, doors, front, ttl = 3600, held:
         // Whose request it is, the plugin works out from the connection, as it does on any server.
         const context = { ...core.visitorConnected(address, new Headers(plain)), connected: address, answers: true, target, own: async () => strangers, outside: async (pathname) => { const [is, kind] = says("GET", pathname, {}); return new Response("x", { status: is, headers: { "content-type": kind || "text/html" } }); }, ...(body === null ? {} : { sent: async () => ({ bytes: new TextEncoder().encode(body), isWhole: true }) }) };
         // In PHP the website's answer has not gone out yet when the plugin sees it.
-        const shown = (await decoy.handle(request, context)) ?? (await decoy.instead(request, context, status));
-        const look = shown === null && text !== null ? decoy.lookAt(context) : null;
+        const shown = (await maze.handle(request, context)) ?? (await maze.instead(request, context, status));
+        const look = shown === null && text !== null ? maze.lookAt(context) : null;
         const said = look === null ? null : await leaks.lookedAt(new Response(text, { status, headers: { "content-type": type } }), look);
         // Of a sample it is only to be known what it says: it has gone out already.
         const kept = look?.isSample === true ? null : said;
         if (shown === null) {
-            await decoy.answered(request, context, kept?.status ?? status, [], isChallenge, type);
+            await maze.answered(request, context, kept?.status ?? status, [], isChallenge, type);
         } else {
             marks.push(...shown.headers.getSetCookie().map((line) => line.split(";")[0]));
         }
@@ -1132,7 +1132,7 @@ const PACE_OF_DAYS = [0, 20_000, 240_000, 900_000, 1_800_000];
 const MOSTLY_PEOPLE = [...Array(12).fill(SHOPPERS[0]), ...Array(5).fill(SHOPPERS[1]), ...SHOPPERS];
 /**
  * Whom the shop is seen to know before anything else: it turns somebody away who shows nothing, and not them. JavaScript has that in mind for a
- * month. PHP writes nothing down of a person, and takes them at their word (Decoy.php): so the two are only alike for whom JavaScript knows.
+ * month. PHP writes nothing down of a person, and takes them at their word (Maze.php): so the two are only alike for whom JavaScript knows.
  */
 const KNOWN_FROM_THEN_ON = [
     ["somebody who is not signed in", ["198.51.100.70", says("same-origin"), "/api/invoices/1"]], ["one of them, who hunts", ["198.51.100.130", { ...RELAY, cookie: "session=good-r7" }, "/api/invoices/1"]],

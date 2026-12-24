@@ -10,7 +10,29 @@ import { closedAt, codeOf, cutOut, inStyle, isUsed, laidOut, loadsIn, sameCode, 
 import { whereOf } from "./where.js";
 
 /** The package's name, as a website's code imports it. */
-export const PACKAGE = "@cantic/decoy";
+export const PACKAGE = "@cantic/maze";
+/** What it was called up to version 0.10.0. */
+export const OLD_PACKAGE = "@cantic/decoy";
+const OLD_TUNNELS_FILE = "decoy-tunnels";
+
+/** A file of a website's in which the plugin still has its earlier name, with the one it has now. Any other is given back as it is. */
+export const renamed = (text: string): string =>
+    text.includes(OLD_PACKAGE) || text.includes(OLD_TUNNELS_FILE) || text.includes("Cantic Decoy")
+        ? text
+              .replaceAll(OLD_PACKAGE, PACKAGE)
+              .replaceAll("Cantic Decoy", "Cantic Maze")
+              .replaceAll(OLD_TUNNELS_FILE, TUNNELS_FILE)
+              .replace(/\bdecoyMiddleware\b/g, "mazeProxy")
+              .replace(/\bdecoy(Node|Server|First|Proxy|Tunnels)\b/g, "maze$1")
+              .replace(/\bwithDecoy\b/g, "withMaze")
+              .replace(/\bcreateDecoy\b/g, "createMaze")
+        : text;
+
+/** Where the plugin's own file beside a layout goes from its earlier name. Null for any other file. */
+export const renamedFile = (file: string): string | null => {
+    const at = new RegExp(`(^|[\\\\/])${OLD_TUNNELS_FILE}(\\.[jt]sx)$`).exec(file);
+    return at === null ? null : `${file.slice(0, at.index)}${at[1]}${TUNNELS_FILE}${at[2]}`;
+};
 
 /**
  * Many a website is not built while its linter finds fault with a file. Where one goes by more than Next.js's own rules, the plugin's files begin
@@ -35,7 +57,7 @@ const IN_NODE = `    runtime: "nodejs",\n`;
 const EVERY_ADDRESS = `["/:path*"]`;
 
 /** For which addresses a file runs: one that is asked for the files Next.js hands out as well, and any other. */
-interface Matchers {
+export interface Matchers {
     usual: string;
     every: string;
 }
@@ -61,15 +83,21 @@ const BUT_LIVE: Matchers = { usual: butLive([START_PAGE, REST], MAPS), every: bu
 export const matchersFor = (endsLive: boolean): Matchers => (endsLive ? BUT_LIVE : FOR_ALL);
 const ALL_MATCHERS: Matchers[] = [FOR_ALL, BUT_LIVE, { usual: MATCHER_BEFORE, every: EVERY_ADDRESS }];
 
+/** What the plugin is told of itself in a website's code: its number at the maze service, which is no secret (keys.ts). */
+const told = (number: string): string => `{ site: "${number}" }`;
+/** Every website has a number of its own. A file is known without it. */
+const ANY_NUMBER = `cs_${"0".repeat(32)}`;
+const withoutNumber = (content: string): string => content.replace(/\bcs_[0-9a-f]{32}\b/g, ANY_NUMBER);
+
 /**
  * The whole of the file a Next.js website gets. It runs for every address but the files
  * Next.js itself hands out, and of those for the source maps: something reading a website
- * before it attacks asks for them.
+ * before it attacks asks for them. With its number in it the website gets its key by itself once it is live.
  */
-export function nextFile(name: "proxy" | "middleware", inNode = false, matcher = NEXT_MATCHER): string {
-    return `// Cantic Decoy: recognises something hunting for a way in, and answers it from the maze.
+export function nextFile(name: "proxy" | "middleware", inNode = false, matcher = NEXT_MATCHER, number = ""): string {
+    return `// Cantic Maze: recognises something hunting for a way in, and answers it from the maze.
 // A real visitor's request goes straight through. https://cantic.ai
-export { ${name} } from "${PACKAGE}/next";
+${number === "" ? `export { ${name} } from "${PACKAGE}/next";` : `import { mazeProxy } from "${PACKAGE}/next";\n\nexport const ${name} = mazeProxy(${told(number)});`}
 
 export const config = {
 ${inNode ? IN_NODE : ""}    matcher: ${matcher},
@@ -79,8 +107,8 @@ ${inNode ? IN_NODE : ""}    matcher: ${matcher},
 
 /** The files the installer writes and wrote. One of these, untouched, is written anew, and taken away again without asking. */
 const OUR_NEXT_FILES = (["proxy", "middleware"] as const).flatMap((name) => [
-    ...ALL_MATCHERS.flatMap(({ usual }) => [nextFile(name, false, usual), nextFile(name, true, usual)]),
-    `// Cantic Decoy: answers attackers who ask for addresses this website does not have.
+    ...ALL_MATCHERS.flatMap(({ usual }) => ["", ANY_NUMBER].flatMap((number) => [nextFile(name, false, usual, number), nextFile(name, true, usual, number)])),
+    `// Cantic Maze: answers attackers who ask for addresses this website does not have.
 // Real visitors never reach it. https://cantic.ai
 export { ${name} } from "${PACKAGE}/next";
 
@@ -90,7 +118,10 @@ export const config = {
 `,
 ]);
 
-export const isOurNextFile = (content: string): boolean => OUR_NEXT_FILES.some((one) => sameCode(content, one));
+/** Whether such a file is as it is written now, whatever number is in it. */
+export const isAsNow = (content: string, name: "proxy" | "middleware", inNode: boolean, matcher: string): boolean => ["", ANY_NUMBER].some((number) => sameCode(withoutNumber(content), nextFile(name, inNode, matcher, number)));
+
+export const isOurNextFile = (content: string): boolean => OUR_NEXT_FILES.some((one) => sameCode(withoutNumber(content), one));
 
 // ---- In front of a proxy the website already has.
 //
@@ -180,24 +211,31 @@ export function matcherWith(theirs: unknown[] | undefined, everywhere: boolean, 
 }
 
 /** The file that stands in front of a website's own, which has the name own. Where that one's addresses stand in it too, it sees to it that they are the same still (inFrontOf in next.ts). */
-export function frontFile(name: "proxy" | "middleware", own: string, everywhere: boolean, inNode = false, theirs?: unknown[], matchers?: Matchers): string {
+export function frontFile(name: "proxy" | "middleware", own: string, everywhere: boolean, inNode = false, theirs?: unknown[], matchers?: Matchers, number = ""): string {
     const config = `export const config = {
 ${inNode ? IN_NODE : ""}    matcher: ${matcherWith(theirs, everywhere, undefined, matchers)},
 };
 `;
-    return `// Cantic Decoy stands in front of this website's own ${name}, which is in ${path.basename(own)} now, just as it was.
+    return `// Cantic Maze stands in front of this website's own ${name}, which is in ${path.basename(own)} now, just as it was.
 // That one runs for the same addresses as before. https://cantic.ai
 import { inFrontOf } from "${PACKAGE}/next";
 
 import * as site from "${besides(own)}";
 
-${theirs === undefined ? `export const ${name} = inFrontOf(site);\n\n${config}` : `${config}\nexport const ${name} = inFrontOf(site, {}, config);\n`}`;
+${theirs === undefined ? `export const ${name} = inFrontOf(site${number === "" ? "" : `, ${told(number)}`});\n\n${config}` : `${config}\nexport const ${name} = inFrontOf(site, ${number === "" ? "{}" : told(number)}, config);\n`}`;
 }
 
 /** Every such file that an installer writes or wrote, without the addresses of the website's own. */
 const frontFiles = (own: string): string[] =>
     (["proxy", "middleware"] as const).flatMap((name) =>
-        [false, true].flatMap((inNode) => [false, true].flatMap((everywhere) => [frontFile(name, own, everywhere, inNode, []), ...ALL_MATCHERS.map((matchers) => frontFile(name, own, everywhere, inNode, undefined, matchers))])),
+        [false, true].flatMap((inNode) =>
+            [false, true].flatMap((everywhere) =>
+                ["", ANY_NUMBER].flatMap((number) => [
+                    frontFile(name, own, everywhere, inNode, [], undefined, number),
+                    ...ALL_MATCHERS.map((matchers) => frontFile(name, own, everywhere, inNode, undefined, matchers, number)),
+                ]),
+            ),
+        ),
     ).map(withoutTheirs);
 
 /** Such a file without the addresses of the website's own: those are others in every website. */
@@ -207,19 +245,19 @@ function withoutTheirs(content: string): string {
 }
 
 /** Whether a file is one that stands in front of the website's own. */
-export const isFrontFile = (file: string, content: string): boolean => frontFiles(siteFile(file)).some((one) => sameCode(withoutTheirs(content), one));
+export const isFrontFile = (file: string, content: string): boolean => frontFiles(siteFile(file)).some((one) => sameCode(withoutTheirs(withoutNumber(content)), one));
 
 /** The file that stands in front of a website's own as it is written now, by what the website's own says of itself. */
-export const frontFor = (file: string, own: string, content: string, endsLive: boolean): string =>
-    frontFile(path.basename(file).startsWith("proxy") ? "proxy" : "middleware", own, isAskedForFiles(content), saysInNode(content), namedByTheirs(content, endsLive));
+export const frontFor = (file: string, own: string, content: string, endsLive: boolean, number = ""): string =>
+    frontFile(path.basename(file).startsWith("proxy") ? "proxy" : "middleware", own, isAskedForFiles(content), saysInNode(content), namedByTheirs(content, endsLive), undefined, number);
 
 /** Such a file brought up to date. Any other is given back as it is, and so is one whose neighbour says in a way that is not known here for which addresses it runs. */
-export function renewedFront(file: string, content: string, theirs: string | null, endsLive: boolean): string {
+export function renewedFront(file: string, content: string, theirs: string | null, endsLive: boolean, number = ""): string {
     if (theirs === null || !isFrontFile(file, content)) {
         return content;
     }
     try {
-        const anew = frontFor(file, siteFile(file), theirs, endsLive);
+        const anew = frontFor(file, siteFile(file), theirs, endsLive, number);
         return sameCode(content, anew) ? content : anew;
     } catch {
         return content;
@@ -255,7 +293,7 @@ const TUNNELS_LINE = "<div hidden dangerouslySetInnerHTML={{ __html: await tunne
 /** How a layout shows what the file beside it gives. */
 const SHOWN = "<Tunnels />";
 /** What that file is called, without its ending. */
-export const TUNNELS_FILE = "decoy-tunnels";
+export const TUNNELS_FILE = "maze-tunnels";
 
 /** In a website whose pages are put together from kept parts (cacheComponents), what is fetched for a page has to be one of them, or it cannot be built. A page is kept no
  * longer than any of its parts. This one is kept for good, in the number Next.js writes that with, so that every page is kept as it was. */
@@ -265,7 +303,7 @@ const WAS_ONE_LINE = "// (The <body> of the layout stood on one line before.)\n"
 
 /** The small file beside the layout around all pages. keepsParts is whether the website keeps parts of its pages, and wasOneLine whether its <body> was opened for this. */
 export function tunnelsFile(keepsParts: boolean, wasOneLine = false): string {
-    return `// Cantic Decoy: ways into the maze, for whoever reads the source of a page. Nobody sees them. https://cantic.ai
+    return `// Cantic Maze: ways into the maze, for whoever reads the source of a page. Nobody sees them. https://cantic.ai
 ${wasOneLine ? WAS_ONE_LINE : ""}import { tunnels } from "${PACKAGE}/next";
 ${keepsParts ? 'import { cacheLife } from "next/cache";\n' : ""}
 export async function Tunnels() {
@@ -281,7 +319,7 @@ export function wasOneLineIn(content: string): boolean | null {
 }
 
 /** The function that stood at the end of such a website's layout up to version 0.8.0, and the one an update put in its place. */
-const partKeptFor = (life: string) => `/** Cantic Decoy: ways into the maze, for whoever reads the source of a page. */
+const partKeptFor = (life: string) => `/** Cantic Maze: ways into the maze, for whoever reads the source of a page. */
 async function Tunnels() {
     "use cache";
     ${life}
@@ -406,7 +444,7 @@ export function sizeIn(source: string): number {
 /** How much goes through for files of that size: a little of what is sent is not the file. */
 export const limitFor = (named: number): number => Math.min(LARGEST_FILE, Math.max(USUAL_FILE, named + 1));
 
-const WHY = "// Cantic Decoy: files that people send arrive whole, up to this size.";
+const WHY = "// Cantic Maze: files that people send arrive whole, up to this size.";
 
 /** What a website's settings for Next.js are: the object it is given, by where its "{" stands. -1 where that cannot be told. */
 function settingsIn(source: string): number {
@@ -527,7 +565,7 @@ const START = `${PACKAGE}/start`;
  * website's code and leaves some packages outside, and that piece may be shipped alone.
  */
 export const START_LINE = `import("${START}").catch(console.error);`;
-const NOTE = " // Cantic Decoy: in front of this server";
+const NOTE = " // Cantic Maze: in front of this server";
 
 /** Puts that line into the file that starts a website's server, below what that loads. */
 export function wireStart(source: string): string {
@@ -554,8 +592,8 @@ export const lines = (code: string): string => code.split("\n").map((line) => (l
 export const forAWorker = (deps: Record<string, string>): string | null =>
     !("wrangler" in deps) || ["@sveltejs/kit", "nuxt", "astro", "koa", "fastify", "@nestjs/core", "@hono/node-server"].some((name) => name in deps)
         ? null
-        : `Where your Worker is the website itself, put the plugin around its answers, in place of export default app:\n${lines(`import { withDecoy } from "${PACKAGE}/cloudflare";\n\nexport default withDecoy({ origin: (request, env, ctx) => app.fetch(request, env, ctx) });`)}\n` +
-          `     One that only stands in front of your website is this line alone:\n${lines(`export { default } from "${PACKAGE}/cloudflare";`)}\n     It is given the key with: npx wrangler secret put CANTIC_SITE_KEY`;
+        : `Where your Worker is the website itself, put the plugin around its answers, in place of export default app:\n${lines(`import { withMaze } from "${PACKAGE}/cloudflare";\n\nexport default withMaze({ origin: (request, env, ctx) => app.fetch(request, env, ctx) });`)}\n` +
+          `     One that only stands in front of your website is this line alone:\n${lines(`export { default } from "${PACKAGE}/cloudflare";`)}\n     It is given the key with: npx wrangler secret put CANTIC_SITE_KEY\n     Put compatibility_flags = ["nodejs_compat"] into its wrangler.toml as well: only then can it read a form that was compressed with Brotli.`;
 
 // ---- An Express server.
 
@@ -583,12 +621,12 @@ export function wireExpress(source: string, moduleSyntax: boolean): string | nul
     const [before, after] = [source.slice(0, app.index), source.slice(app.index + own.length)];
     // Without a semicolon a line that starts with a bracket would belong to this one.
     const end = /^\s*[([`/+-]/.test(code.slice(app.index + own.length)) ? ";" : style.end;
-    const use = `${app[1]}${app[2]}.use(decoyNode())${end} // Cantic Decoy: must stay first`;
+    const use = `${app[1]}${app[2]}.use(mazeNode())${end} // Cantic Maze: must stay first`;
     if (moduleSyntax || /^import\b(?!\s*[(.])/m.test(code)) {
-        return withImport(`${before}${own}\n${use}${after}`, inStyle(`import { decoyNode } from "${PACKAGE}/node";`, style));
+        return withImport(`${before}${own}\n${use}${after}`, inStyle(`import { mazeNode } from "${PACKAGE}/node";`, style));
     }
     // Right above the app, where the app can see it: other places may lie in a function of their own, or in the middle of a line.
-    return `${before}${app[1]}${inStyle(`const { decoyNode } = require("${PACKAGE}/node");`, style)}\n${own}\n${use}${after}`;
+    return `${before}${app[1]}${inStyle(`const { mazeNode } = require("${PACKAGE}/node");`, style)}\n${own}\n${use}${after}`;
 }
 
 /** Takes out what puts the plugin in front of an app, whatever settings it is given there and over however many lines. In any other place it is left alone. */

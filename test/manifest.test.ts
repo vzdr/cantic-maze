@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { asItWas } from "../src/manifest.js";
 
-const NAME = "@cantic/decoy";
+const NAME = "@cantic/maze";
 type Json = Record<string, unknown> & { dependencies?: Record<string, string> };
 /** What a package manager makes of it: all of it written anew, and its lists in the order of the alphabet. */
 const byManager = (source: string, change: (json: Json) => void) => {
@@ -22,13 +22,13 @@ const taken = (source: string) => asItWas(source, byManager(source, (json) => de
 
 describe("a package.json that a package manager wrote anew", () => {
     it.each<[what: string, source: string, line: string]>([
-        ["in the order of the alphabet", '{\n  "name": "shop",\n  "dependencies": {\n    "@babel/core": "7",\n    "koa": "3"\n  }\n}\n', '    "@babel/core": "7",\n    "@cantic/decoy": "^0.10.0",\n    "koa": "3"\n'],
-        ["in no order", '{\n  "dependencies": {\n    "react": "19",\n    "next": "16"\n  },\n  "devDependencies": {\n    "typescript": "^5",\n    "@types/node": "^20"\n  }\n}\n', '    "next": "16",\n    "@cantic/decoy": "^0.10.0"\n  },'],
-        ["with tabs, two things on a line, and no end to its last line", '{\n\t"files": ["dist", "a, }b"], "private": true,\n\n\t"dependencies": {\n\t\t"koa": "3"\n\t}\n}', '\t\t"@cantic/decoy": "^0.10.0",\n\t\t"koa": "3"\n'],
-        ["on one line", '{ "name": "shop", "dependencies": { "koa": "3", "zod": "4" } }', '{ "@cantic/decoy": "^0.10.0", "koa": "3", "zod": "4" }'],
-        ["without a list", '{\n    "name": "shop",\n    "scripts": {\n        "start": "node server.js"\n    }\n}\n', '    },\n    "dependencies": {\n        "@cantic/decoy": "^0.10.0"\n    }\n}\n'],
-        ["with nothing in its list", '{\n  "dependencies": {},\n  "name": "shop"\n}\n', '  "dependencies": { "@cantic/decoy": "^0.10.0" },\n'],
-        ["with signs written out that need not be", '{\n  "name": "caf\\u00e9",\n  "homepage": "https:\\/\\/shop.example",\n  "dependencies": {\n    "zod": "4"\n  }\n}\n', '    "@cantic/decoy": "^0.10.0",\n    "zod": "4"\n'],
+        ["in the order of the alphabet", '{\n  "name": "shop",\n  "dependencies": {\n    "@babel/core": "7",\n    "koa": "3"\n  }\n}\n', '    "@babel/core": "7",\n    "@cantic/maze": "^0.10.0",\n    "koa": "3"\n'],
+        ["in no order", '{\n  "dependencies": {\n    "react": "19",\n    "next": "16"\n  },\n  "devDependencies": {\n    "typescript": "^5",\n    "@types/node": "^20"\n  }\n}\n', '    "next": "16",\n    "@cantic/maze": "^0.10.0"\n  },'],
+        ["with tabs, two things on a line, and no end to its last line", '{\n\t"files": ["dist", "a, }b"], "private": true,\n\n\t"dependencies": {\n\t\t"koa": "3"\n\t}\n}', '\t\t"@cantic/maze": "^0.10.0",\n\t\t"koa": "3"\n'],
+        ["on one line", '{ "name": "shop", "dependencies": { "koa": "3", "zod": "4" } }', '{ "@cantic/maze": "^0.10.0", "koa": "3", "zod": "4" }'],
+        ["without a list", '{\n    "name": "shop",\n    "scripts": {\n        "start": "node server.js"\n    }\n}\n', '    },\n    "dependencies": {\n        "@cantic/maze": "^0.10.0"\n    }\n}\n'],
+        ["with nothing in its list", '{\n  "dependencies": {},\n  "name": "shop"\n}\n', '  "dependencies": { "@cantic/maze": "^0.10.0" },\n'],
+        ["with signs written out that need not be", '{\n  "name": "caf\\u00e9",\n  "homepage": "https:\\/\\/shop.example",\n  "dependencies": {\n    "zod": "4"\n  }\n}\n', '    "@cantic/maze": "^0.10.0",\n    "zod": "4"\n'],
     ])("has one line more, and is as it was once that is out: %s", (_what, source, line) => {
         const with_ = put(source);
         expect(with_).toContain(line);

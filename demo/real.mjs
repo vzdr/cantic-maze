@@ -14,7 +14,7 @@
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 
-import { createDecoy } from "../dist/core.js";
+import { createMaze } from "../dist/core.js";
 import { goesThroughKnownHole, isSure, signsOf } from "../dist/hunt.js";
 import { signsInSent } from "../dist/sent.js";
 
@@ -79,8 +79,8 @@ const outside = async () => new Response("as a stranger");
 async function openWebsite() {
     let clock = Date.now();
     const fetch = async (input) => Response.json(String(input).endsWith("/v1/pack") ? LIST : { pass: true });
-    const decoy = createDecoy({ siteKey: "cd_x", endpoint: "https://maze.example", fetch, now: () => clock, warn: () => {} });
-    await decoy.matches("/");
+    const plugin = createMaze({ siteKey: "cd_x", endpoint: "https://maze.example", fetch, now: () => clock, warn: () => {} });
+    await plugin.matches("/");
     return async function ask({ method, target, headers, sent }) {
         clock += 1000;
         let request;
@@ -89,7 +89,7 @@ async function openWebsite() {
         } catch {
             request = new Request(SITE, { headers });
         }
-        return (await decoy.handle(request, { clientIp: "198.51.100.7", answers: true, target, method, sent: async () => ({ bytes: new TextEncoder().encode(sent), isWhole: true }), own: async () => 200, outside, send: outside })) !== null;
+        return (await plugin.handle(request, { clientIp: "198.51.100.7", answers: true, target, method, sent: async () => ({ bytes: new TextEncoder().encode(sent), isWhole: true }), own: async () => 200, outside, send: outside })) !== null;
     };
 }
 

@@ -7,8 +7,8 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { INNER_HEADER, TRIED_HEADER } from "../src/inner.js";
-import { decoyProxy } from "../src/next.js";
-import { decoyNode } from "../src/node.js";
+import { mazeProxy } from "../src/next.js";
+import { mazeNode } from "../src/node.js";
 import { asWritten } from "../src/self.js";
 import { answer, ENDPOINT, fakeMaze, type FakeMaze, mazeCalls, pack, quiet, SITE_KEY } from "./helpers.js";
 
@@ -73,7 +73,7 @@ async function nextWith({ goesBy = "entries", inNode = true, maze = fakeMaze() }
     const real = globalThis.fetch;
     const fetchBoth = ((input: RequestInfo | URL, init?: RequestInit) => (String(input).startsWith(ENDPOINT) ? maze.fetch(input, init) : real(input, init))) as typeof fetch;
     vi.stubGlobal("fetch", fetchBoth);
-    const run = decoyProxy({ siteKey: SITE_KEY, endpoint: ENDPOINT, trustProxy: 1, ...(inNode ? {} : { fetch: fetchBoth }), ...quiet });
+    const run = mazeProxy({ siteKey: SITE_KEY, endpoint: ENDPOINT, trustProxy: 1, ...(inNode ? {} : { fetch: fetchBoth }), ...quiet });
     const questions: string[] = [];
     let isDown = false;
     const itself = (path: string, res: http.ServerResponse) => {
@@ -209,7 +209,7 @@ describe("on a Next.js server of the owner's own", () => {
         const typeOf = async (vary: string) => {
             const fetchBoth = (async (input: RequestInfo | URL, init?: RequestInit) =>
                 String(input).startsWith(ENDPOINT) ? maze.fetch(input, init) : new Response('{"error":"Sign in first."}', { status: 401, headers: { vary, "content-type": "application/json" } })) as typeof fetch;
-            const run = decoyProxy({ siteKey: SITE_KEY, endpoint: ENDPOINT, trustProxy: 1, fetch: fetchBoth, ...quiet });
+            const run = mazeProxy({ siteKey: SITE_KEY, endpoint: ENDPOINT, trustProxy: 1, fetch: fetchBoth, ...quiet });
             const from = { "x-forwarded-for": HELD, host: "shop.acme-store.com" };
             await run(new Request("http://shop.acme-store.com/?ref=..%2F..%2F..%2Fetc%2Fpasswd", { headers: from }));
             const said = await run(new Request("http://shop.acme-store.com/api/orders", { headers: from }));
@@ -222,7 +222,7 @@ describe("on a Next.js server of the owner's own", () => {
     it("leaves an answer as it is on a platform that writes every answer down itself", async () => {
         const { maze } = await nextWith();
         vi.stubEnv("VERCEL", "1");
-        const run = decoyProxy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, ...quiet });
+        const run = mazeProxy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, ...quiet });
         const said = await run(new Request("https://shop.acme-store.com/.env", { headers: { "x-real-ip": "198.51.100.5" } }));
         expect(await said?.text()).toBe("SECRET=fake_123");
         expect(Object.hasOwn(said?.headers ?? {}, "entries")).toBe(false);
@@ -236,8 +236,8 @@ describe("a file of the maze's", () => {
     async function inNode(says: (asked: Record<string, unknown>) => Response) {
         const maze = fakeMaze(pack({ headers: {} }));
         maze.mazeResponse = says;
-        const decoy = decoyNode({ siteKey: SITE_KEY, endpoint: ENDPOINT, trustProxy: 1, fetch: maze.fetch, ...quiet });
-        server = http.createServer((req, res) => void decoy(req, res, () => res.end("the website")));
+        const plugin = mazeNode({ siteKey: SITE_KEY, endpoint: ENDPOINT, trustProxy: 1, fetch: maze.fetch, ...quiet });
+        server = http.createServer((req, res) => void plugin(req, res, () => res.end("the website")));
         await new Promise<void>((resolve) => server?.listen(0, "127.0.0.1", resolve));
         const { port } = server.address() as AddressInfo;
         const ask = (method: string, more: Record<string, string> = {}) =>

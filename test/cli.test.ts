@@ -10,16 +10,27 @@ import { asOneLine, copyAt, main, parse, setEnv, specAt, type Surroundings, USAG
 import { inStyle } from "../src/code.js";
 import { DEFAULT_ENDPOINT, VERSION } from "../src/core.js";
 import { ignores } from "../src/folders.js";
+import { numberOf } from "../src/keys.js";
 import { detect } from "../src/project.js";
 import { patternOf, whereOf } from "../src/where.js";
-import { configIn, frontFile, frontFor, isFrontFile, matchersFor, NEXT_MATCHER, nextFile, notSeenBy, tunnelsFile } from "../src/wiring.js";
+import * as wiring from "../src/wiring.js";
+import { configIn, isFrontFile, matchersFor, type Matchers, NEXT_MATCHER, notSeenBy, tunnelsFile } from "../src/wiring.js";
 
 const KEY = "cd_0123456789abcdef";
 const OWNER = "https://maze.cantic.ai/s/co_made-up-for-tests";
+/** What the website goes by in its own code, where nothing is a secret. */
+const NUMBER = await numberOf(KEY);
+// The files as the installer writes them for the website with that key.
+const nextFile = (name: "proxy" | "middleware", inNode = false, matcher = NEXT_MATCHER) => wiring.nextFile(name, inNode, matcher, NUMBER);
+const frontFile = (name: "proxy" | "middleware", own: string, everywhere: boolean, inNode = false, theirs?: unknown[], matchers?: Matchers) => wiring.frontFile(name, own, everywhere, inNode, theirs, matchers, NUMBER);
+const frontFor = (file: string, own: string, content: string, endsLive: boolean) => wiring.frontFor(file, own, content, endsLive, NUMBER);
+/** A maze service of somebody's own. It does not go to websites with their key: there it is set by hand, and saved in the website's folder for this computer. */
+const OWN_SERVICE = "https://maze.own.example";
+const AT_OWN = ["--endpoint", OWN_SERVICE];
 /** What is installed: this very version, by its name, from the public registry. */
-const SPEC = `@cantic/decoy@${VERSION}`;
+const SPEC = `@cantic/maze@${VERSION}`;
 /** The start of a line that runs the installer: the newest there is. */
-const RUN = "npx @cantic/decoy@latest";
+const RUN = "npx @cantic/maze@latest";
 /** A package by an address of ours: newer package managers do not take one from there at all. */
 const BY_ADDRESS = /maze\.cantic\.ai\/pkg/;
 
@@ -32,7 +43,7 @@ afterEach(() => {
 
 /** Makes a website's code folder with the given files. */
 function project(files: Record<string, string>): string {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "decoy-cli-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-cli-"));
     folders.push(dir);
     for (const [name, content] of Object.entries(files)) {
         fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
@@ -49,7 +60,8 @@ interface Fake extends Surroundings {
     /** The addresses that were opened in the person's browser. */
     opened: string[];
     waited: number[];
-    calls: { url: string; method: string; auth: string | null; body: unknown }[];
+    /** isInstalled is whether the service was told with it that the plugin is in the website's code. */
+    calls: { url: string; method: string; auth: string | null; body: unknown; isInstalled: boolean }[];
     ran: { command: string; args: string[]; cwd: string; isLast: boolean }[];
     connected: boolean;
     /** What the service says when asked whether the website is connected, when not the usual. */
@@ -60,6 +72,8 @@ interface Fake extends Surroundings {
     enrollStatus: number;
     /** What the service says websites should install; left out by a service that does not say. */
     servicePackage: string | undefined;
+    /** Where the website sends whoever asks for it, if it does. */
+    leadsTo?: string;
     /** What the public registry says when it is asked for this version. */
     registry: (url: string) => Response;
 }
@@ -69,8 +83,10 @@ function surroundings(cwd: string, endpoint = DEFAULT_ENDPOINT): Fake {
         cwd,
         lines: [],
         opened: [],
-        home: path.join(cwd, "..", `${path.basename(cwd)}-home`, "cantic-decoy"),
+        home: path.join(cwd, "..", `${path.basename(cwd)}-home`, "cantic-maze"),
         browse: (address) => void fake.opened.push(address),
+        isWatched: false,
+        node: "24.1.0",
         waited: [],
         wait: async (ms) => void fake.waited.push(ms),
         calls: [],
@@ -96,7 +112,11 @@ function surroundings(cwd: string, endpoint = DEFAULT_ENDPOINT): Fake {
             if (url.startsWith("https://registry.npmjs.org/")) {
                 return fake.registry(url);
             }
-            fake.calls.push({ url, method: init?.method ?? "GET", auth: headers.get("authorization"), body: init?.body ? JSON.parse(String(init.body)) : null });
+            if (!url.includes("/v1/")) {
+                // The website itself, which is asked by nobody but its owner's own computer. It is where they say.
+                return Object.defineProperty(new Response("a page"), "url", { value: fake.leadsTo ?? url });
+            }
+            fake.calls.push({ url, method: init?.method ?? "GET", auth: headers.get("authorization"), body: init?.body ? JSON.parse(String(init.body)) : null, isInstalled: headers.get("x-maze-installed") === "1" });
             if (url.endsWith("/v1/sites")) {
                 if (fake.enrollStatus !== 200) {
                     return Response.json({ error: "Too many websites were added from your address. Try again in an hour." }, { status: fake.enrollStatus });
@@ -134,12 +154,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 `;
 
 /** That layout, with what the installer puts into it. */
-const shown = (layout: string, from = "./decoy-tunnels") => layout.replace('import "./globals.css";', `import "./globals.css";\nimport { Tunnels } from "${from}";`).replace("{children}\n", "{children}\n                <Tunnels />\n");
+const shown = (layout: string, from = "./maze-tunnels") => layout.replace('import "./globals.css";', `import "./globals.css";\nimport { Tunnels } from "${from}";`).replace("{children}\n", "{children}\n                <Tunnels />\n");
 
 /** What an installer before version 0.9.0 made of it. */
 const shownBefore = (layout: string) =>
     layout
-        .replace('import "./globals.css";', 'import "./globals.css";\nimport { tunnels } from "@cantic/decoy/next";')
+        .replace('import "./globals.css";', 'import "./globals.css";\nimport { tunnels } from "@cantic/maze/next";')
         .replace("export default function", "export default async function")
         .replace("{children}\n", "{children}\n                <div hidden dangerouslySetInnerHTML={{ __html: await tunnels() }} />\n");
 
@@ -188,7 +208,7 @@ describe("working out what kind of website a folder holds", () => {
         expect(() => detect(project({}))).toThrow("no package.json");
         // It is the right folder for all it knows: what this is for, and what there is for any other website.
         expect(() => detect(project({ "manage.py": "", "shop/settings.py": "" }))).toThrow(
-            /^There is no package\.json in \S+\. This is for websites in JavaScript or TypeScript, on Next\.js, Express and other servers in Node\.js: if yours is one, run it in the folder with its code\.\nWordPress and PHP have a plugin of their own: https:\/\/maze\.cantic\.ai\nAny other website can have it stand in front, as a Worker, where it is behind Cloudflare: https:\/\/www\.npmjs\.com\/package\/@cantic\/decoy$/,
+            /^There is no package\.json in \S+\. This is for websites in JavaScript or TypeScript, on Next\.js, Express and other servers in Node\.js: if yours is one, run it in the folder with its code\.\nWordPress and PHP have a plugin of their own: https:\/\/maze\.cantic\.ai\nAny other website can have it stand in front, as a Worker, where it is behind Cloudflare: https:\/\/www\.npmjs\.com\/package\/@cantic\/maze$/,
         );
         // Many a website in another language has the part that visitors see beside it.
         for (const files of [{ "manage.py": "" }, { "package.json": JSON.stringify({ private: true }), Gemfile: "" }] as Record<string, string>[]) {
@@ -246,7 +266,7 @@ describe("working out what kind of website a folder holds", () => {
             expect(as(unknown), unknown).toMatchObject({ action: "manual", reason: `proxy.ts ${why}` });
         }
         expect(as("export function proxy() {}", "proxy.ts", "16.0.0", { "proxy.site.ts": "" })).toMatchObject({ action: "manual" });
-        const done = project({ "package.json": pkg({ next: "16.0.0", "@cantic/decoy": "0.2.0" }), "proxy.ts": nextFile("proxy") });
+        const done = project({ "package.json": pkg({ next: "16.0.0", "@cantic/maze": "0.2.0" }), "proxy.ts": nextFile("proxy") });
         expect(detect(done)).toMatchObject({ action: "already", installed: true });
     });
 
@@ -279,7 +299,7 @@ describe("working out what kind of website a folder holds", () => {
         const older = (text: string) => text.replace('["/", ', "[");
         const own = 'export function proxy() {}\nexport const config = { matcher: ["/dashboard/:path*"] };\n';
         const settings = { ".env.local": `CANTIC_SITE_KEY=${KEY}\n`, "next.config.js": 'module.exports = { i18n: { locales: ["en", "fr"], defaultLocale: "en" } };\n', "pages/index.js": "" };
-        const deps = { "package.json": pkg({ next: "16.0.0", "@cantic/decoy": "^0.9.0" }) };
+        const deps = { "package.json": pkg({ next: "16.0.0", "@cantic/maze": "^0.9.0" }) };
         for (const [files, now] of [
             [{ "proxy.js": older(nextFile("proxy")) }, nextFile("proxy")],
             [{ "proxy.js": older(frontFile("proxy", "proxy.site.js", false)), "proxy.site.js": own }, frontFile("proxy", "proxy.site.js", false)],
@@ -288,7 +308,7 @@ describe("working out what kind of website a folder holds", () => {
             const asked = surroundings(dir);
             asked.checks.push({ connected: true, entrances: 82, building: false, mode: "active", unguarded: ["/", "/fr"] });
             expect(await main(["check"], asked)).toBe(2);
-            expect(asked.lines.join("\n")).toContain("The plugin's own file in this folder, proxy.js, is an older one that Next.js does not ask about all of them. Bring it up to date, and put your website live:\n  npx @cantic/decoy@latest update");
+            expect(asked.lines.join("\n")).toContain("The plugin's own file in this folder, proxy.js, is an older one that Next.js does not ask about all of them. Bring it up to date, and put your website live:\n  npx @cantic/maze@latest update");
             const around = surroundings(dir);
             expect(await main(["update"], around)).toBe(0);
             expect(around.lines).toContain("Brought proxy.js up to date.");
@@ -314,15 +334,15 @@ describe("working out what kind of website a folder holds", () => {
     });
 
     it("brings a file an earlier installer wrote up to date, however a formatter laid it out, and no other", () => {
-        const earlier = `// Cantic Decoy: answers attackers who ask for addresses this website does not have.
+        const earlier = `// Cantic Maze: answers attackers who ask for addresses this website does not have.
 // Real visitors never reach it. https://cantic.ai
-export { proxy } from "@cantic/decoy/next";
+export { proxy } from "@cantic/maze/next";
 
 export const config = {
     matcher: ["/((?!_next/static|_next/image).*)"],
 };
 `;
-        const untouched = project({ "package.json": pkg({ next: "16.0.0", "@cantic/decoy": "0.2.2" }), "proxy.ts": earlier });
+        const untouched = project({ "package.json": pkg({ next: "16.0.0", "@cantic/maze": "0.2.2" }), "proxy.ts": earlier });
         expect(detect(untouched)).toMatchObject({ file: "proxy.ts", action: "renew" });
         const formatted = earlier.replace(/"/g, "'").replace("],\n};", "]\n}").replace("next';", "next'");
         expect(detect(project({ "package.json": pkg({ next: "16.0.0" }), "proxy.ts": formatted }))).toMatchObject({ action: "renew" });
@@ -330,7 +350,7 @@ export const config = {
         const theirs = project({ "package.json": pkg({ next: "16.0.0" }), "proxy.ts": `${earlier}export const runtime = "nodejs";\n` });
         expect(detect(theirs)).toMatchObject({ action: "already" });
         // The older name of the file, with nothing of the website's in it, gives way to the newer one.
-        const older = project({ "package.json": pkg({ next: "16.1.0", "@cantic/decoy": "0.8.0" }), "src/middleware.ts": nextFile("middleware"), "tsconfig.json": "{}" });
+        const older = project({ "package.json": pkg({ next: "16.1.0", "@cantic/maze": "0.8.0" }), "src/middleware.ts": nextFile("middleware"), "tsconfig.json": "{}" });
         expect(detect(older)).toMatchObject({ file: path.join("src", "proxy.ts"), action: "renew", replaces: path.join("src", "middleware.ts") });
 
     });
@@ -340,9 +360,9 @@ export const config = {
         const dir = project({ "package.json": pkg({ next: "16.0.0" }), "app/layout.tsx": LAYOUT });
         const around = surroundings(dir);
         expect(await main(["init", "shop.acme-store.com"], around)).toBe(0);
-        expect(around.lines).toContain("Added app/decoy-tunnels.tsx, and put it into app/layout.tsx.");
+        expect(around.lines).toContain("Added app/maze-tunnels.tsx, and put it into app/layout.tsx.");
         expect(file(dir, "app/layout.tsx")).toBe(shown(LAYOUT));
-        expect(file(dir, "app/decoy-tunnels.tsx")).toBe(tunnelsFile(false));
+        expect(file(dir, "app/maze-tunnels.tsx")).toBe(tunnelsFile(false));
         // Set up again: nothing is added twice, and nothing is asked for.
         const again = surroundings(dir);
         expect(await main(["init", "shop.acme-store.com"], again)).toBe(0);
@@ -359,28 +379,28 @@ export const config = {
         expect(await main(["init", "shop.acme-store.com"], told)).toBe(0);
         const said = told.lines.join("\n");
         expect(said).toContain("So that something reading your pages comes across a way into the maze, add to src/app/layout.jsx:");
-        expect(said).toContain('import { Tunnels } from "./decoy-tunnels.jsx";\n     and, just before </body>:\n       <Tunnels />');
+        expect(said).toContain('import { Tunnels } from "./maze-tunnels.jsx";\n     and, just before </body>:\n       <Tunnels />');
         expect(file(own, "src/app/layout.jsx")).toBe(two);
-        expect(file(own, "src/app/decoy-tunnels.jsx")).toBe(tunnelsFile(false));
+        expect(file(own, "src/app/maze-tunnels.jsx")).toBe(tunnelsFile(false));
     });
 
     it("finds the layout with the pages' body in it, wherever it lies, and all of them where there are several", async () => {
         const passing = "export default function Layout({ children }) {\n    return children;\n}\n";
         const byLanguage = project({ "package.json": pkg({ next: "16.0.0" }), "app/layout.tsx": passing, "app/[locale]/layout.tsx": LAYOUT, "app/[locale]/shop/layout.tsx": passing });
         await main(["shop.acme-store.com"], surroundings(byLanguage));
-        expect(file(byLanguage, "app/[locale]/layout.tsx")).toBe(shown(LAYOUT, "../decoy-tunnels"));
+        expect(file(byLanguage, "app/[locale]/layout.tsx")).toBe(shown(LAYOUT, "../maze-tunnels"));
         expect([file(byLanguage, "app/layout.tsx"), file(byLanguage, "app/[locale]/shop/layout.tsx")]).toEqual([passing, passing]);
-        expect(fs.existsSync(path.join(byLanguage, "app/decoy-tunnels.tsx"))).toBe(true);
+        expect(fs.existsSync(path.join(byLanguage, "app/maze-tunnels.tsx"))).toBe(true);
 
         const two = project({ "package.json": pkg({ next: "16.0.0" }), "src/app/(shop)/layout.js": LAYOUT, "src/app/(staff)/desk/layout.js": LAYOUT });
         const around = surroundings(two);
         await main(["shop.acme-store.com"], around);
-        expect(file(two, "src/app/(shop)/layout.js")).toBe(shown(LAYOUT, "../decoy-tunnels.js"));
-        expect(file(two, "src/app/(staff)/desk/layout.js")).toBe(shown(LAYOUT, "../../decoy-tunnels.js"));
-        expect(around.lines).toContain("Added src/app/decoy-tunnels.js, and put it into src/app/(shop)/layout.js, src/app/(staff)/desk/layout.js.");
+        expect(file(two, "src/app/(shop)/layout.js")).toBe(shown(LAYOUT, "../maze-tunnels.js"));
+        expect(file(two, "src/app/(staff)/desk/layout.js")).toBe(shown(LAYOUT, "../../maze-tunnels.js"));
+        expect(around.lines).toContain("Added src/app/maze-tunnels.js, and put it into src/app/(shop)/layout.js, src/app/(staff)/desk/layout.js.");
         await main(["remove"], surroundings(two));
         expect([file(two, "src/app/(shop)/layout.js"), file(two, "src/app/(staff)/desk/layout.js")]).toEqual([LAYOUT, LAYOUT]);
-        expect(fs.existsSync(path.join(two, "src/app/decoy-tunnels.js"))).toBe(false);
+        expect(fs.existsSync(path.join(two, "src/app/maze-tunnels.js"))).toBe(false);
     });
 
     it("leaves a layout that runs in the browser as it is, and asks for the older way where the website is too old for the newer", async () => {
@@ -388,9 +408,9 @@ export const config = {
         const around = surroundings(browser);
         await main(["shop.acme-store.com"], around);
         expect(file(browser, "app/layout.tsx")).toBe(`"use client";\n${LAYOUT}`);
-        expect(fs.existsSync(path.join(browser, "app/decoy-tunnels.tsx"))).toBe(false);
+        expect(fs.existsSync(path.join(browser, "app/maze-tunnels.tsx"))).toBe(false);
         expect(around.lines).toContain('app/layout.tsx runs in the browser ("use client"), so the pages in there carry no way into the maze. Your robots.txt does.');
-        expect(around.lines.join("\n")).toContain("2 STEPS LEFT:");
+        expect(around.lines.join("\n")).toContain("ONE STEP LEFT:");
 
         for (const [types, typescript, isOld] of [["18.2.7", "5.4.0", true], ["18.2.8", "5.1.3", false], ["18.3.1", "5.1.2", true], ["19.0.0", "5.9.2", false], ["17.0.2", "4.9.5", true]] as const) {
             const dir = project({ "package.json": pkg({ next: "14.2.0" }), "app/layout.tsx": LAYOUT, "node_modules/@types/react/package.json": JSON.stringify({ version: types }), "node_modules/typescript/package.json": JSON.stringify({ version: typescript }) });
@@ -398,28 +418,28 @@ export const config = {
             await main(["shop.acme-store.com"], said);
             expect(file(dir, "app/layout.tsx") === LAYOUT, types).toBe(isOld);
             expect(said.lines.join("\n").includes("in a layout written as an async function:\n       <div hidden dangerouslySetInnerHTML={{ __html: await tunnels() }} />"), types).toBe(isOld);
-            expect(fs.existsSync(path.join(dir, "app/decoy-tunnels.tsx")), types).toBe(!isOld);
+            expect(fs.existsSync(path.join(dir, "app/maze-tunnels.tsx")), types).toBe(!isOld);
         }
     });
 
     it("adds nothing where somebody put the ways into the maze somewhere else", async () => {
-        const dir = project({ "package.json": pkg({ next: "16.0.0" }), "app/layout.tsx": LAYOUT, "components/footer.tsx": 'import { tunnels } from "@cantic/decoy/next";\nexport const Footer = async () => <div hidden dangerouslySetInnerHTML={{ __html: await tunnels() }} />;\n' });
+        const dir = project({ "package.json": pkg({ next: "16.0.0" }), "app/layout.tsx": LAYOUT, "components/footer.tsx": 'import { tunnels } from "@cantic/maze/next";\nexport const Footer = async () => <div hidden dangerouslySetInnerHTML={{ __html: await tunnels() }} />;\n' });
         await main(["shop.acme-store.com"], surroundings(dir));
         expect(file(dir, "app/layout.tsx")).toBe(LAYOUT);
-        expect(fs.existsSync(path.join(dir, "app/decoy-tunnels.tsx"))).toBe(false);
+        expect(fs.existsSync(path.join(dir, "app/maze-tunnels.tsx"))).toBe(false);
     });
 
     it("brings a website that is set up already up to date with the key it has, and signs nothing up twice", async () => {
-        const dir = project({ "package.json": pkg({ next: "16.0.0", "@cantic/decoy": "https://maze.cantic.ai/pkg/decoy-0.2.1.tgz" }), ".env.local": `CANTIC_SITE_KEY=${KEY}\n`, "app/layout.tsx": LAYOUT, "proxy.js": nextFile("proxy") });
+        const dir = project({ "package.json": pkg({ next: "16.0.0", "@cantic/maze": "https://maze.cantic.ai/pkg/maze-0.2.1.tgz" }), ".env.local": `CANTIC_SITE_KEY=${KEY}\n`, "app/layout.tsx": LAYOUT, "proxy.js": nextFile("proxy") });
         for (const command of [["update"], ["init", "shop.acme-store.com"], ["init"]]) {
             const around = surroundings(dir);
             expect(await main(command, around), command.join(" ")).toBe(0);
-            // The service is asked whether the website is connected, and never to sign it up.
-            expect(around.calls.map((call) => `${call.method} ${new URL(call.url).pathname}`)).toEqual(["GET /v1/check"]);
+            // The service is asked whether the website is connected, and never to sign it up. Where an address is given it is asked before that whose the key is: this computer does not know.
+            expect(around.calls.map((call) => `${call.method} ${new URL(call.url).pathname}`)).toEqual(command.length === 2 ? ["GET /v1/check", "GET /v1/check"] : ["GET /v1/check"]);
             expect(around.calls[0].auth).toBe(`Bearer ${KEY}`);
             expect(around.lines.join("\n")).toContain("This website is set up here already. Bringing it up to date with the key it has.");
             // All that is left is to put it live: the key is where the website runs already, and is not printed again.
-            expect(around.lines.join("\n")).toContain("ONE STEP LEFT:\n  1. Put your website live the way you always do.");
+            expect(around.lines.join("\n")).toMatch(/ONE STEP LEFT:\n  1\. (?:Commit what changed \([^)]+\), and deploy|Deploy) your website the way you always do\.$/);
             expect(around.lines.join("\n")).not.toContain(KEY);
             // It once got the plugin by an address of the service's. Newer package managers take none from there: from now on it comes from the public registry.
             expect(around.ran[0]).toMatchObject({ command: "npm", args: ["install", SPEC, "--no-audit", "--no-fund"] });
@@ -430,25 +450,25 @@ export const config = {
     });
 
     it("leaves what an earlier installer put into a layout as it is", async () => {
-        const dir = project({ "package.json": pkg({ next: "16.0.0", "@cantic/decoy": "0.8.0" }), ".env.local": `CANTIC_SITE_KEY=${KEY}\n`, "app/layout.tsx": shownBefore(LAYOUT), "proxy.js": nextFile("proxy") });
+        const dir = project({ "package.json": pkg({ next: "16.0.0", "@cantic/maze": "0.8.0" }), ".env.local": `CANTIC_SITE_KEY=${KEY}\n`, "app/layout.tsx": shownBefore(LAYOUT), "proxy.js": nextFile("proxy") });
         await main(["update"], surroundings(dir));
         expect(file(dir, "app/layout.tsx")).toBe(shownBefore(LAYOUT));
-        expect(fs.existsSync(path.join(dir, "app/decoy-tunnels.tsx"))).toBe(false);
+        expect(fs.existsSync(path.join(dir, "app/maze-tunnels.tsx"))).toBe(false);
         await main(["remove"], surroundings(dir));
         expect(file(dir, "app/layout.tsx")).toBe(LAYOUT);
     });
 
     it("brings a website installed from the public registry up to date from there, and one on its own service from that service", async () => {
-        const named = project({ "package.json": pkg({ next: "16.0.0", "@cantic/decoy": "^0.2.2" }), ".env.local": `CANTIC_SITE_KEY=${KEY}\n` });
+        const named = project({ "package.json": pkg({ next: "16.0.0", "@cantic/maze": "^0.2.2" }), ".env.local": `CANTIC_SITE_KEY=${KEY}\n` });
         const around = surroundings(named);
         expect(await main(["update"], around)).toBe(0);
-        expect(around.ran[0].args.slice(0, 2)).toEqual(["install", `@cantic/decoy@${VERSION}`]);
+        expect(around.ran[0].args.slice(0, 2)).toEqual(["install", `@cantic/maze@${VERSION}`]);
 
-        const own = project({ "package.json": pkg({ next: "16.0.0", "@cantic/decoy": "^0.2.2" }), ".env.local": `CANTIC_SITE_KEY=${KEY}\nCANTIC_ENDPOINT=https://maze.example.org\n` });
+        const own = project({ "package.json": pkg({ next: "16.0.0", "@cantic/maze": "^0.2.2" }), ".env.local": `CANTIC_SITE_KEY=${KEY}\nCANTIC_ENDPOINT=https://maze.example.org\n` });
         const elsewhere = surroundings(own, "https://maze.example.org");
-        expect(await main(["update", "--package", "https://maze.example.org/pkg/decoy-9.9.9.tgz"], elsewhere)).toBe(0);
+        expect(await main(["update", "--package", "https://maze.example.org/pkg/maze-9.9.9.tgz"], elsewhere)).toBe(0);
         expect(elsewhere.calls[0].url).toBe("https://maze.example.org/v1/check");
-        expect(elsewhere.ran[0].args.slice(0, 2)).toEqual(["install", "https://maze.example.org/pkg/decoy-9.9.9.tgz"]);
+        expect(elsewhere.ran[0].args.slice(0, 2)).toEqual(["install", "https://maze.example.org/pkg/maze-9.9.9.tgz"]);
     });
 
     it("says what to do when there is nothing to bring up to date", async () => {
@@ -462,8 +482,8 @@ export const config = {
 
     it("writes an earlier installer's untouched file anew when a website is set up again", async () => {
         const dir = project({
-            "package.json": pkg({ next: "16.0.0", "@cantic/decoy": "0.2.2" }),
-            "proxy.ts": '// Cantic Decoy: answers attackers who ask for addresses this website does not have.\n// Real visitors never reach it. https://cantic.ai\nexport { proxy } from "@cantic/decoy/next";\n\nexport const config = {\n    matcher: ["/((?!_next/static|_next/image).*)"],\n};\n',
+            "package.json": pkg({ next: "16.0.0", "@cantic/maze": "0.2.2" }),
+            "proxy.ts": '// Cantic Maze: answers attackers who ask for addresses this website does not have.\n// Real visitors never reach it. https://cantic.ai\nexport { proxy } from "@cantic/maze/next";\n\nexport const config = {\n    matcher: ["/((?!_next/static|_next/image).*)"],\n};\n',
         });
         expect(file(dir, "proxy.ts")).not.toBe(nextFile("proxy"));
         const around = surroundings(dir);
@@ -486,24 +506,24 @@ export const config = {
 
     it("knows a server that has the plugin already, also in a file of its own, and does not put it in twice", async () => {
         const server = 'const express = require("express");\nconst { guard } = require("./lib/guard");\nconst app = express();\nguard(app);\n';
-        const guard = 'const { decoyNode } = require("@cantic/decoy/node");\nexports.guard = (app) => app.use(decoyNode({ trustProxy: 1 }));\n';
-        const dir = project({ "package.json": pkg({ express: "5", "@cantic/decoy": "0.8.0" }), "server.js": server, "lib/guard.js": guard, ".env": `CANTIC_SITE_KEY=${KEY}\n` });
+        const guard = 'const { mazeNode } = require("@cantic/maze/node");\nexports.guard = (app) => app.use(mazeNode({ trustProxy: 1 }));\n';
+        const dir = project({ "package.json": pkg({ express: "5", "@cantic/maze": "0.8.0" }), "server.js": server, "lib/guard.js": guard, ".env": `CANTIC_SITE_KEY=${KEY}\n` });
         expect(detect(dir)).toMatchObject({ file: path.join("lib", "guard.js"), action: "already" });
         await main(["update"], surroundings(dir));
         expect([file(dir, "server.js"), file(dir, "lib/guard.js")]).toEqual([server, guard]);
 
         const proxy = 'export { proxy } from "./lib/guard";\nexport const config = { matcher: ["/:path*"] };\n';
-        const own = 'import { decoyFirst } from "@cantic/decoy/next";\nexport const proxy = decoyFirst(() => undefined);\n';
+        const own = 'import { mazeFirst } from "@cantic/maze/next";\nexport const proxy = mazeFirst(() => undefined);\n';
         expect(detect(project({ "package.json": pkg({ next: "16.0.0" }), "proxy.ts": proxy, "lib/guard.ts": own }))).toMatchObject({ file: "proxy.ts", action: "already" });
         // What only names the plugin has nothing of it.
-        expect(detect(project({ "package.json": pkg({ next: "16.0.0" }), "proxy.ts": proxy, "lib/guard.ts": '// decoyFirst of "@cantic/decoy/next" would go here\nexport function proxy() {}\n' }))).toMatchObject({ action: "front" });
+        expect(detect(project({ "package.json": pkg({ next: "16.0.0" }), "proxy.ts": proxy, "lib/guard.ts": '// mazeFirst of "@cantic/maze/next" would go here\nexport function proxy() {}\n' }))).toMatchObject({ action: "front" });
     });
 
     it("does not guess between two servers, or without one", () => {
         const two = project({ "package.json": pkg({ express: "5" }), "server.js": "const app = express();", "app.js": "const api = express();" });
         expect(detect(two)).toMatchObject({ action: "manual", file: "" });
         expect(detect(project({ "package.json": pkg({ express: "5" }), "main.js": "const app = express();" }))).toMatchObject({ action: "manual" });
-        expect(detect(project({ "package.json": pkg({ express: "5", "@cantic/decoy": "0.2.0" }), "app.js": 'const { decoyNode } = require("@cantic/decoy/node");' }))).toMatchObject({ action: "already" });
+        expect(detect(project({ "package.json": pkg({ express: "5", "@cantic/maze": "0.2.0" }), "app.js": 'const { mazeNode } = require("@cantic/maze/node");' }))).toMatchObject({ action: "already" });
     });
 
     it("picks the package manager from its lock file", () => {
@@ -528,7 +548,7 @@ describe("a website that people send files to", () => {
         const dir = project({ ...NEXT, ...UPLOADS, "next.config.ts": settings });
         const fake = surroundings(dir);
         expect(await main(["shop.example.com"], fake)).toBe(0);
-        expect(file(dir, "next.config.ts")).toBe(settings.replace("= {\n", `= {\n    // Cantic Decoy: files that people send arrive whole, up to this size.\n    experimental: { ${LIMIT} },\n`));
+        expect(file(dir, "next.config.ts")).toBe(settings.replace("= {\n", `= {\n    // Cantic Maze: files that people send arrive whole, up to this size.\n    experimental: { ${LIMIT} },\n`));
         expect(fake.lines).toContain("Changed next.config.ts: what people send to your website arrives whole up to 30 MB. With a proxy file Next.js cuts off what is larger, and holds all of it in memory on its way.");
         // Set up again, nothing is added twice.
         await main(["shop.example.com"], surroundings(dir));
@@ -620,12 +640,12 @@ describe("a website that people send files to", () => {
         await main(["shop.example.com"], surroundings(fronted));
         expect(file(fronted, "next.config.mjs")).toContain(LIMIT);
         // Where somebody put the plugin in by hand it is told, and theirs to do.
-        const byHand = project({ ...NEXT, ...UPLOADS, "proxy.ts": 'import { decoyFirst } from "@cantic/decoy/next";\nexport const proxy = decoyFirst(guard);\n' });
+        const byHand = project({ ...NEXT, ...UPLOADS, "proxy.ts": 'import { mazeFirst } from "@cantic/maze/next";\nexport const proxy = mazeFirst(guard);\n' });
         const said = surroundings(byHand);
         await main(["shop.example.com"], said);
         expect(fs.existsSync(path.join(byHand, "next.config.mjs"))).toBe(false);
         expect(said.lines.join("\n")).toContain(`In next.config.mjs, allow what you need:\n       experimental: { ${LIMIT} }`);
-        expect(said.lines.join("\n")).toContain("see whether every address of it reaches the plugin: npx @cantic/decoy@latest check");
+        expect(said.lines.join("\n")).toContain("see whether every address of it reaches the plugin: npx @cantic/maze@latest check");
         const alone = project({ ...NEXT, ...UPLOADS, "proxy.ts": "const nothing = 1;" });
         await main(["shop.example.com"], surroundings(alone));
         expect(fs.existsSync(path.join(alone, "next.config.mjs"))).toBe(false);
@@ -634,8 +654,11 @@ describe("a website that people send files to", () => {
 
 describe("the changes it makes", () => {
     it("writes the whole Next.js file", () => {
-        expect(nextFile("proxy")).toContain('export { proxy } from "@cantic/decoy/next";');
-        expect(nextFile("middleware")).toContain('export { middleware } from "@cantic/decoy/next";');
+        for (const name of ["proxy", "middleware"] as const) {
+            expect(nextFile(name)).toContain(`import { mazeProxy } from "@cantic/maze/next";\n\nexport const ${name} = mazeProxy({ site: "${NUMBER}" });`);
+            // Where its key is set by hand the website has nothing to say.
+            expect(wiring.nextFile(name)).toContain(`export { ${name} } from "@cantic/maze/next";`);
+        }
         expect(nextFile("proxy")).toContain("_next/static");
     });
 
@@ -650,7 +673,7 @@ describe("the changes it makes", () => {
             const dir = project({ "package.json": pkg({ next: "16.0.0" }), "app/layout.tsx": style(LAYOUT), "eslint.config.mjs": 'import next from "eslint-config-next";\n\nexport default [\n        ...next,\n];\n', "next.config.ts": "export default { cacheComponents: true };\n" });
             await main(["shop.acme-store.com"], surroundings(dir));
             expect(file(dir, "app/layout.tsx"), name).toBe(style(shown(LAYOUT)));
-            expect(file(dir, "app/decoy-tunnels.tsx"), name).toBe(style(tunnelsFile(true)));
+            expect(file(dir, "app/maze-tunnels.tsx"), name).toBe(style(tunnelsFile(true)));
             expect(file(dir, "proxy.js"), name).toBe(style(nextFile("proxy")));
             // They are known again all the same.
             const again = surroundings(dir);
@@ -693,7 +716,7 @@ describe("the changes it makes", () => {
                 expect(await main(["shop.acme-store.com"], around)).toBe(0);
                 expect(asked.slice(0, 2)).toEqual([["node_modules/@biomejs/biome/bin/biome", "check", "--write"], ["node_modules/@biomejs/biome/bin/biome", "lint", "--suppress"]]);
                 expect(file(dir, "proxy.ts"), `version ${version}`).toBe(PROXY);
-                expect(file(dir, "app/decoy-tunnels.tsx"), `version ${version}`).toBe(TUNNELS);
+                expect(file(dir, "app/maze-tunnels.tsx"), `version ${version}`).toBe(TUNNELS);
                 expect(file(dir, "app/layout.tsx")).toBe(inTheirWay(shown(LAYOUT)));
                 // They are known again all the same, and go again.
                 const again = surroundings(dir);
@@ -715,7 +738,7 @@ describe("the changes it makes", () => {
                 dry.tool = around.tool = (args, text) => (path.relative(dir, args[0]) === path.normalize("node_modules/prettier/bin/prettier.cjs") && args[1] === "--stdin-filepath" ? inTheirWay(text) : null);
                 await main(["shop.acme-store.com", "--dry-run"], dry);
                 await main(["shop.acme-store.com"], around);
-                const loads = 'import express from "express";\nimport { decoyNode } from "@cantic/decoy/node";\nimport { shop } from "./shop";\n';
+                const loads = 'import express from "express";\nimport { mazeNode } from "@cantic/maze/node";\nimport { shop } from "./shop";\n';
                 const after = file(dir, "server.js");
                 expect(after.startsWith(loads)).toBe(isPutRight);
                 expect(dry.lines.join("\n")).toContain("Change server.js\n");
@@ -737,11 +760,11 @@ describe("the changes it makes", () => {
                 const around = surroundings(dir);
                 around.tool = eslint(faults);
                 expect(await main(["shop.acme-store.com"], around)).toBe(0);
-                return { dir, said: around.lines.join("\n"), quiet: ["proxy.ts", path.join("app", "decoy-tunnels.tsx"), path.join("app", "layout.tsx")].filter((name) => file(dir, name).startsWith("/* eslint-disable */\n")) };
+                return { dir, said: around.lines.join("\n"), quiet: ["proxy.ts", path.join("app", "maze-tunnels.tsx"), path.join("app", "layout.tsx")].filter((name) => file(dir, name).startsWith("/* eslint-disable */\n")) };
             };
             expect((await played(() => [])).quiet).toEqual([]);
             const one = await played((name) => (name.includes("tunnels") ? ["react/no-danger"] : []));
-            expect(one.quiet).toEqual([path.join("app", "decoy-tunnels.tsx")]);
+            expect(one.quiet).toEqual([path.join("app", "maze-tunnels.tsx")]);
             await main(["remove"], surroundings(one.dir));
             expect(fs.readdirSync(path.join(one.dir, "app"))).toEqual(["layout.tsx"]);
             // A file of the website's is never kept from its own tools.
@@ -769,7 +792,7 @@ describe("the changes it makes", () => {
     it("does not keep parts of a page for a setting that is only noted", async () => {
         const dir = project({ "package.json": pkg({ next: "16.0.0" }), "app/layout.tsx": LAYOUT, "next.config.ts": "const nextConfig = {\n    // cacheComponents: true,\n};\nexport default nextConfig;\n" });
         expect(await main(["init", "shop.acme-store.com"], surroundings(dir))).toBe(0);
-        expect(file(dir, "app/decoy-tunnels.tsx")).toBe(tunnelsFile(false));
+        expect(file(dir, "app/maze-tunnels.tsx")).toBe(tunnelsFile(false));
     });
 
     it("says where it can do nothing: on a website that is put out as plain files", async () => {
@@ -792,8 +815,8 @@ describe("the changes it makes", () => {
             'const nextConfig = {};\nif (process.env.STATIC) nextConfig.output = "export";\nexport default nextConfig;',
         ]) {
             const files = { "package.json": pkg({ next: "16.0.0" }), "next.config.mjs": settings };
-            expect(() => detect(project(files)), settings).toThrow(/^This website can be put out as plain files \(output: "export" in next\.config\.mjs\), and there is no server then that the plugin could run in, so nothing was changed\. It can stand in front of it instead, as a Cloudflare Worker: \S+\nDoes it run on a server of its own as well\? Install @cantic\/decoy there first, and run this again\.$/);
-            expect(detect(project({ ...files, "package.json": pkg({ next: "16.0.0", "@cantic/decoy": VERSION }) })).action).toBe("create");
+            expect(() => detect(project(files)), settings).toThrow(/^This website can be put out as plain files \(output: "export" in next\.config\.mjs\), and there is no server then that the plugin could run in, so nothing was changed\. It can stand in front of it instead, as a Cloudflare Worker: \S+\nDoes it run on a server of its own as well\? Install @cantic\/maze there first, and run this again\.$/);
+            expect(detect(project({ ...files, "package.json": pkg({ next: "16.0.0", "@cantic/maze": VERSION }) })).action).toBe("create");
         }
     });
 
@@ -877,16 +900,16 @@ describe("the changes it makes", () => {
             const around = surroundings(dir);
             expect(await main(["shop.acme-store.com"], around), what).toBe(1);
             expect(around.lines.join("\n"), what).toContain(`Stopped: ${said}`);
-            expect(around.lines.join("\n"), what).toContain("Install @cantic/decoy there first, and run this again.");
+            expect(around.lines.join("\n"), what).toContain("Install @cantic/maze there first, and run this again.");
             expect([around.calls, around.ran, fs.readdirSync(dir).sort()], what).toEqual([[], [], [...new Set(Object.keys(before).map((one) => one.split("/")[0]))].sort()]);
             // Whoever put the package in means it.
-            expect(detect(project({ ...before, "package.json": JSON.stringify({ dependencies: { ...dependencies, "@cantic/decoy": VERSION }, scripts }) })).action, what).toBe("manual");
+            expect(detect(project({ ...before, "package.json": JSON.stringify({ dependencies: { ...dependencies, "@cantic/maze": VERSION }, scripts }) })).action, what).toBe("manual");
         }
         const served: Record<string, unknown>[] = [
             { devDependencies: { vite: "7" }, dependencies: { fastify: "5" } },
             { devDependencies: { vite: "7" }, dependencies: { "@hono/node-server": "1" } },
             { devDependencies: { vite: "7" }, scripts: { start: "NODE_ENV=production node server.js" } },
-            { devDependencies: { vite: "7" }, dependencies: { "@cantic/decoy": VERSION } },
+            { devDependencies: { vite: "7" }, dependencies: { "@cantic/maze": VERSION } },
             { dependencies: { koa: "3" } },
         ];
         for (const files of served) {
@@ -894,9 +917,8 @@ describe("the changes it makes", () => {
             expect(await main(["shop.acme-store.com"], around), JSON.stringify(files)).toBe(0);
             const said = around.lines.join("\n");
             expect(said).toContain("  1. Because it is not certain which of your files starts the server, nothing was edited. Put this into the file that starts your server, below what it loads:");
-            // Nothing connects by itself as long as nobody has put it in.
-            expect(said).toContain("Nothing of the plugin runs until the steps above are done. Then it connects by itself.");
-            expect(said).not.toContain("once your website is live with this change");
+            // The service is not told that the plugin is in, as long as nobody has put it there: the private page goes on saying how.
+            expect(around.calls.at(-1)).toMatchObject({ method: "GET", isInstalled: false });
         }
         for (const [dependencies, more] of [
             [{ astro: "7", "@astrojs/node": "11" }, { "astro.config.mjs": 'export default defineConfig({ output: "server", adapter: node({ mode: "standalone" }) });\n' }],
@@ -935,7 +957,7 @@ describe("the changes it makes", () => {
         ]) {
             expect(() => detect(at(settings)), settings).toThrow("This website lives under /docs of a larger one (basePath). The plugin only works on a website that has its address to itself, so nothing was changed.");
             // There it never sees anything, whoever put it in.
-            expect(() => detect(at(settings, { "@cantic/decoy": VERSION })), settings).toThrow("lives under /docs");
+            expect(() => detect(at(settings, { "@cantic/maze": VERSION })), settings).toThrow("lives under /docs");
         }
         for (const settings of [
             'const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "/docs";\nexport default { basePath };',
@@ -945,9 +967,9 @@ describe("the changes it makes", () => {
             'const nextConfig = {};\nif (isLive) nextConfig.basePath = prefix;\nexport default nextConfig;',
         ]) {
             expect(() => detect(at(settings)), settings).toThrow(
-                /^This website may live under a path of a larger one: what basePath is in next\.config\.mjs only shows once it is built\. The plugin only works on a website that has its address to itself, so nothing was changed\.\nIs it empty where your website runs\? Install @cantic\/decoy there first, and run this again\.$/,
+                /^This website may live under a path of a larger one: what basePath is in next\.config\.mjs only shows once it is built\. The plugin only works on a website that has its address to itself, so nothing was changed\.\nIs it empty where your website runs\? Install @cantic\/maze there first, and run this again\.$/,
             );
-            expect(detect(at(settings, { "@cantic/decoy": VERSION })).action, settings).toBe("create");
+            expect(detect(at(settings, { "@cantic/maze": VERSION })).action, settings).toBe("create");
         }
         for (const settings of [
             "export default { basePath: undefined };",
@@ -985,7 +1007,7 @@ describe("the changes it makes", () => {
             expect(detect(project({ ...files, "server.js": server })).action, server).toBe("create");
         }
         // Whoever put the package in knows better, and it goes out again wherever it is.
-        expect(detect(project({ ...files, "package.json": pkg({ next: "16.0.0", "@cantic/decoy": VERSION }) })).action).toBe("create");
+        expect(detect(project({ ...files, "package.json": pkg({ next: "16.0.0", "@cantic/maze": VERSION }) })).action).toBe("create");
         expect(detect(dir, false).action).toBe("create");
     });
 
@@ -1012,7 +1034,7 @@ describe("the changes it makes", () => {
 });
 
 describe("a website on any other server in Node.js", () => {
-    const LINE = 'import("@cantic/decoy/start").catch(console.error); // Cantic Decoy: in front of this server';
+    const LINE = 'import("@cantic/maze/start").catch(console.error); // Cantic Maze: in front of this server';
     const NEEDS = "The package has to be in node_modules where this runs: without it Node does not start your website.";
     const MAIN = 'import { NestFactory } from "@nestjs/core";\nimport { AppModule } from "./app.module";\n\nasync function bootstrap() {\n    const app = await NestFactory.create(AppModule);\n    await app.listen(3000);\n}\nbootstrap();\n';
     const manifest = (scripts: Record<string, string>, deps: Record<string, string> = { koa: "3" }, more = {}) => JSON.stringify({ name: "shop", scripts, dependencies: deps, ...more }, null, 2);
@@ -1033,7 +1055,7 @@ describe("a website on any other server in Node.js", () => {
         expect([file(dir, "package.json"), file(dir, "Dockerfile")]).toEqual([files["package.json"], files.Dockerfile]);
         expect(said).not.toContain("--import");
         expect(said).not.toContain("Dockerfile");
-        expect(said).toContain("It connects by itself once your website is live with this change.");
+        expect(around.calls.at(-1)).toMatchObject({ method: "GET", isInstalled: true });
         for (const args of [["shop.acme-store.com"], ["update"]]) {
             const again = surroundings(dir);
             expect(await main(args, again)).toBe(0);
@@ -1047,9 +1069,9 @@ describe("a website on any other server in Node.js", () => {
     it("is written in the file's own way, and any way to write that line is taken out of it again", async () => {
         const js = manifest({ start: "node server.js" });
         for (const [before, after] of [
-            ["#!/usr/bin/env node\n'use strict'\nconst Koa = require('koa')\nnew Koa().listen(80)\n", "#!/usr/bin/env node\n'use strict'\nimport('@cantic/decoy/start').catch(console.error) // Cantic Decoy: in front of this server\nconst Koa = require('koa')\nnew Koa().listen(80)\n"],
+            ["#!/usr/bin/env node\n'use strict'\nconst Koa = require('koa')\nnew Koa().listen(80)\n", "#!/usr/bin/env node\n'use strict'\nimport('@cantic/maze/start').catch(console.error) // Cantic Maze: in front of this server\nconst Koa = require('koa')\nnew Koa().listen(80)\n"],
             // Without a semicolon the bracket would belong to the line above it.
-            ["import Koa from 'koa'\n\n(async () => new Koa().listen(80))()\n", "import Koa from 'koa'\nimport('@cantic/decoy/start').catch(console.error); // Cantic Decoy: in front of this server\n\n(async () => new Koa().listen(80))()\n"],
+            ["import Koa from 'koa'\n\n(async () => new Koa().listen(80))()\n", "import Koa from 'koa'\nimport('@cantic/maze/start').catch(console.error); // Cantic Maze: in front of this server\n\n(async () => new Koa().listen(80))()\n"],
         ]) {
             const dir = project({ "package.json": js, "server.js": before });
             await main(["shop.acme-store.com"], surroundings(dir));
@@ -1059,14 +1081,14 @@ describe("a website on any other server in Node.js", () => {
             expect(file(dir, "server.js")).toBe(before);
         }
         const rest = 'const Koa = require("koa");\nnew Koa().listen(80);\n';
-        for (const line of ['import "@cantic/decoy/start";', "import '@cantic/decoy/start' // first", 'require("@cantic/decoy/start");', 'void import("@cantic/decoy/start");', 'await import("@cantic/decoy/start");', 'import("@cantic/decoy/start").catch(\n    console.error,\n);']) {
-            const dir = project({ "package.json": manifest({ start: "node server.js" }, { koa: "3", "@cantic/decoy": VERSION }), "server.js": `${line}\n${rest}` });
+        for (const line of ['import "@cantic/maze/start";', "import '@cantic/maze/start' // first", 'require("@cantic/maze/start");', 'void import("@cantic/maze/start");', 'await import("@cantic/maze/start");', 'import("@cantic/maze/start").catch(\n    console.error,\n);']) {
+            const dir = project({ "package.json": manifest({ start: "node server.js" }, { koa: "3", "@cantic/maze": VERSION }), "server.js": `${line}\n${rest}` });
             expect(detect(dir), line).toMatchObject({ action: "already", file: "server.js" });
             await main(["remove"], surroundings(dir));
             expect(file(dir, "server.js"), line).toBe(rest);
         }
         // Not one that is part of something else, nor one that is only noted.
-        const theirs = `if (isLive) import("@cantic/decoy/start");\n// import("@cantic/decoy/start").catch(console.error);\n${rest}`;
+        const theirs = `if (isLive) import("@cantic/maze/start");\n// import("@cantic/maze/start").catch(console.error);\n${rest}`;
         const kept = project({ "package.json": js, "server.js": theirs });
         await main(["remove"], surroundings(kept));
         expect(file(kept, "server.js")).toBe(theirs);
@@ -1126,29 +1148,29 @@ describe("a website on any other server in Node.js", () => {
             const all = around.lines.join("\n");
             // Nobody is given that word without what it needs.
             expect(all.split("--import").length - 1).toBeLessThanOrEqual(all.split(NEEDS).length - 1);
-            expect(all).toContain("Nothing of the plugin runs until the steps above are done.");
+            expect(around.calls.at(-1)).toMatchObject({ method: "GET", isInstalled: false });
             return all;
         };
-        const ways = (file: string) => `     Or have Node load it before your code. ${NEEDS}\n       node --import @cantic/decoy/start ${file}\n`;
-        expect(await said({ koa: "3" })).toContain(`  1. Because it is not certain which of your files starts the server, nothing was edited. Put this into the file that starts your server, below what it loads:\n       import("@cantic/decoy/start").catch(console.error);\n${ways("<the file that starts your server>")}`);
-        expect(await said({ nuxt: "4" })).toContain(`  1. Because Nuxt makes the server when it builds your website, nothing was edited. Make a file server/plugins/decoy.ts of these lines:\n       import("@cantic/decoy/start").catch(console.error);\n\n       export default defineNitroPlugin(() => undefined);\n${ways(".output/server/index.mjs")}`);
-        expect(await said({ "@sveltejs/kit": "3", "@sveltejs/adapter-node": "6" })).toContain(`Put this into src/hooks.server.ts, or make that file of it:\n       import("@cantic/decoy/start").catch(console.error);\n${ways("build")}`);
-        expect(await said({ astro: "7", "@astrojs/node": "11" }, { "astro.config.mjs": "export default { adapter: node() };\n" })).toContain(`Have Node load the plugin before your code. ${NEEDS}\n       node --import @cantic/decoy/start dist/server/entry.mjs\n`);
+        const ways = (file: string) => `     Or have Node load it before your code. ${NEEDS}\n       node --import @cantic/maze/start ${file}\n`;
+        expect(await said({ koa: "3" })).toContain(`  1. Because it is not certain which of your files starts the server, nothing was edited. Put this into the file that starts your server, below what it loads:\n       import("@cantic/maze/start").catch(console.error);\n${ways("<the file that starts your server>")}`);
+        expect(await said({ nuxt: "4" })).toContain(`  1. Because Nuxt makes the server when it builds your website, nothing was edited. Make a file server/plugins/maze.ts of these lines:\n       import("@cantic/maze/start").catch(console.error);\n\n       export default defineNitroPlugin(() => undefined);\n${ways(".output/server/index.mjs")}`);
+        expect(await said({ "@sveltejs/kit": "3", "@sveltejs/adapter-node": "6" })).toContain(`Put this into src/hooks.server.ts, or make that file of it:\n       import("@cantic/maze/start").catch(console.error);\n${ways("build")}`);
+        expect(await said({ astro: "7", "@astrojs/node": "11" }, { "astro.config.mjs": "export default { adapter: node() };\n" })).toContain(`Have Node load the plugin before your code. ${NEEDS}\n       node --import @cantic/maze/start dist/server/entry.mjs\n`);
         const worker = await said({ hono: "5", wrangler: "4" });
-        expect(worker).toContain("  1. Because this is not a kind of website the installer sets up by itself yet, nothing was edited. Where your Worker is the website itself, put the plugin around its answers, in place of export default app:\n       import { withDecoy } from \"@cantic/decoy/cloudflare\";\n");
+        expect(worker).toContain("  1. Because this is not a kind of website the installer sets up by itself yet, nothing was edited. Where your Worker is the website itself, put the plugin around its answers, in place of export default app:\n       import { withMaze } from \"@cantic/maze/cloudflare\";\n");
         expect(worker).toContain("npx wrangler secret put CANTIC_SITE_KEY");
         expect(worker).not.toContain("--import");
     });
 
     it("is told the lines of Express where it is one, and its file cannot be picked out", async () => {
         const app = 'const express = require("express");\nconst app = express();\napp.listen(80);\n';
-        for (const [more, load] of [[{}, 'const { decoyNode } = require("@cantic/decoy/node");'], [{ type: "module" }, 'import { decoyNode } from "@cantic/decoy/node";']] as [object, string][]) {
+        for (const [more, load] of [[{}, 'const { mazeNode } = require("@cantic/maze/node");'], [{ type: "module" }, 'import { mazeNode } from "@cantic/maze/node";']] as [object, string][]) {
             const dir = project({ "package.json": manifest({ dev: "node app.js" }, { express: "5" }, more), "app.js": app, "server.js": app });
             const around = surroundings(dir);
             expect(await main(["shop.acme-store.com"], around)).toBe(0);
             const all = around.lines.join("\n");
-            expect(all).toContain(`  1. Because the file that starts your server could not be picked out with certainty, nothing was edited. In the file where you call express(), add right after it:\n       app.use(decoyNode());\n     and at the top:\n       ${load}\n`);
-            expect(all).not.toContain("@cantic/decoy/start");
+            expect(all).toContain(`  1. Because the file that starts your server could not be picked out with certainty, nothing was edited. In the file where you call express(), add right after it:\n       app.use(mazeNode());\n     and at the top:\n       ${load}\n`);
+            expect(all).not.toContain("@cantic/maze/start");
             expect([file(dir, "app.js"), file(dir, "server.js")]).toEqual([app, app]);
         }
     });
@@ -1160,7 +1182,7 @@ describe("a website on any other server in Node.js", () => {
         const dir = project({ ...files, "node_modules/@react-router/serve/package.json": serve("bin.js") });
         const around = surroundings(dir);
         await main(["shop.acme-store.com"], around);
-        const command = (bin: string) => `node --import=@cantic/decoy/start ./node_modules/@react-router/serve/${bin} ./build/server/index.js`;
+        const command = (bin: string) => `node --import=@cantic/maze/start ./node_modules/@react-router/serve/${bin} ./build/server/index.js`;
         const now = (bin: string) => files["package.json"].replace(start, command(bin));
         expect(file(dir, "package.json")).toBe(now("bin.js"));
         expect(around.lines.join("\n")).toContain('Changed package.json: "start" loads the plugin before the server.');
@@ -1178,7 +1200,7 @@ describe("a website on any other server in Node.js", () => {
         // In a repository of several packages it may lie at the top.
         const top = project({ "package.json": JSON.stringify({ workspaces: ["apps/*"] }), "node_modules/@react-router/serve/package.json": serve("./bin.js"), "apps/web/package.json": files["package.json"] });
         await main(["shop.acme-store.com"], surroundings(path.join(top, "apps/web")));
-        expect(file(top, "apps/web/package.json")).toContain("node --import=@cantic/decoy/start ../../node_modules/@react-router/serve/bin.js ./build/server/index.js");
+        expect(file(top, "apps/web/package.json")).toContain("node --import=@cantic/maze/start ../../node_modules/@react-router/serve/bin.js ./build/server/index.js");
         // With no folder for it there is nothing to name.
         expect(detect(project(files)).action).toBe("manual");
     });
@@ -1187,32 +1209,32 @@ describe("a website on any other server in Node.js", () => {
         const n8n = { "node_modules/n8n/package.json": JSON.stringify({ name: "n8n", bin: { n8n: "./bin/n8n" } }) };
         const scripted = project({ "package.json": manifest({ start: "N8N_PORT=80 n8n start" }, { n8n: "2" }), ...n8n });
         await main(["shop.acme-store.com"], surroundings(scripted));
-        expect(file(scripted, "package.json")).toContain('"start": "N8N_PORT=80 node --import=@cantic/decoy/start ./node_modules/n8n/bin/n8n start"');
+        expect(file(scripted, "package.json")).toContain('"start": "N8N_PORT=80 node --import=@cantic/maze/start ./node_modules/n8n/bin/n8n start"');
         await main(["remove"], surroundings(scripted));
         expect(file(scripted, "package.json")).toBe(manifest({ start: "N8N_PORT=80 n8n start" }, { n8n: "2" }));
         // As npm leaves a folder in which somebody only installed it.
         const alone = surroundings(project({ "package.json": '{ "dependencies": { "n8n": "2" } }', ...n8n }));
         expect(await main(["shop.acme-store.com"], alone)).toBe(0);
-        expect(alone.lines.join("\n")).toContain(`  1. Because the whole server is n8n, and none of it is in your code, nothing was edited. Have Node load the plugin before it. ${NEEDS}\n       node --import @cantic/decoy/start ./node_modules/n8n/bin/n8n start\n`);
+        expect(alone.lines.join("\n")).toContain(`  1. Because the whole server is n8n, and none of it is in your code, nothing was edited. Have Node load the plugin before it. ${NEEDS}\n       node --import @cantic/maze/start ./node_modules/n8n/bin/n8n start\n`);
     });
 
     it("keeps the package as long as something of its owner's still has Node load it: without it nothing would start there", async () => {
         const docker = 'FROM node:24\nCMD ["node", "server.js"]\n';
-        const files = { "package.json": manifest({ start: "node server.js" }, { koa: "3", "@cantic/decoy": VERSION }), "server.js": "new Koa().listen(80);\n" };
-        const dir = project({ ...files, Dockerfile: docker.replace('"node", ', '"node", "--import", "@cantic/decoy/start", ') });
+        const files = { "package.json": manifest({ start: "node server.js" }, { koa: "3", "@cantic/maze": VERSION }), "server.js": "new Koa().listen(80);\n" };
+        const dir = project({ ...files, Dockerfile: docker.replace('"node", ', '"node", "--import", "@cantic/maze/start", ') });
         const left = surroundings(dir);
         expect(await main(["remove"], left)).toBe(0);
-        expect(left.lines.join("\n")).toContain("Dockerfile still names @cantic/decoy, in lines of your own. Take those out.");
+        expect(left.lines.join("\n")).toContain("Dockerfile still names @cantic/maze, in lines of your own. Take those out.");
         expect(left.ran).toEqual([]);
         fs.writeFileSync(path.join(dir, "Dockerfile"), docker);
         const gone = surroundings(dir);
         await main(["remove"], gone);
-        expect(gone.ran.map(({ command, args }) => `${command} ${args.join(" ")}`)).toEqual(["npm uninstall @cantic/decoy"]);
+        expect(gone.ran.map(({ command, args }) => `${command} ${args.join(" ")}`)).toEqual(["npm uninstall @cantic/maze"]);
     });
 
     it("is left as it is where the plugin is in its code, and where Node.js is too old for it", async () => {
         const scripts = { start: "node server.js" };
-        const own = project({ "package.json": manifest(scripts), "server.js": 'const { decoyNode } = require("@cantic/decoy/node");\nconst decoy = decoyNode();\n' });
+        const own = project({ "package.json": manifest(scripts), "server.js": 'const { mazeNode } = require("@cantic/maze/node");\nconst plugin = mazeNode();\n' });
         expect(detect(own)).toMatchObject({ kind: "unknown", action: "already", file: "server.js" });
         const server = { "server.js": "new Koa().listen(80);\n" };
         for (const [name, content, called] of [[".nvmrc", "v18.12.0\n", "18"], [".node-version", "16\n", "16"], ["Dockerfile", "FROM --platform=linux/amd64 node:18-alpine AS base\n", "18"]]) {
@@ -1237,9 +1259,9 @@ describe("the site key and the website's repository", () => {
     };
     /** Sets a website up, commits all there is, and gives what the repository has of the key. */
     const committed = async (dir: string, asks = true) => {
-        const around = surroundings(dir);
+        const around = surroundings(dir, OWN_SERVICE);
         around.git = asks ? (args, cwd) => git(args, cwd).status : () => null;
-        expect(await main(["shop.acme-store.com"], around)).toBe(0);
+        expect(await main(["shop.acme-store.com", ...AT_OWN], around)).toBe(0);
         git(["add", "-A"], dir);
         git(["commit", "-qm", "with the plugin"], dir);
         return { said: around.lines.join("\n"), has: git(["grep", "-l", KEY, "HEAD"], dir).stdout.trim() };
@@ -1288,9 +1310,9 @@ describe("setting a website up", () => {
         // npm is told to keep its advice about other packages to itself.
         expect(around.ran).toEqual([{ command: "npm", args: ["install", SPEC, "--no-audit", "--no-fund"], cwd: dir, isLast: true }]);
         expect(file(dir, "proxy.ts")).toBe(nextFile("proxy"));
-        expect(file(dir, ".env.local")).toBe(`CANTIC_SITE_KEY=${KEY}\n`);
-        expect(file(dir, ".gitignore")).toBe("node_modules\n# Cantic Decoy: the site key stays out of the repository.\n.env.local\n");
-        expect(fs.statSync(path.join(dir, ".env.local")).mode & 0o777).toBe(0o600);
+        // There is no secret in the folder, and so nothing to keep out of the repository, and nothing to carry anywhere.
+        expect(fs.readdirSync(dir).sort()).toEqual([".gitignore", "app", "package.json", "proxy.ts", "tsconfig.json"]);
+        expect(file(dir, ".gitignore")).toBe("node_modules\n");
 
         const said = around.lines.join("\n");
         expect(said).toContain("No account needed");
@@ -1299,23 +1321,25 @@ describe("setting a website up", () => {
         expect(said).toContain(OWNER);
         expect(around.calls.at(-1)).toMatchObject({ url: `${DEFAULT_ENDPOINT}/v1/check`, auth: `Bearer ${KEY}` });
 
-        // What is left is one short numbered list: the key at the host, then going live.
-        expect(said).toContain("2 STEPS LEFT:");
-        expect(said).toContain(`  1. Add the key where your website is hosted, if the host keeps settings separately (Vercel, Netlify, Docker and the like):\n       CANTIC_SITE_KEY=${KEY}`);
-        expect(said).toContain("On Vercel that is here: https://vercel.com/d?to=%2F%5Bteam%5D%2F%5Bproject%5D%2Fsettings%2Fenvironment-variables");
-        expect(said).toContain("  2. Put your website live the way you always do.");
+        // What is left is one step, and nothing of a key.
+        expect(said).toContain("ONE STEP LEFT:");
+        expect(said).toContain(" your website the way you always do. That is all: there is no key to set. It does nothing before that. Your private page says by itself once it is connected.");
+        expect(said).not.toContain(KEY);
+        expect(said).not.toContain("CANTIC_SITE_KEY");
         expect(said).not.toContain("CANTIC_ENDPOINT");
 
         // A website that was only just set up is not connected, and that is not said as a problem.
         expect(said).not.toContain("Not connected yet");
-        expect(said).toContain("It connects by itself once your website is live with this change.");
-        expect(around.lines.at(-1)).toBe(`To be told when it is connected: ${RUN} check --wait\nTo take it all out again: ${RUN} remove`);
+        expect(around.calls.at(-1)).toMatchObject({ method: "GET", isInstalled: true });
+        expect(said).toContain(`To take it all out again: ${RUN} remove`);
+        // Whoever looks at a terminal looks at its end: what is left to do stands there.
+        expect(around.lines.at(-1)).toMatch(/^  1\. (?:Commit what changed|Deploy)/);
         expect(said).not.toMatch(BY_ADDRESS);
     });
 
     it("comes from the public registry, this very version, and from a service of one's own only where that is meant", async () => {
         expect(specAt("https://maze.cantic.ai/")).toBe(SPEC);
-        expect(specAt("http://127.0.0.1:8787")).toBe(`http://127.0.0.1:8787/pkg/decoy-${VERSION}.tgz`);
+        expect(specAt("http://127.0.0.1:8787")).toBe(`http://127.0.0.1:8787/pkg/maze-${VERSION}.tgz`);
         expect(USAGE).not.toMatch(BY_ADDRESS);
         expect(USAGE).toContain(`${RUN} <your website's address>`);
 
@@ -1334,14 +1358,14 @@ describe("setting a website up", () => {
         const elsewhere = project({ "package.json": pkg({ next: "16.2.7" }), "yarn.lock": "" });
         const other = surroundings(elsewhere, "http://127.0.0.1:8787");
         expect(await main(["init", "--key", KEY, "--endpoint", "http://127.0.0.1:8787"], other)).toBe(0);
-        expect(other.ran[0].args).toEqual(["add", `@cantic/decoy@http://127.0.0.1:8787/pkg/decoy-${VERSION}.tgz`]);
-        expect(other.lines.at(-1)).toContain(`npx -y http://127.0.0.1:8787/pkg/decoy-${VERSION}.tgz check --wait`);
+        expect(other.ran[0].args).toEqual(["add", `@cantic/maze@http://127.0.0.1:8787/pkg/maze-${VERSION}.tgz`]);
+        expect(other.lines.join("\n")).toContain(`npx -y http://127.0.0.1:8787/pkg/maze-${VERSION}.tgz remove`);
 
         // Whoever asks for another one gets that.
         const asked = project({ "package.json": pkg({ next: "16.2.7" }) });
         const named = surroundings(asked);
-        expect(await main(["init", "shop.acme-store.com", "--package", "@cantic/decoy@next"], named)).toBe(0);
-        expect(named.ran[0].args.slice(0, 2)).toEqual(["install", "@cantic/decoy@next"]);
+        expect(await main(["init", "shop.acme-store.com", "--package", "@cantic/maze@next"], named)).toBe(0);
+        expect(named.ran[0].args.slice(0, 2)).toEqual(["install", "@cantic/maze@next"]);
     });
 
     it("says so at once when the website is already connected", async () => {
@@ -1354,6 +1378,64 @@ describe("setting a website up", () => {
         expect(said).not.toContain("It connects by itself");
     });
 
+    it("saves the key and says where it goes where the maze service is one of somebody's own", async () => {
+        const dir = project({ "package.json": pkg({ next: "16.2.7" }), "tsconfig.json": "{}", "app/page.tsx": "", ".gitignore": "node_modules\n" });
+        const around = surroundings(dir, OWN_SERVICE);
+        expect(await main(["shop.acme-store.com", ...AT_OWN], around)).toBe(0);
+        expect(file(dir, "proxy.ts")).toBe(wiring.nextFile("proxy"));
+        expect(file(dir, ".env.local")).toBe(`CANTIC_SITE_KEY=${KEY}\nCANTIC_ENDPOINT=${OWN_SERVICE}\n`);
+        expect(file(dir, ".gitignore")).toBe("node_modules\n# Cantic Maze: the site key stays out of the repository.\n.env.local\n");
+        expect(fs.statSync(path.join(dir, ".env.local")).mode & 0o777).toBe(0o600);
+        const said = around.lines.join("\n");
+        expect(said).toContain("2 STEPS LEFT:");
+        expect(said).toContain(`  1. Add this setting where your website is hosted. On Vercel, Netlify, Render, Railway and most others it goes under Environment Variables, and on a server of your own into its .env.local:\n       CANTIC_SITE_KEY=${KEY}`);
+        expect(said).toContain("On Vercel that is here: https://vercel.com/d?to=%2F%5Bteam%5D%2F%5Bproject%5D%2Fsettings%2Fenvironment-variables");
+        expect(said).toContain(" your website the way you always do. It does nothing before that. Your private page says by itself once it is connected.");
+    });
+
+    it("signs a website up by the address that it sends its visitors to", async () => {
+        const signed = async (typed: string, leadsTo?: string) => {
+            const around = surroundings(project({ "package.json": pkg({ next: "16.2.7" }) }));
+            around.leadsTo = leadsTo;
+            await main([typed], around);
+            return { site: (around.calls[0]?.body as { site: string }).site, said: around.lines.join("\n") };
+        };
+        const moved = await signed("acme-store.com", "https://www.acme-store.com/en");
+        expect(moved.site).toBe("https://www.acme-store.com");
+        expect(moved.said).toContain("acme-store.com sends its visitors on to www.acme-store.com, so that is your website's address.");
+        expect((await signed("https://www.acme-store.com", "https://acme-store.com/")).site).toBe("https://acme-store.com");
+        // The very same line once more signs nobody up again.
+        const dir = project({ "package.json": pkg({ next: "16.2.7" }) });
+        for (const round of [1, 2]) {
+            const around = surroundings(dir);
+            const usual = around.fetch;
+            around.leadsTo = "https://www.acme-store.com/";
+            around.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+                const answer = await usual(input, init);
+                return String(input).endsWith("/v1/sites") ? Response.json({ ...((await answer.json()) as object), site: "https://www.acme-store.com" }) : answer;
+            }) as typeof fetch;
+            expect(await main(["acme-store.com"], around)).toBe(0);
+            expect(around.calls.filter(({ url }) => url.endsWith("/v1/sites")), `round ${round}`).toHaveLength(round === 1 ? 1 : 0);
+        }
+        // Anything else only its owner can mean, or not.
+        for (const [typed, leadsTo] of [["acme-store.com", "https://acme-store.com/home"], ["acme-store.com", "https://login.provider.com/"], ["acme-store.com", "http://www.acme-store.com/"], ["acme-store.com", undefined]] as [string, string | undefined][]) {
+            expect((await signed(typed, leadsTo)).site, String(leadsTo)).toBe(typed);
+        }
+    });
+
+    it("prints the one setting where the website's folder says that it runs in many copies", async () => {
+        for (const sign of [".vercel/project.json", "vercel.json", "netlify.toml"]) {
+            const around = surroundings(project({ "package.json": pkg({ next: "16.2.7" }), [sign]: "" }));
+            expect(await main(["shop.acme-store.com"], around), sign).toBe(0);
+            const said = around.lines.join("\n");
+            expect(said, sign).toContain("2 STEPS LEFT:");
+            expect(said, sign).toContain(`CANTIC_SITE_KEY=${KEY}`);
+            expect(said, sign).not.toContain("there is no key to set");
+            // It is printed, and saved nowhere in the folder.
+            expect(fs.readdirSync(around.cwd).filter((name) => name.startsWith(".env"))).toEqual([]);
+        }
+    });
+
     it("still finishes when the service cannot be asked at the end", async () => {
         const dir = project({ "package.json": pkg({ next: "16.2.7" }) });
         const around = surroundings(dir);
@@ -1361,7 +1443,7 @@ describe("setting a website up", () => {
         around.fetch = ((input: RequestInfo | URL, init?: RequestInit) => (String(input).endsWith("/v1/check") ? Promise.reject(new Error("offline")) : usual(input, init))) as typeof fetch;
         expect(await main(["init", "shop.acme-store.com"], around)).toBe(0);
         const said = around.lines.join("\n");
-        expect(said).toContain("2 STEPS LEFT:");
+        expect(said).toContain("ONE STEP LEFT:");
         expect(said).toContain("could not be reached");
     });
 
@@ -1369,9 +1451,9 @@ describe("setting a website up", () => {
         const dir = project({ "package.json": pkg({ next: "16.2.7" }), ".gitignore": ".env*\n" });
         await main(["init", "shop.acme-store.com"], surroundings(dir));
         const lies = (version: string) => {
-            fs.writeFileSync(path.join(dir, "package.json"), pkg({ next: "16.2.7", "@cantic/decoy": version }));
-            fs.mkdirSync(path.join(dir, "node_modules/@cantic/decoy"), { recursive: true });
-            fs.writeFileSync(path.join(dir, "node_modules/@cantic/decoy/package.json"), JSON.stringify({ version }));
+            fs.writeFileSync(path.join(dir, "package.json"), pkg({ next: "16.2.7", "@cantic/maze": version }));
+            fs.mkdirSync(path.join(dir, "node_modules/@cantic/maze"), { recursive: true });
+            fs.writeFileSync(path.join(dir, "node_modules/@cantic/maze/package.json"), JSON.stringify({ version }));
         };
         // Another version is not this one: what the installer's files load may not be in it, and the website would not build.
         lies("0.2.0");
@@ -1383,7 +1465,7 @@ describe("setting a website up", () => {
         expect(await main(["init", "shop.acme-store.com", "--key", KEY], again)).toBe(0);
         expect(again.ran).toEqual([]);
         expect(again.calls.map((call) => call.url)).toEqual([`${DEFAULT_ENDPOINT}/v1/check`]);
-        expect(file(dir, ".env.local")).toBe(`CANTIC_SITE_KEY=${KEY}\n`);
+        expect(file(dir, "proxy.js")).toBe(nextFile("proxy"));
         expect(file(dir, ".gitignore")).toBe(".env*\n");
         expect(again.lines.join("\n")).toContain("proxy.js already has the plugin.");
     });
@@ -1393,32 +1475,49 @@ describe("setting a website up", () => {
         const around = surroundings(dir, "http://127.0.0.1:8787");
         expect(await main(["init", "shop.acme-store.com", "--endpoint", "http://127.0.0.1:8787/"], around)).toBe(0);
         expect(around.calls[0].url).toBe("http://127.0.0.1:8787/v1/sites");
-        expect(around.ran[0]).toEqual({ command: "pnpm", args: ["add", `http://127.0.0.1:8787/pkg/decoy-${VERSION}.tgz`], cwd: dir, isLast: true });
+        expect(around.ran[0]).toEqual({ command: "pnpm", args: ["add", `http://127.0.0.1:8787/pkg/maze-${VERSION}.tgz`], cwd: dir, isLast: true });
         expect(file(dir, ".env.local")).toBe(`CANTIC_SITE_KEY=${KEY}\nCANTIC_ENDPOINT=http://127.0.0.1:8787\n`);
         // Both settings are named for the host, since the website needs both there.
         expect(around.lines.join("\n")).toContain(`       CANTIC_SITE_KEY=${KEY}\n       CANTIC_ENDPOINT=http://127.0.0.1:8787`);
     });
 
-    it("adds one line to an Express server and says the key must be set where it runs", async () => {
+    it("adds one line to an Express server, and the website's number to its package.json", async () => {
         const dir = project({ "package.json": pkg({ express: "5" }), "server.js": 'const express = require("express");\nconst app = express();\napp.listen(3000);\n' });
         const around = surroundings(dir);
         expect(await main(["init", "shop.acme-store.com"], around)).toBe(0);
-        expect(file(dir, "server.js")).toContain("app.use(decoyNode()); // Cantic Decoy: must stay first");
-        expect(file(dir, ".env")).toBe(`CANTIC_SITE_KEY=${KEY}\n`);
+        expect(file(dir, "server.js")).toContain("app.use(mazeNode()); // Cantic Maze: must stay first");
+        expect(JSON.parse(file(dir, "package.json"))).toMatchObject({ cantic: { site: NUMBER } });
+        expect(fs.readdirSync(dir).sort()).toEqual(["package.json", "server.js"]);
+        const said = around.lines.join("\n");
+        expect(said).toContain("Added the website's number to package.json. It is no secret: with it your live website gets its key by itself.");
+        expect(said).toContain("ONE STEP LEFT:");
+        expect(said).not.toContain(KEY);
+        // Once more, and nothing is there twice.
+        const before = file(dir, "package.json");
+        await main(["update"], surroundings(dir));
+        expect(file(dir, "package.json")).toBe(before);
+    });
+
+    it("says that the key must be set where an Express server runs that a service of somebody's own guards", async () => {
+        const dir = project({ "package.json": pkg({ express: "5" }), "server.js": 'const express = require("express");\nconst app = express();\napp.listen(3000);\n' });
+        const around = surroundings(dir, OWN_SERVICE);
+        expect(await main(["init", "shop.acme-store.com", ...AT_OWN], around)).toBe(0);
+        expect(file(dir, ".env")).toBe(`CANTIC_SITE_KEY=${KEY}\nCANTIC_ENDPOINT=${OWN_SERVICE}\n`);
+        expect(JSON.parse(file(dir, "package.json"))).not.toHaveProperty("cantic");
         const said = around.lines.join("\n");
         expect(said).toContain("2 STEPS LEFT:");
         expect(said).toContain(`  1. Your website does not read .env by itself. Where it runs, set:\n       CANTIC_SITE_KEY=${KEY}`);
-        expect(said).toContain("  2. Put your website live the way you always do.");
+        expect(said).toContain(" your website the way you always do. It does nothing before that. Your private page says by itself once it is connected.");
         expect(said).not.toContain("vercel.com");
     });
 
     it("leaves Vercel out of it for an Express server that reads its settings file", async () => {
         const dir = project({ "package.json": pkg({ express: "5", dotenv: "16" }), "server.js": 'const express = require("express");\nconst app = express();\napp.listen(3000);\n' });
-        const around = surroundings(dir);
-        expect(await main(["init", "shop.acme-store.com"], around)).toBe(0);
+        const around = surroundings(dir, OWN_SERVICE);
+        expect(await main(["init", "shop.acme-store.com", ...AT_OWN], around)).toBe(0);
         const said = around.lines.join("\n");
         expect(said).toContain("2 STEPS LEFT:");
-        expect(said).toContain(`  1. Add the key where your website is hosted, if the host keeps settings separately (Vercel, Netlify, Docker and the like):\n       CANTIC_SITE_KEY=${KEY}`);
+        expect(said).toContain(`  1. Add this setting where your website is hosted. On Vercel, Netlify, Render, Railway and most others it goes under Environment Variables, and on a server of your own into its .env:\n       CANTIC_SITE_KEY=${KEY}`);
         expect(said).not.toContain("vercel.com");
     });
 
@@ -1517,9 +1616,9 @@ describe("setting a website up", () => {
         it("names the addresses of the website's own file below its own, and has the plugin see to it that they are the same still", () => {
             const [START, REST, FILES] = ['"/"', '"/((?!_next/static|_next/image).*)"', String.raw`"/_next/static/(.*\\.map)"`];
             const left = (source: string) => /\{ source: "\/", (missing: .*) \},\n.*\{ source: "\/", (missing: .*) \},\n/.exec(LIVE.usual)?.slice(1).map((missing) => `        { source: ${source}, ${missing} },\n`).join("");
-            expect(frontFor("middleware.js", "middleware.site.js", 'export function middleware() {}\nexport const config = { matcher: ["/account/:path*", { source: "/plain/:path*" }] };\n', true)).toBe(`// Cantic Decoy stands in front of this website's own middleware, which is in middleware.site.js now, just as it was.
+            expect(frontFor("middleware.js", "middleware.site.js", 'export function middleware() {}\nexport const config = { matcher: ["/account/:path*", { source: "/plain/:path*" }] };\n', true)).toBe(`// Cantic Maze stands in front of this website's own middleware, which is in middleware.site.js now, just as it was.
 // That one runs for the same addresses as before. https://cantic.ai
-import { inFrontOf } from "@cantic/decoy/next";
+import { inFrontOf } from "@cantic/maze/next";
 
 import * as site from "./middleware.site.js";
 
@@ -1528,13 +1627,13 @@ export const config = {
         // Next.js 13 and 14 end a live connection (WebSocket) that comes by a file like this. So whatever asks for one is left out.
         // If you keep somebody out in here yourself, name those addresses once more below, without "missing".
 ${left(START)}${left(REST)}        ${FILES},
-        // Where your own file runs nothing is left out: there it is asked as before. Whenever you change its addresses: npx @cantic/decoy@latest update
+        // Where your own file runs nothing is left out: there it is asked as before. Whenever you change its addresses: npx @cantic/maze@latest update
         "/account/:path*",
         { source: "/plain/:path*" },
     ],
 };
 
-export const middleware = inFrontOf(site, {}, config);
+export const middleware = inFrontOf(site, { site: "${NUMBER}" }, config);
 `);
         });
 
@@ -1604,20 +1703,20 @@ export const middleware = inFrontOf(site, {}, config);
         expect(file(dir, "proxy.ts")).toBe(mine);
         expect(around.ran).toEqual([]);
         const said = around.lines.join("\n");
-        expect(said).toContain("4 STEPS LEFT:");
+        expect(said).toContain("3 STEPS LEFT:");
         expect(said).toContain(`  1. Install the package: npm install ${SPEC}`);
         // The plugin goes in front of what is there, and every address has to reach the file.
         expect(said).toContain("proxy.ts has settings in it that Next.js reads there, so it was left alone. Put the plugin in front of what is there:");
-        expect(said).toContain('import { decoyFirst } from "@cantic/decoy/next";');
-        expect(said).toContain("export const proxy = decoyFirst(yourFunction);");
+        expect(said).toContain('import { mazeFirst } from "@cantic/maze/next";');
+        expect(said).toContain(`export const proxy = mazeFirst(yourFunction, undefined, { site: "${NUMBER}" });`);
         expect(said).toContain(String.raw`export const config = { matcher: ["/", "/((?!_next/static|_next/image).*)", "/_next/static/(.*\\.map)"] };`);
-        expect(said).toContain('decoyFirst(yourFunction, (pathname) => pathname.startsWith("/dashboard"))');
+        expect(said).toContain(`mazeFirst(yourFunction, (pathname) => pathname.startsWith("/dashboard"), { site: "${NUMBER}" })`);
 
         // An older Next.js looks for the other name.
         const older = project({ "package.json": pkg({ next: "15.1.0" }), "src/app/page.tsx": "", "src/middleware.ts": mine });
         const before = surroundings(older);
         expect(await main(["init", "shop.acme-store.com", "--no-install"], before)).toBe(0);
-        expect(before.lines.join("\n")).toContain("export const middleware = decoyFirst(yourFunction);");
+        expect(before.lines.join("\n")).toContain("export const middleware = mazeFirst(yourFunction, undefined, { site:");
         expect(file(older, "src/middleware.ts")).toBe(mine);
     });
 
@@ -1650,14 +1749,14 @@ export const middleware = inFrontOf(site, {}, config);
             expect(later.lines.join("\n")).toContain("This website is signed up already. Going on with the key it has.");
             expect(later.lines.join("\n")).toContain("Installed the package.");
             expect(file(dir, code)).not.toBe(files[code]);
-            // Nobody has put the key where the website runs yet.
-            expect(later.lines.join("\n")).toContain(`CANTIC_SITE_KEY=${KEY}`);
+            const all = (fs.readdirSync(dir, { recursive: true }) as string[]).filter((name) => /\.(?:[jt]sx?|json)$/.test(name)).map((name) => file(dir, name));
+            expect(all.join("\n")).toContain(NUMBER);
         }
     });
 
     it("puts in by its name what came by an address, also where it is this very version", async () => {
-        const at = `${DEFAULT_ENDPOINT}/pkg/decoy-${VERSION}.tgz`;
-        const files = (from: string) => ({ "package.json": pkg({ next: "16.2.7", "@cantic/decoy": from }), "proxy.ts": nextFile("proxy"), ".env.local": `CANTIC_SITE_KEY=${KEY}\n`, "node_modules/@cantic/decoy/package.json": JSON.stringify({ version: VERSION }) });
+        const at = `${DEFAULT_ENDPOINT}/pkg/maze-${VERSION}.tgz`;
+        const files = (from: string) => ({ "package.json": pkg({ next: "16.2.7", "@cantic/maze": from }), "proxy.ts": nextFile("proxy"), ".env.local": `CANTIC_SITE_KEY=${KEY}\n`, "node_modules/@cantic/maze/package.json": JSON.stringify({ version: VERSION }) });
         for (const [from, asks] of [[at, [SPEC]], [`^${VERSION}`, []]] as [string, string[]][]) {
             const around = surroundings(project(files(from)));
             expect(await main(["update"], around)).toBe(0);
@@ -1665,7 +1764,7 @@ export const middleware = inFrontOf(site, {}, config);
         }
         // A service of one's own hands out its own copy: there it is where it belongs.
         const own = "https://maze.own.example";
-        const around = surroundings(project({ ...files(`${own}/pkg/decoy-${VERSION}.tgz`), ".env.local": `CANTIC_SITE_KEY=${KEY}\nCANTIC_ENDPOINT=${own}\n` }), own);
+        const around = surroundings(project({ ...files(`${own}/pkg/maze-${VERSION}.tgz`), ".env.local": `CANTIC_SITE_KEY=${KEY}\nCANTIC_ENDPOINT=${own}\n` }), own);
         await main(["update"], around);
         expect(around.ran).toEqual([]);
     });
@@ -1675,9 +1774,9 @@ export const middleware = inFrontOf(site, {}, config);
         const around = surroundings(dir);
         // pnpm ends like that when some package wants to run a script that nobody has allowed yet.
         around.installWorks = () => {
-            fs.mkdirSync(path.join(dir, "node_modules/@cantic/decoy"), { recursive: true });
-            fs.writeFileSync(path.join(dir, "node_modules/@cantic/decoy/package.json"), JSON.stringify({ version: VERSION }));
-            fs.writeFileSync(path.join(dir, "package.json"), pkg({ next: "16.2.7", "@cantic/decoy": VERSION }));
+            fs.mkdirSync(path.join(dir, "node_modules/@cantic/maze"), { recursive: true });
+            fs.writeFileSync(path.join(dir, "node_modules/@cantic/maze/package.json"), JSON.stringify({ version: VERSION }));
+            fs.writeFileSync(path.join(dir, "package.json"), pkg({ next: "16.2.7", "@cantic/maze": VERSION }));
             return false;
         };
         expect(await main(["shop.acme-store.com"], around)).toBe(0);
@@ -1764,14 +1863,14 @@ export const middleware = inFrontOf(site, {}, config);
     it("asks for its own version also where the service only gives the package's name", async () => {
         const own = "https://maze.own.example";
         const around = surroundings(project({ "package.json": pkg({ next: "16.2.7" }), "pnpm-lock.yaml": "" }), own);
-        around.servicePackage = "@cantic/decoy";
+        around.servicePackage = "@cantic/maze";
         await main(["shop.acme-store.com", "--endpoint", own], around);
         // By the name alone pnpm takes an older one while the newest is young.
-        expect(around.ran.map((one) => [one.command, ...one.args])).toEqual([["pnpm", "add", `@cantic/decoy@${VERSION}`]]);
+        expect(around.ran.map((one) => [one.command, ...one.args])).toEqual([["pnpm", "add", `@cantic/maze@${VERSION}`]]);
     });
 
     it("gets a version that is not in the public registry yet from where the website is kept", async () => {
-        const dir = project({ "package.json": JSON.stringify({ dependencies: { next: "16.2.7", "@cantic/decoy": "^0.5.1" } }), ".env.local": `CANTIC_SITE_KEY=${KEY}\n`, "proxy.ts": nextFile("proxy") });
+        const dir = project({ "package.json": JSON.stringify({ dependencies: { next: "16.2.7", "@cantic/maze": "^0.5.1" } }), ".env.local": `CANTIC_SITE_KEY=${KEY}\n`, "proxy.ts": nextFile("proxy") });
         const around = surroundings(dir);
         around.installWorks = (from) => from.includes(`${DEFAULT_ENDPOINT}/pkg/`);
         const askedFor: string[] = [];
@@ -1780,8 +1879,8 @@ export const middleware = inFrontOf(site, {}, config);
             return Response.json("version not found", { status: 404 });
         };
         expect(await main(["update"], around)).toBe(0);
-        expect(askedFor).toEqual([`https://registry.npmjs.org/@cantic/decoy/${VERSION}`]);
-        expect(around.ran.map((one) => one.args[1])).toEqual([`@cantic/decoy@${VERSION}`, `${DEFAULT_ENDPOINT}/pkg/decoy-${VERSION}.tgz`]);
+        expect(askedFor).toEqual([`https://registry.npmjs.org/@cantic/maze/${VERSION}`]);
+        expect(around.ran.map((one) => one.args[1])).toEqual([`@cantic/maze@${VERSION}`, `${DEFAULT_ENDPOINT}/pkg/maze-${VERSION}.tgz`]);
         // An error of the first way is no news to anybody while there is another one.
         expect(around.ran.map((one) => one.isLast)).toEqual([false, true]);
         const said = around.lines.join("\n");
@@ -1793,12 +1892,12 @@ export const middleware = inFrontOf(site, {}, config);
         yarn.installWorks = around.installWorks;
         yarn.registry = around.registry;
         expect(await main(["shop.acme-store.com"], yarn)).toBe(0);
-        expect(yarn.ran.at(-1)).toMatchObject({ command: "yarn", args: ["add", `@cantic/decoy@${DEFAULT_ENDPOINT}/pkg/decoy-${VERSION}.tgz`] });
+        expect(yarn.ran.at(-1)).toMatchObject({ command: "yarn", args: ["add", `@cantic/maze@${DEFAULT_ENDPOINT}/pkg/maze-${VERSION}.tgz`] });
 
         // Whoever says where it comes from gets it from there, or hears that it did not work.
         const named = surroundings(dir);
         named.installWorks = false;
-        expect(await main(["update", "--package", "@cantic/decoy@9.9.9"], named)).toBe(1);
+        expect(await main(["update", "--package", "@cantic/maze@9.9.9"], named)).toBe(1);
         expect(named.ran).toHaveLength(1);
         expect(named.lines.join("\n")).toContain("Stopped: the package could not be installed, so your website's code was left as it was.");
     });
@@ -1814,14 +1913,14 @@ export const middleware = inFrontOf(site, {}, config);
         expect(await main(["shop.acme-store.com"], around)).toBe(1);
         expect(around.ran).toHaveLength(1);
         const said = around.lines.join("\n");
-        expect(said).toContain("Stopped: pnpm is not installed on this computer, and this website's packages are put in with it (pnpm-lock.yaml). Your website's code was left as it was.\nThis goes on from here once it is there, with the key in .env.local:\n  npx @cantic/decoy@latest update");
+        expect(said).toContain("Stopped: pnpm is not installed on this computer, and this website's packages are put in with it (pnpm-lock.yaml). Your website's code was left as it was.\nThis goes on from here once it is there:\n  npx @cantic/maze@latest update");
         expect(said).not.toContain("is above");
         expect(said).toContain(OWNER);
-        fs.writeFileSync(path.join(dir, "package.json"), pkg({ next: "16.2.7", "@cantic/decoy": VERSION }));
+        fs.writeFileSync(path.join(dir, "package.json"), pkg({ next: "16.2.7", "@cantic/maze": VERSION }));
         const later = surroundings(dir);
         later.run = around.run;
         expect(await main(["remove"], later)).toBe(0);
-        expect(later.lines.join("\n")).toContain("Take the package out: pnpm remove @cantic/decoy");
+        expect(later.lines.join("\n")).toContain("Take the package out: pnpm remove @cantic/maze");
     });
 
     it("asks for the address when there is somebody to ask, and stops when there is not", async () => {
@@ -1855,22 +1954,22 @@ export const middleware = inFrontOf(site, {}, config);
     it("signs nobody up where a file could not be changed in the end, and goes by which files those are", async () => {
         const files = { "package.json": pkg({ next: "16.2.7" }), "app/layout.tsx": LAYOUT, "next.config.js": "module.exports = {};\n", ".env.local": "A=1\n", ".gitignore": "node_modules\n", "proxy.ts": "export function proxy() {}\n" };
         // What nobody can write to, whoever they are.
-        for (const place of [".env.local", "app/decoy-tunnels.tsx"]) {
+        for (const place of ["app/maze-tunnels.tsx"]) {
             const { [place as keyof typeof files]: _, ...others } = files;
             const dir = project({ ...others, [`${place}/in-it`]: "" });
             const around = surroundings(dir);
             expect(await main(["shop.acme-store.com"], around), place).toBe(1);
-            expect(around.lines).toEqual([`Stopped: ${place} is a folder, and a file has to be there. So nothing was changed, and nobody was signed up.`]);
+            expect(around.lines.at(-1)).toBe(`Stopped: ${place} is a folder, and a file has to be there. So nothing was changed, and nobody was signed up.`);
             expect([around.calls, around.ran]).toEqual([[], []]);
         }
         // To root nothing is locked: there it all goes through.
-        for (const locked of process.getuid?.() === 0 ? [] : ["app/layout.tsx", ".env.local", ".gitignore", "proxy.ts", "app"]) {
+        for (const locked of process.getuid?.() === 0 ? [] : ["app/layout.tsx", "proxy.ts", "app"]) {
             const dir = project(files);
             fs.chmodSync(path.join(dir, locked), locked === "app" ? 0o555 : 0o444);
             for (const command of [["shop.acme-store.com"], ["shop.acme-store.com", "--dry-run"]]) {
                 const around = surroundings(dir);
                 expect(await main(command, around), locked).toBe(1);
-                expect(around.lines).toEqual([`Stopped: ${locked} may not be written to. So nothing was changed, and nobody was signed up.`]);
+                expect(around.lines.at(-1)).toBe(`Stopped: ${locked} may not be written to. So nothing was changed, and nobody was signed up.`);
                 expect([around.calls, around.ran]).toEqual([[], []]);
                 expect(file(dir, "app/layout.tsx")).toBe(LAYOUT);
             }
@@ -1888,15 +1987,14 @@ export const middleware = inFrontOf(site, {}, config);
         const dir = project({ "package.json": pkg({ next: "16.2.7" }), "app/page.tsx": "" });
         const around = surroundings(dir);
         folders.push(path.dirname(around.home));
-        // Somebody stops it while the package manager is at work: by then the link is on this computer, and the key in the folder.
+        // Somebody stops it while the package manager is at work: by then the link is on this computer, and the key with it.
         let there = "";
         around.run = () => {
             there = fs.readFileSync(path.join(around.home, "websites.json"), "utf8");
             throw new Error("the package manager fell over");
         };
         expect(await main(["shop.acme-store.com"], around)).toBe(1);
-        expect(JSON.parse(there)).toMatchObject([{ site: "https://shop.acme-store.com", ownerUrl: OWNER }]);
-        expect(file(dir, ".env.local")).toContain(KEY);
+        expect(JSON.parse(there)).toMatchObject([{ site: "https://shop.acme-store.com", ownerUrl: OWNER, siteKey: KEY, folder: dir }]);
         const said = around.lines.join("\n");
         expect(said).toContain(`Keep this link to yourself:\n  ${OWNER}\n  To open it again from this computer: ${RUN} open`);
         expect(around.lines.at(-1)).toBe("Stopped: the package manager fell over");
@@ -1925,7 +2023,7 @@ describe("in front of a proxy the website already has", () => {
         // It is written as that one is, in steps of two.
         const front = frontFile("middleware", "middleware.site.ts", false).replace(/^ {4}/gm, "  ");
         expect(file(dir, "src/middleware.ts")).toBe(front);
-        expect(file(dir, "src/middleware.ts")).toContain('import * as site from "./middleware.site";\n\nexport const middleware = inFrontOf(site);');
+        expect(file(dir, "src/middleware.ts")).toContain('import * as site from "./middleware.site";\n\nexport const middleware = inFrontOf(site, {');
         const said = around.lines.join("\n");
         expect(said).toContain(`Put the plugin in front of your own ${path.join("src", "middleware.ts")}. Yours is in ${path.join("src", "middleware.site.ts")} now, unchanged, and runs for the same addresses as before.`);
         // What loaded something from it by its old name loads it by the new one: otherwise the website would not build.
@@ -1994,14 +2092,14 @@ describe("only showing what would be done", () => {
         expect(fs.readdirSync(dir).sort()).toEqual([".env.local", ".gitignore", "app", "package.json", "proxy.ts"]);
         const said = around.lines.join("\n");
         expect(said).toContain("This is all that would change in this folder:");
-        expect(said).toContain("  Rename proxy.ts to proxy.site.ts, unchanged\n  New file proxy.ts\n      + // Cantic Decoy stands in front of this website's own proxy");
-        expect(said).toContain("  New file app/decoy-tunnels.tsx\n      + // Cantic Decoy: ways into the maze");
-        expect(said).toContain('  Change app/layout.tsx\n      + import { Tunnels } from "./decoy-tunnels";\n      +                 <Tunnels />\n');
+        expect(said).toContain("  Rename proxy.ts to proxy.site.ts, unchanged\n  New file proxy.ts\n      + // Cantic Maze stands in front of this website's own proxy");
+        expect(said).toContain("  New file app/maze-tunnels.tsx\n      + // Cantic Maze: ways into the maze");
+        expect(said).toContain('  Change app/layout.tsx\n      + import { Tunnels } from "./maze-tunnels";\n      +                 <Tunnels />\n');
         expect(said).toContain(`  Change package.json and package-lock.json, and what is in node_modules: npm install ${SPEC}\n`);
-        expect(said).toContain("  Change .env.local\n      + CANTIC_SITE_KEY=<your website's key>");
+        expect(said).toContain(`      + export const proxy = inFrontOf(site, { site: "cs_<your website's number>" });`);
         expect(said).not.toContain("not-to-be-shown");
         // It would be installed as well: that is no step for anybody.
-        expect(said).toContain("And this would be left for you:\n  1. Add the key where your website is hosted");
+        expect(said).toContain("And this would be left for you:\n  1. Deploy your website the way you always do. That is all: there is no key to set.");
         expect(said).toContain("Nothing was changed, nothing was installed, and nothing was sent anywhere.");
         expect(said).not.toMatch(/Added|Saved|Signed up/);
         const without = surroundings(dir);
@@ -2011,13 +2109,13 @@ describe("only showing what would be done", () => {
     });
 
     it("names the files of the whole repository where the website is one of several packages in it", async () => {
-        const root = project({ ".git/HEAD": "", "pnpm-lock.yaml": "", "package.json": '{"private":true}', "pnpm-workspace.yaml": "packages:\n  - apps/*\n", "apps/web/package.json": pkg({ next: "16.2.7", "@cantic/decoy": VERSION }), "apps/web/app/page.tsx": "" });
+        const root = project({ ".git/HEAD": "", "pnpm-lock.yaml": "", "package.json": '{"private":true}', "pnpm-workspace.yaml": "packages:\n  - apps/*\n", "apps/web/package.json": pkg({ next: "16.2.7", "@cantic/maze": VERSION }), "apps/web/app/page.tsx": "" });
         const around = surroundings(path.join(root, "apps/web"));
-        await main(["shop.acme-store.com", "--dry-run", "--package", "@cantic/decoy@next"], around);
-        expect(around.lines.join("\n")).toContain(`  Change package.json and ${path.join("..", "..", "pnpm-lock.yaml")}, and what is in node_modules: pnpm add @cantic/decoy@next\n`);
+        await main(["shop.acme-store.com", "--dry-run", "--package", "@cantic/maze@next"], around);
+        expect(around.lines.join("\n")).toContain(`  Change package.json and ${path.join("..", "..", "pnpm-lock.yaml")}, and what is in node_modules: pnpm add @cantic/maze@next\n`);
         const out = surroundings(path.join(root, "apps/web"));
         await main(["remove", "--dry-run"], out);
-        expect(out.lines.join("\n")).toContain("and what is in node_modules: pnpm remove @cantic/decoy\n");
+        expect(out.lines.join("\n")).toContain("and what is in node_modules: pnpm remove @cantic/maze\n");
         expect(out.lines.join("\n")).toContain("ONE STEP LEFT:");
         expect([around.ran, out.ran]).toEqual([[], []]);
     });
@@ -2032,8 +2130,8 @@ describe("how a website's pages are cached", () => {
     const KEPT = { "package.json": pkg({ next: "16.5.3" }), "app/layout.tsx": LAYOUT, "next.config.ts": "export default { cacheComponents: true };\n" };
 
     /** The function an installer before version 0.9.0 put at the end of such a layout. */
-    const partBefore = (life: string) => `/** Cantic Decoy: ways into the maze, for whoever reads the source of a page. */\nasync function Tunnels() {\n    "use cache";\n    ${life}\n    return <div hidden dangerouslySetInnerHTML={{ __html: await tunnels() }} />;\n}\n`;
-    const keptBefore = (life: string) => `${LAYOUT.replace('import "./globals.css";', 'import "./globals.css";\nimport { tunnels } from "@cantic/decoy/next";\nimport { cacheLife } from "next/cache";').replace("{children}\n", "{children}\n                <Tunnels />\n")}\n${partBefore(life)}`;
+    const partBefore = (life: string) => `/** Cantic Maze: ways into the maze, for whoever reads the source of a page. */\nasync function Tunnels() {\n    "use cache";\n    ${life}\n    return <div hidden dangerouslySetInnerHTML={{ __html: await tunnels() }} />;\n}\n`;
+    const keptBefore = (life: string) => `${LAYOUT.replace('import "./globals.css";', 'import "./globals.css";\nimport { tunnels } from "@cantic/maze/next";\nimport { cacheLife } from "next/cache";').replace("{children}\n", "{children}\n                <Tunnels />\n")}\n${partBefore(life)}`;
     const FOR_GOOD = "cacheLife({ stale: 4294967294, revalidate: 4294967294, expire: 4294967294 }); // How your pages are cached stays as it was.";
 
     it("stays as it was where they are put together from kept parts: ours is kept as long as any page can be", async () => {
@@ -2041,7 +2139,7 @@ describe("how a website's pages are cached", () => {
         await main(["shop.acme-store.com"], surroundings(dir));
         expect(file(dir, "app/layout.tsx")).toBe(shown(LAYOUT));
         // Anything shorter would be said of every page. With "hours" each was made anew every hour, and browser tests that wait for quiet waited for ever.
-        expect(file(dir, "app/decoy-tunnels.tsx")).toBe(tunnelsFile(true));
+        expect(file(dir, "app/maze-tunnels.tsx")).toBe(tunnelsFile(true));
         expect(tunnelsFile(true)).toContain(`    "use cache";\n    ${FOR_GOOD}\n`);
         await main(["remove"], surroundings(dir));
         expect(file(dir, "app/layout.tsx")).toBe(LAYOUT);
@@ -2055,8 +2153,8 @@ describe("how a website's pages are cached", () => {
             fs.writeFileSync(path.join(dir, "next.config.ts"), text);
             const around = surroundings(dir);
             await main(["update"], around);
-            expect(file(dir, "app/decoy-tunnels.tsx")).toBe(tunnelsFile(isKept));
-            expect(around.lines).toContain("Brought app/decoy-tunnels.tsx up to date.");
+            expect(file(dir, "app/maze-tunnels.tsx")).toBe(tunnelsFile(isKept));
+            expect(around.lines).toContain("Brought app/maze-tunnels.tsx up to date.");
             expect(file(dir, "app/layout.tsx")).toBe(shown(LAYOUT));
         }
     });
@@ -2067,7 +2165,7 @@ describe("how a website's pages are cached", () => {
         await main(["update"], around);
         expect(file(dir, "app/layout.tsx")).toBe(keptBefore(FOR_GOOD));
         expect(around.lines).toContain("Brought app/layout.tsx up to date: your pages are cached as they were before the plugin.");
-        expect(fs.existsSync(path.join(dir, "app/decoy-tunnels.tsx"))).toBe(false);
+        expect(fs.existsSync(path.join(dir, "app/maze-tunnels.tsx"))).toBe(false);
         for (const life of ['cacheLife("hours");', FOR_GOOD]) {
             fs.writeFileSync(path.join(dir, "app/layout.tsx"), keptBefore(life));
             await main(["remove"], surroundings(dir));
@@ -2101,13 +2199,12 @@ describe("a website that is one of several packages", () => {
             // The Next.js that is installed is version 15, and it has its own name for the limit on files.
             expect(file(web, "middleware.js"), lock).toBe(nextFile("middleware"));
             expect(file(web, "next.config.mjs"), lock).toContain("middlewareClientMaxBodySize");
-            // Nothing keeps the key out of the repository yet.
-            expect(file(web, ".gitignore"), lock).toBe("# Cantic Decoy: the site key stays out of the repository.\n.env.local\n");
+            expect(fs.existsSync(path.join(web, ".gitignore")), lock).toBe(false);
             expect(fs.readdirSync(root).sort(), lock).toEqual([".git", "apps", "node_modules", "package.json", "packages", lock].sort());
             // What is there already is seen at the top as well.
-            fs.mkdirSync(path.join(root, "node_modules/@cantic/decoy"), { recursive: true });
-            fs.writeFileSync(path.join(root, "node_modules/@cantic/decoy/package.json"), JSON.stringify({ version: VERSION }));
-            fs.writeFileSync(path.join(web, "package.json"), pkg({ next: "^15.0.0 || ^16.0.0", "@cantic/decoy": VERSION }));
+            fs.mkdirSync(path.join(root, "node_modules/@cantic/maze"), { recursive: true });
+            fs.writeFileSync(path.join(root, "node_modules/@cantic/maze/package.json"), JSON.stringify({ version: VERSION }));
+            fs.writeFileSync(path.join(web, "package.json"), pkg({ next: "^15.0.0 || ^16.0.0", "@cantic/maze": VERSION }));
             const again = surroundings(web);
             await main(["update"], again);
             expect(again.ran, lock).toEqual([]);
@@ -2117,7 +2214,7 @@ describe("a website that is one of several packages", () => {
     it("has its key kept out of the repository by what the top says, where it does", async () => {
         for (const [ignored, isWritten] of [["node_modules\n.env*.local\n", false], [".env.local\n", false], ["/.env.local\n", true], ["dist\n", true]] as [string, boolean][]) {
             const web = path.join(repository({ ".gitignore": ignored }), "apps/web");
-            await main(["shop.acme-store.com"], surroundings(web));
+            await main(["shop.acme-store.com", ...AT_OWN], surroundings(web, OWN_SERVICE));
             expect(fs.existsSync(path.join(web, ".gitignore")), ignored).toBe(isWritten);
         }
     });
@@ -2161,14 +2258,14 @@ describe("a website that is one of several packages", () => {
 
 describe("on Windows", () => {
     it("has a command on one line for the shell that runs npm there, with a folder that has a space in its name in quotes", async () => {
-        expect(asOneLine(["npm", "install", "@cantic/decoy@0.10.0", "--no-audit"])).toBe("npm install @cantic/decoy@0.10.0 --no-audit");
-        expect(asOneLine(["npm", "install", String.raw`C:\Users\Ana Lee\decoy.tgz`, "next@^15", "a&b"])).toBe(String.raw`npm install "C:\Users\Ana Lee\decoy.tgz" "next@^15" "a&b"`);
+        expect(asOneLine(["npm", "install", "@cantic/maze@0.10.0", "--no-audit"])).toBe("npm install @cantic/maze@0.10.0 --no-audit");
+        expect(asOneLine(["npm", "install", String.raw`C:\Users\Ana Lee\plugin.tgz`, "next@^15", "a&b"])).toBe(String.raw`npm install "C:\Users\Ana Lee\plugin.tgz" "next@^15" "a&b"`);
         const around = surroundings(project({ "package.json": pkg({ next: "16.0.0" }) }));
-        await main(["shop.acme-store.com", "--package", "/home/ana lee/decoy.tgz"], around);
-        expect(around.ran[0].args).toEqual(["install", "/home/ana lee/decoy.tgz", "--no-audit", "--no-fund"]);
+        await main(["shop.acme-store.com", "--package", "/home/ana lee/maze.tgz"], around);
+        expect(around.ran[0].args).toEqual(["install", "/home/ana lee/maze.tgz", "--no-audit", "--no-fund"]);
         const dry = surroundings(project({ "package.json": pkg({ next: "16.0.0" }) }));
-        await main(["shop.acme-store.com", "--package", "/home/ana lee/decoy.tgz", "--dry-run"], dry);
-        expect(dry.lines.join("\n")).toContain('npm install "/home/ana lee/decoy.tgz"');
+        await main(["shop.acme-store.com", "--package", "/home/ana lee/maze.tgz", "--dry-run"], dry);
+        expect(dry.lines.join("\n")).toContain('npm install "/home/ana lee/maze.tgz"');
     });
 
     it("ends the lines of a new file as the website's own files do, and knows it again", async () => {
@@ -2176,7 +2273,7 @@ describe("on Windows", () => {
         const files = Object.fromEntries(Object.entries({ "package.json": `${pkg({ next: "16.0.0" })}\n`, "tsconfig.json": "{}\n", "app/layout.tsx": LAYOUT, "proxy.ts": "export function proxy() {}\n" }).map(([name, text]) => [name, windows(text)]));
         const dir = project(files);
         await main(["shop.acme-store.com"], surroundings(dir));
-        for (const name of ["proxy.ts", "proxy.site.ts", "app/decoy-tunnels.tsx", "app/layout.tsx"]) {
+        for (const name of ["proxy.ts", "proxy.site.ts", "app/maze-tunnels.tsx", "app/layout.tsx"]) {
             expect(file(dir, name).split("\n").slice(0, -1).every((line) => line.endsWith("\r")), name).toBe(true);
         }
         const again = surroundings(dir);
@@ -2184,7 +2281,7 @@ describe("on Windows", () => {
         expect(again.lines).toContain("proxy.ts already has the plugin.");
         await main(["remove"], surroundings(dir));
         expect(Object.fromEntries(Object.keys(files).map((name) => [name, file(dir, name)]))).toEqual(files);
-        expect(fs.existsSync(path.join(dir, "app/decoy-tunnels.tsx"))).toBe(false);
+        expect(fs.existsSync(path.join(dir, "app/maze-tunnels.tsx"))).toBe(false);
     });
 });
 
@@ -2195,7 +2292,7 @@ describe("what it will not do", () => {
             const around = surroundings(dir);
             expect(await main([word], around), word).toBe(1);
             expect([around.calls, around.ran, fs.readdirSync(dir).sort()], word).toEqual([[], [], ["app", "package.json"]]);
-            expect(around.lines.join("\n")).toContain("npx @cantic/decoy@latest remove");
+            expect(around.lines.join("\n")).toContain("npx @cantic/maze@latest remove");
         }
         for (const site of ["shop.example.com", "https://shop.example.com/", "http://127.0.0.1:3000", "localhost:3000", "[::1]:3000", "münchen.example", "shop.example.com/en"]) {
             expect(parse([site]).site, site).toBe(site);
@@ -2203,11 +2300,11 @@ describe("what it will not do", () => {
     });
 
     it("puts no older version in the place of a newer one", async () => {
-        const dir = project({ "package.json": pkg({ next: "16.2.7", "@cantic/decoy": "99.0.0" }), "proxy.ts": "// a newer one's file", ".env.local": `CANTIC_SITE_KEY=${KEY}\n`, "node_modules/@cantic/decoy/package.json": '{"version":"99.0.0"}' });
+        const dir = project({ "package.json": pkg({ next: "16.2.7", "@cantic/maze": "99.0.0" }), "proxy.ts": "// a newer one's file", ".env.local": `CANTIC_SITE_KEY=${KEY}\n`, "node_modules/@cantic/maze/package.json": '{"version":"99.0.0"}' });
         for (const command of [["update"], ["shop.acme-store.com"], ["update", "--dry-run"]]) {
             const around = surroundings(dir);
             expect(await main(command, around)).toBe(1);
-            expect(around.lines).toEqual([`Stopped: Version 99.0.0 of the plugin is here already, and this installer is older (${VERSION}). Run the newest one: npx @cantic/decoy@latest update`]);
+            expect(around.lines).toEqual([`Stopped: Version 99.0.0 of the plugin is here already, and this installer is older (${VERSION}). Run the newest one: npx @cantic/maze@latest update`]);
             expect([around.calls, around.ran, file(dir, "proxy.ts")]).toEqual([[], [], "// a newer one's file"]);
         }
     });
@@ -2222,7 +2319,7 @@ describe("what it will not do", () => {
         }) as typeof fetch;
         expect(await main(["shop.acme-store.com"], around)).toBe(1);
         expect(within).toBeInstanceOf(AbortSignal);
-        expect(around.lines).toEqual(["Stopped: The maze service at https://maze.cantic.ai does not answer. Try again in a while."]);
+        expect(around.lines.slice(1)).toEqual(["Stopped: The maze service at https://maze.cantic.ai does not answer. Try again in a while."]);
         expect(fs.readdirSync(dir)).toEqual(["package.json"]);
     });
 });
@@ -2236,29 +2333,36 @@ describe("taking it out again", () => {
         const manager = (around: Fake) => {
             around.run = (_command, args) => {
                 const json = JSON.parse(fs.readFileSync(whole, "utf8")) as { dependencies: Record<string, string> };
-                const { "@cantic/decoy": _, ...others } = json.dependencies;
-                json.dependencies = Object.fromEntries(Object.entries({ ...others, ...(args[0] === "install" ? { "@cantic/decoy": `^${VERSION}` } : {}) }).sort(([one], [other]) => (one < other ? -1 : 1)));
+                const { "@cantic/maze": _, ...others } = json.dependencies;
+                json.dependencies = Object.fromEntries(Object.entries({ ...others, ...(args[0] === "install" ? { "@cantic/maze": `^${VERSION}` } : {}) }).sort(([one], [other]) => (one < other ? -1 : 1)));
                 fs.writeFileSync(whole, `${JSON.stringify(json, null, 2)}\n`);
                 return true;
             };
             return around;
         };
         expect(await main(["shop.acme-store.com"], manager(surroundings(dir)))).toBe(0);
-        expect(file(dir, "package.json")).toBe(own.replace('"express": "5"', `"express": "5",\r\n    "@cantic/decoy": "^${VERSION}"`));
-        expect(file(dir, ".gitignore")).toBe("node_modules\r\ndist\r\n# Cantic Decoy: the site key stays out of the repository.\r\n.env");
+        const withOurs = own.replace('"express": "5"\r\n  }', `"express": "5",\r\n    "@cantic/maze": "^${VERSION}"\r\n  },\r\n  "cantic": { "site": "${NUMBER}" }`);
+        expect(file(dir, "package.json")).toBe(withOurs);
+        expect(file(dir, ".gitignore")).toBe("node_modules\r\ndist");
         expect(await main(["remove"], manager(surroundings(dir)))).toBe(0);
         expect([file(dir, "package.json"), file(dir, ".gitignore")]).toEqual([own, "node_modules\r\ndist"]);
         // One that keeps every letter but the line ends: the others are not taken for them.
         const plain = surroundings(dir);
-        plain.run = (_command, args) => (fs.writeFileSync(whole, own.replace(/\r\n/g, "\n").replace('"koa"', args[0] === "install" ? `"@cantic/decoy": "^${VERSION}",\n    "koa"` : '"koa"')), true);
+        plain.run = (_command, args) => (fs.writeFileSync(whole, own.replace(/\r\n/g, "\n").replace('"koa"', args[0] === "install" ? `"@cantic/maze": "^${VERSION}",\n    "koa"` : '"koa"')), true);
         await main(["shop.acme-store.com"], plain);
-        expect(file(dir, "package.json")).toBe(own.replace('"express": "5"', `"express": "5",\r\n    "@cantic/decoy": "^${VERSION}"`));
+        expect(file(dir, "package.json")).toBe(withOurs);
         await main(["remove"], plain);
         expect(file(dir, "package.json")).toBe(own);
+        // Where the key is saved in the folder a line keeps it out of the repository.
+        const atOwn = () => main(["shop.acme-store.com", ...AT_OWN], manager(surroundings(dir, OWN_SERVICE)));
+        await atOwn();
+        expect(file(dir, ".gitignore")).toBe("node_modules\r\ndist\r\n# Cantic Maze: the site key stays out of the repository.\r\n.env");
+        await main(["remove"], manager(surroundings(dir)));
+        expect(file(dir, ".gitignore")).toBe("node_modules\r\ndist");
         // One of its owner's lines below ours, and one whose last line has an end.
         for (const [before, after] of [["dist", "\nlogs\n"], ["dist\n", ""]]) {
             fs.writeFileSync(path.join(dir, ".gitignore"), before);
-            await main(["shop.acme-store.com"], manager(surroundings(dir)));
+            await atOwn();
             fs.appendFileSync(path.join(dir, ".gitignore"), after);
             await main(["remove"], manager(surroundings(dir)));
             expect(file(dir, ".gitignore")).toBe(after === "" ? before : `dist${after}`);
@@ -2266,8 +2370,8 @@ describe("taking it out again", () => {
     });
 
     it("names the package among what was taken out, once it is, and as a step where it is not", async () => {
-        const files = { "package.json": pkg({ next: "16.0.0", "@cantic/decoy": VERSION }), "proxy.js": nextFile("proxy") };
-        const line = "  Change package.json and package-lock.json, and what is in node_modules: npm uninstall @cantic/decoy";
+        const files = { "package.json": pkg({ next: "16.0.0", "@cantic/maze": VERSION }), "proxy.js": nextFile("proxy") };
+        const line = "  Change package.json and package-lock.json, and what is in node_modules: npm uninstall @cantic/maze";
         for (const args of [["remove"], ["remove", "--dry-run"]]) {
             const around = surroundings(project(files));
             expect(await main(args, around)).toBe(0);
@@ -2278,7 +2382,7 @@ describe("taking it out again", () => {
         failing.installWorks = false;
         await main(["remove"], failing);
         expect(failing.lines.join("\n")).not.toContain(line);
-        expect(failing.lines.join("\n")).toContain("Take the package out: npm uninstall @cantic/decoy");
+        expect(failing.lines.join("\n")).toContain("Take the package out: npm uninstall @cantic/maze");
     });
 
     const all = (dir: string) => Object.fromEntries((fs.readdirSync(dir, { recursive: true, withFileTypes: true }) as fs.Dirent[]).filter((one) => one.isFile()).map((one) => path.join(one.parentPath, one.name)).sort().map((name) => [path.relative(dir, name), fs.readFileSync(name, "utf8")]));
@@ -2316,7 +2420,7 @@ describe("taking it out again", () => {
 
     it("goes on keeping settings out of the repository that are somebody else's", async () => {
         const dir = project({ "package.json": pkg({ next: "16.2.7" }), ".git/HEAD": "", "app/layout.tsx": LAYOUT });
-        await main(["shop.acme-store.com"], surroundings(dir));
+        await main(["shop.acme-store.com", ...AT_OWN], surroundings(dir, OWN_SERVICE));
         fs.appendFileSync(path.join(dir, ".env.local"), "DATABASE_URL=secret\n");
         await main(["remove"], surroundings(dir));
         expect(file(dir, ".env.local")).toBe("DATABASE_URL=secret\n");
@@ -2324,65 +2428,65 @@ describe("taking it out again", () => {
     });
 
     it("takes the package out with the package manager that put it in, once no code names it any more", async () => {
-        const dir = project({ "package.json": pkg({ next: "16.2.7", "@cantic/decoy": VERSION }), "pnpm-lock.yaml": "", "proxy.ts": nextFile("proxy"), ".env.local": `CANTIC_SITE_KEY=${KEY}\nCANTIC_HUNT=watch\n` });
+        const dir = project({ "package.json": pkg({ next: "16.2.7", "@cantic/maze": VERSION }), "pnpm-lock.yaml": "", "proxy.ts": nextFile("proxy"), ".env.local": `CANTIC_SITE_KEY=${KEY}\nCANTIC_HUNT=watch\n` });
         const around = surroundings(dir);
         await main(["remove"], around);
-        expect(around.ran).toEqual([{ command: "pnpm", args: ["remove", "@cantic/decoy"], cwd: dir, isLast: true }]);
+        expect(around.ran).toEqual([{ command: "pnpm", args: ["remove", "@cantic/maze"], cwd: dir, isLast: true }]);
         expect(fs.readdirSync(dir).sort()).toEqual(["package.json", "pnpm-lock.yaml"]);
-        expect(around.lines.join("\n")).toContain("  1. Take CANTIC_SITE_KEY out where your website is hosted, if you put it there.\n  2. Put your website live the way you always do.");
+        expect(around.lines.join("\n")).toContain("  1. Take CANTIC_SITE_KEY out where your website is hosted, if you put it there.\n  2. Deploy your website, the way you always do.");
         expect(around.lines.join("\n")).toContain("Delete proxy.ts\n  Delete .env.local");
         // Yarn may keep a list of all packages in a file of its own beside them. That is nobody's code.
-        const listed = project({ "package.json": pkg({ next: "16.2.7", "@cantic/decoy": VERSION }), "yarn.lock": "", ".pnp.cjs": '["@cantic/decoy", []]', "proxy.ts": nextFile("proxy") });
+        const listed = project({ "package.json": pkg({ next: "16.2.7", "@cantic/maze": VERSION }), "yarn.lock": "", ".pnp.cjs": '["@cantic/maze", []]', "proxy.ts": nextFile("proxy") });
         const again = surroundings(listed);
         await main(["remove"], again);
-        expect(again.ran.map((one) => [one.command, ...one.args])).toEqual([["yarn", "remove", "@cantic/decoy"]]);
+        expect(again.ran.map((one) => [one.command, ...one.args])).toEqual([["yarn", "remove", "@cantic/maze"]]);
         expect(again.lines.join("\n")).not.toContain("lines of your own");
     });
 
     it("leaves what somebody wrote themselves, names it, and keeps the package while it is needed", async () => {
-        const mine = 'import { decoyFirst } from "@cantic/decoy/next";\nexport const proxy = decoyFirst(guard);\n';
-        const dir = project({ "package.json": pkg({ next: "16.2.7", "@cantic/decoy": VERSION }), "proxy.ts": mine });
+        const mine = 'import { mazeFirst } from "@cantic/maze/next";\nexport const proxy = mazeFirst(guard);\n';
+        const dir = project({ "package.json": pkg({ next: "16.2.7", "@cantic/maze": VERSION }), "proxy.ts": mine });
         const around = surroundings(dir);
         await main(["remove"], around);
         expect(file(dir, "proxy.ts")).toBe(mine);
         expect(around.ran).toEqual([]);
         const said = around.lines.join("\n");
-        expect(said).toContain("  1. proxy.ts still names @cantic/decoy, in lines of your own. Take those out.\n  2. Take the package out: npm uninstall @cantic/decoy");
+        expect(said).toContain("  1. proxy.ts still names @cantic/maze, in lines of your own. Take those out.\n  2. Take the package out: npm uninstall @cantic/maze");
     });
 
     it("never leaves a server that asks for what is no longer there", async () => {
         const app = 'const express = require("express");\n\nconst app = express();\n';
         const rest = 'app.get("/", (req, res) => res.send("ok"));\napp.listen(3000);\n';
-        const load = 'const { decoyNode } = require("@cantic/decoy/node");\n';
-        const has = { "package.json": pkg({ express: "5.0.0", "@cantic/decoy": VERSION }) };
+        const load = 'const { mazeNode } = require("@cantic/maze/node");\n';
+        const has = { "package.json": pkg({ express: "5.0.0", "@cantic/maze": VERSION }) };
         // Put in by hand, as the installer said to, or changed since, or laid out by a formatter: it goes, and the line that loads it with it.
         for (const [loads, uses] of [
-            [load, "app.use(decoyNode());\n"],
-            [load, 'app.use(decoyNode({ trustProxy: 1, never: ["/api/", "/a)b"] })); // ours first\n'],
-            [load, 'app.use(\n  decoyNode({\n    trustProxy: 1,\n    never: ["/api/"],\n  }),\n);\n'],
-            ["const { decoyNode } = require('@cantic/decoy/node')\n", "app.use(decoyNode()) // Cantic Decoy: must stay first\n"],
-            ['const { decoyNode: first } = require("@cantic/decoy/node");\n', "app.use(first());\n"],
+            [load, "app.use(mazeNode());\n"],
+            [load, 'app.use(mazeNode({ trustProxy: 1, never: ["/api/", "/a)b"] })); // ours first\n'],
+            [load, 'app.use(\n  mazeNode({\n    trustProxy: 1,\n    never: ["/api/"],\n  }),\n);\n'],
+            ["const { mazeNode } = require('@cantic/maze/node')\n", "app.use(mazeNode()) // Cantic Maze: must stay first\n"],
+            ['const { mazeNode: first } = require("@cantic/maze/node");\n', "app.use(first());\n"],
         ]) {
             const dir = project({ ...has, "server.js": loads + app + uses + rest });
             const around = surroundings(dir);
             await main(["remove"], around);
             expect(file(dir, "server.js"), uses).toBe(app + rest);
-            expect(around.ran.map((one) => one.args)).toEqual([["uninstall", "@cantic/decoy"]]);
+            expect(around.ran.map((one) => one.args)).toEqual([["uninstall", "@cantic/maze"]]);
         }
         // What cannot be told apart from the website's own stays as it is, with what loads it, and the package with them.
         for (const [name, source] of [
-            ["server.js", `${load}${app}if (process.env.LIVE)\n    app.use(decoyNode());\n${rest}`],
-            ["server.js", `${load}${app}const first = decoyNode();\napp.use(first);\n${rest}`],
-            ["server.js", `${load}${app}app.use(decoyNode()).use(express.json());\n${rest}`],
-            ["server.js", `${load}${app}app.use("/shop", decoyNode());\n${rest}`],
-            ["lib/guard.js", `${load}module.exports = (app) => app.use(decoyNode());\n`],
+            ["server.js", `${load}${app}if (process.env.LIVE)\n    app.use(mazeNode());\n${rest}`],
+            ["server.js", `${load}${app}const first = mazeNode();\napp.use(first);\n${rest}`],
+            ["server.js", `${load}${app}app.use(mazeNode()).use(express.json());\n${rest}`],
+            ["server.js", `${load}${app}app.use("/shop", mazeNode());\n${rest}`],
+            ["lib/guard.js", `${load}module.exports = (app) => app.use(mazeNode());\n`],
         ]) {
             const dir = project({ ...has, [name]: source });
             const around = surroundings(dir);
             await main(["remove"], around);
             expect(file(dir, name), source).toBe(source);
             expect(around.ran).toEqual([]);
-            expect(around.lines.join("\n")).toContain(`  1. ${path.join(...name.split("/"))} still names @cantic/decoy, in lines of your own. Take those out.\n  2. Take the package out: npm uninstall @cantic/decoy`);
+            expect(around.lines.join("\n")).toContain(`  1. ${path.join(...name.split("/"))} still names @cantic/maze, in lines of your own. Take those out.\n  2. Take the package out: npm uninstall @cantic/maze`);
         }
     });
 
@@ -2390,28 +2494,29 @@ describe("taking it out again", () => {
         const dir = project({ "package.json": pkg({ next: "16.2.7" }), "app/layout.tsx": LAYOUT, "proxy.ts": GUARD.replace("middleware", "proxy") });
         await main(["shop.acme-store.com"], surroundings(dir));
         fs.mkdirSync(path.join(dir, "components"));
-        fs.writeFileSync(path.join(dir, "components/lazy.tsx"), 'export const Lazy = dynamic(() => import("@/app/decoy-tunnels"));\n');
-        const front = file(dir, "proxy.ts").replace("inFrontOf(site)", "inFrontOf(site, { trustProxy: 2 })");
+        fs.writeFileSync(path.join(dir, "components/lazy.tsx"), 'export const Lazy = dynamic(() => import("@/app/maze-tunnels"));\n');
+        const front = file(dir, "proxy.ts").replace(`{ site: "${NUMBER}" }`, `{ site: "${NUMBER}", trustProxy: 2 }`);
+        expect(front).toContain("trustProxy: 2");
         fs.writeFileSync(path.join(dir, "proxy.ts"), front);
         const around = surroundings(dir);
         await main(["remove"], around);
         const said = around.lines.join("\n");
-        expect(said).toContain("Take out of components/lazy.tsx what is loaded from app/decoy-tunnels.tsx there, and then delete app/decoy-tunnels.tsx. It is the plugin's.");
+        expect(said).toContain("Take out of components/lazy.tsx what is loaded from app/maze-tunnels.tsx there, and then delete app/maze-tunnels.tsx. It is the plugin's.");
         expect(said).toContain("proxy.ts stands in front of your own proxy.site.ts, and somebody has changed it. Delete it, and give that one its name back.");
-        expect([fs.existsSync(path.join(dir, "app/decoy-tunnels.tsx")), file(dir, "proxy.ts"), fs.existsSync(path.join(dir, "proxy.site.ts"))]).toEqual([true, front, true]);
+        expect([fs.existsSync(path.join(dir, "app/maze-tunnels.tsx")), file(dir, "proxy.ts"), fs.existsSync(path.join(dir, "proxy.site.ts"))]).toEqual([true, front, true]);
         expect(file(dir, "app/layout.tsx")).toBe(LAYOUT);
     });
 
     it("never takes a file or a line apart that somebody has made something else of, and shows nobody the key", async () => {
-        const dir = project({ "package.json": pkg({ next: "16.2.7", "@cantic/decoy": VERSION }), "app/layout.tsx": LAYOUT });
+        const dir = project({ "package.json": pkg({ next: "16.2.7", "@cantic/maze": VERSION }), "app/layout.tsx": LAYOUT });
         await main(["shop.acme-store.com"], surroundings(dir));
-        const [layout, own] = ["app/layout.tsx", "app/decoy-tunnels.tsx"].map((name) => path.join(dir, name));
+        const [layout, own] = ["app/layout.tsx", "app/maze-tunnels.tsx"].map((name) => path.join(dir, name));
         fs.writeFileSync(layout, file(dir, "app/layout.tsx").replace("<Tunnels />", "{process.env.SHOP ? <Tunnels /> : null}"));
-        const before = [file(dir, "app/layout.tsx"), file(dir, "app/decoy-tunnels.tsx")];
+        const before = [file(dir, "app/layout.tsx"), file(dir, "app/maze-tunnels.tsx")];
         const first = surroundings(dir);
         await main(["remove"], first);
-        expect([file(dir, "app/layout.tsx"), file(dir, "app/decoy-tunnels.tsx")]).toEqual(before);
-        expect(first.lines.join("\n")).toContain("  1. Take out of app/layout.tsx what is loaded from app/decoy-tunnels.tsx there, and then delete app/decoy-tunnels.tsx. It is the plugin's.\n  2. Take the package out: npm uninstall @cantic/decoy");
+        expect([file(dir, "app/layout.tsx"), file(dir, "app/maze-tunnels.tsx")]).toEqual(before);
+        expect(first.lines.join("\n")).toContain("  1. Take out of app/layout.tsx what is loaded from app/maze-tunnels.tsx there, and then delete app/maze-tunnels.tsx. It is the plugin's.\n  2. Take the package out: npm uninstall @cantic/maze");
 
         fs.writeFileSync(layout, LAYOUT);
         fs.writeFileSync(own, before[1].replace("<div hidden", '<div hidden className="ours"'));
@@ -2419,8 +2524,8 @@ describe("taking it out again", () => {
         const second = surroundings(dir);
         await main(["remove"], second);
         const said = second.lines.join("\n");
-        expect(file(dir, "app/decoy-tunnels.tsx")).toContain('className="ours"');
-        expect(said).toContain("  1. app/decoy-tunnels.tsx is the plugin's own file, and somebody has changed it. Delete it once there is nothing in it that you need.\n  2. Take the package out: npm uninstall @cantic/decoy");
+        expect(file(dir, "app/maze-tunnels.tsx")).toContain('className="ours"');
+        expect(said).toContain("  1. app/maze-tunnels.tsx is the plugin's own file, and somebody has changed it. Delete it once there is nothing in it that you need.\n  2. Take the package out: npm uninstall @cantic/maze");
         expect(said).toContain("Change .env.local\n      - CANTIC_SITE_KEY=cd_\u2026");
         expect(said).not.toContain(KEY);
         expect(file(dir, ".env.local")).toBe("PAYMENT_KEY=our-own\n");
@@ -2473,7 +2578,7 @@ describe("taking it out again", () => {
     });
 
     it("can be looked at first, and says so where there is nothing to take out", async () => {
-        const dir = project({ "package.json": pkg({ next: "16.2.7", "@cantic/decoy": VERSION }), "proxy.ts": nextFile("proxy") });
+        const dir = project({ "package.json": pkg({ next: "16.2.7", "@cantic/maze": VERSION }), "proxy.ts": nextFile("proxy") });
         const around = surroundings(dir);
         await main(["remove", "--dry-run"], around);
         expect(file(dir, "proxy.ts")).toBe(nextFile("proxy"));
@@ -2491,7 +2596,7 @@ describe("in the folder of a website that runs on PHP", () => {
         const dir = project({ "wp-config.php": "<?php" });
         const around = surroundings(dir);
         expect(await main(["init", "shop.acme-store.com", "--key", KEY], around)).toBe(1);
-        expect(around.lines.join("\n")).toContain(`This is a WordPress website. It has a plugin of its own. With WordPress's command line:\n\n  wp plugin install ${DEFAULT_ENDPOINT}/cantic-decoy.zip --activate\n  wp cantic-decoy on --key=${KEY}\n`);
+        expect(around.lines.join("\n")).toContain(`This is a WordPress website. It has a plugin of its own. With WordPress's command line:\n\n  wp plugin install ${DEFAULT_ENDPOINT}/cantic-maze.zip --activate\n  wp cantic-maze on --key=${KEY}\n`);
         expect(around.lines.join("\n")).toContain("press Activate");
         expect(around.calls).toEqual([]);
         expect(around.ran).toEqual([]);
@@ -2503,8 +2608,8 @@ describe("in the folder of a website that runs on PHP", () => {
         expect(await main(["init", "shop.acme-store.com", "--endpoint", "https://maze.example.com/"], around)).toBe(1);
         const said = around.lines.join("\n");
         expect(said).toContain("This website runs on PHP.");
-        expect(said).toContain("https://maze.example.com/cantic-decoy.zip");
-        expect(said).toContain("require __DIR__ . '/cantic-decoy/standalone.php';");
+        expect(said).toContain("https://maze.example.com/cantic-maze.zip");
+        expect(said).toContain("require __DIR__ . '/cantic-maze/standalone.php';");
         expect(around.calls).toEqual([]);
     });
 
@@ -2581,7 +2686,7 @@ describe("asking whether a website is connected", () => {
     it("says what to do when there is no key", async () => {
         const around = surroundings(project({ "package.json": pkg({ next: "16.2.7" }) }));
         expect(await main(["check"], around)).toBe(1);
-        expect(around.lines.join("\n")).toContain(`No site key was found in this folder. Set the website up first (${RUN} init yourwebsite.com), or pass --key.`);
+        expect(around.lines.join("\n")).toContain(`No site key was found in this folder. Set the website up first (${RUN} yourwebsite.com), or pass --key.`);
         expect(around.lines.join("\n")).not.toMatch(BY_ADDRESS);
     });
 });
@@ -2594,12 +2699,12 @@ describe("opening the private page again", () => {
         folders.push(path.dirname(around.home));
         expect(await main(["shop.acme-store.com"], around)).toBe(0);
         expect(around.lines.join("\n")).toContain(`To open it again from this computer: ${RUN} open`);
-        // It is kept where only this person can read it, and in no file of the website's.
+        // It is kept where only this person can read it, with the key, and neither is in any file of the website's.
         const keptAt = path.join(around.home, "websites.json");
         expect((fs.statSync(keptAt).mode & 0o777).toString(8)).toBe("600");
-        expect(fs.readFileSync(keptAt, "utf8")).not.toContain(KEY);
+        expect(fs.readFileSync(keptAt, "utf8")).toContain(KEY);
         for (const name of fs.readdirSync(around.cwd, { recursive: true, withFileTypes: true }).filter((one) => one.isFile())) {
-            expect(fs.readFileSync(path.join(name.parentPath, name.name), "utf8"), name.name).not.toContain("co_made-up");
+            expect(fs.readFileSync(path.join(name.parentPath, name.name), "utf8"), name.name).not.toMatch(/co_made-up|cd_/);
         }
 
         around.lines.length = 0;
@@ -2662,5 +2767,396 @@ describe("help", () => {
         expect(around.lines.at(-1)).toBe(VERSION);
         expect(await main(["--nope"], around)).toBe(1);
         expect(around.lines.join("\n")).toContain("unknown option --nope");
+    });
+});
+
+describe("somebody who does this for the first time", () => {
+    it("is told of a Node that is too old before anything is done, and that their server needs a new one as well", async () => {
+        const engines = (JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { engines: { node: string } }).engines.node;
+        for (const [node, isOld] of [["18.20.8", true], ["16.20.2", true], ["20.0.0", false], ["26.1.0", false]] as [string, boolean][]) {
+            const around = surroundings(project({ "package.json": pkg({ next: "16.0.0" }) }));
+            around.node = node;
+            expect(await main(["shop.acme-store.com"], around), node).toBe(isOld ? 1 : 0);
+            expect(around.calls.length === 0, node).toBe(isOld);
+            expect(around.lines.join("\n").includes(`this needs Node.js ${engines.replace(/\D/g, "")} or newer, and this computer has ${node}`), node).toBe(isOld);
+        }
+    });
+
+    const files = { "package.json": JSON.stringify({ name: "exams", dependencies: { next: "16.0.0" } }), "app/layout.tsx": LAYOUT, ".git/HEAD": "ref: refs/heads/main\n" };
+
+    it("reads which website the folder is, sees their page open by itself, and what to do now at the very end", async () => {
+        const around = surroundings(project(files));
+        around.isWatched = true;
+        expect(await main(["shop.acme-store.com"], around)).toBe(0);
+        expect(around.lines[0]).toBe("This folder is a website on Next.js: exams");
+        expect(around.lines.join("\n")).toContain("Your private page, with the live view, opens in your browser now. Keep this link to yourself:");
+        expect(around.opened).toEqual([OWNER]);
+        // A file that is left out of the commit is a website without the plugin, and nothing would say so.
+        expect(around.lines.at(-1)).toBe("  1. Commit what changed (proxy.js, app/maze-tunnels.tsx, app/layout.tsx, package.json, package-lock.json), and deploy your website the way you always do. That is all: there is no key to set. It does nothing before that. Your private page says by itself once it is connected.");
+    });
+
+    it("has nothing opened for them where nobody looks on, nor where the website was set up before", async () => {
+        const dir = project(files);
+        const script = surroundings(dir);
+        await main(["shop.acme-store.com"], script);
+        expect(script.opened).toEqual([]);
+        const again = surroundings(dir);
+        again.isWatched = true;
+        await main(["update"], again);
+        expect(again.opened).toEqual([]);
+        expect(again.lines.at(-1)).toBe("  1. Deploy your website the way you always do.");
+    });
+
+    it("is asked for their own address where they pasted the example, and goes on with that", async () => {
+        const dir = project(files);
+        const around = surroundings(dir);
+        const asked: string[] = [];
+        around.ask = async (question) => (asked.push(question), "shop.acme-store.com");
+        expect(await main(["yourwebsite.com"], around)).toBe(0);
+        expect(asked).toEqual(["yourwebsite.com stands for your own website's address. What is yours? "]);
+        expect(around.calls[0]?.body).toEqual({ site: "shop.acme-store.com" });
+    });
+});
+
+describe("a key in somebody's settings", () => {
+    const wired = { "package.json": pkg({ next: "16.0.0", "@cantic/maze": "0.9.9" }), "app/layout.tsx": LAYOUT };
+    const BEFORE = "cd_fedcba9876543210";
+
+    it.each([`"${KEY}"`, `'${KEY}'`, ` ${KEY} `])("gives the website its number, however it is written: %s", async (written) => {
+        const dir = project({ ...wired, "proxy.js": wiring.nextFile("proxy"), ".env.local": `CANTIC_SITE_KEY=${written}\n` });
+        await main(["update"], surroundings(dir));
+        expect(file(dir, "proxy.js")).toBe(nextFile("proxy"));
+    });
+
+    it("that is only the word for switching the plugin off is no key", async () => {
+        const dir = project({ ...wired, "proxy.js": nextFile("proxy"), ".env.local": "CANTIC_SITE_KEY=off\n" });
+        await main(["update"], surroundings(dir));
+        expect(file(dir, "proxy.js")).toBe(nextFile("proxy"));
+        // Also on the computer that the website was signed up on, which knows its key.
+        const own = project(wired);
+        await main(["shop.acme-store.com"], surroundings(own));
+        fs.writeFileSync(path.join(own, ".env.local"), "CANTIC_SITE_KEY=off\n");
+        await main(["update"], surroundings(own));
+        expect(file(own, ".env.local")).toBe("CANTIC_SITE_KEY=off\n");
+    });
+
+    it("from before does not put another number into the code that everybody shares", async () => {
+        const dir = project({ ...wired, "proxy.js": nextFile("proxy"), ".env.local": `CANTIC_SITE_KEY=${BEFORE}\n` });
+        await main(["update"], surroundings(dir));
+        expect(file(dir, "proxy.js")).toBe(nextFile("proxy"));
+    });
+
+    it("and at the host has to go where the website is set up anew: it would come first", async () => {
+        const step = "Take CANTIC_SITE_KEY out where your website is hosted, if you or somebody else once put it there: that one is from before.";
+        const again = surroundings(project({ ...wired, "proxy.js": wiring.nextFile("proxy") }));
+        await main(["shop.acme-store.com"], again);
+        expect(again.lines.join("\n")).toContain(`  1. ${step}`);
+        const first = surroundings(project({ "package.json": pkg({ next: "16.0.0" }), "app/layout.tsx": LAYOUT }));
+        await main(["shop.acme-store.com"], first);
+        expect(first.lines.join("\n")).not.toContain(step);
+    });
+});
+
+describe("a website whose code says which one it is", () => {
+    const code = { "package.json": pkg({ next: "16.0.0", "@cantic/maze": "0.9.9" }), "app/layout.tsx": LAYOUT, "proxy.js": nextFile("proxy") };
+
+    it("is brought up to date on any computer, and signed up by nobody again", async () => {
+        const around = surroundings(project(code));
+        expect(await main(["update"], around)).toBe(0);
+        expect(around.calls).toEqual([]);
+        expect(around.ran.map(({ args }) => args[1])).toEqual([SPEC]);
+        expect(file(around.cwd, "proxy.js")).toBe(nextFile("proxy"));
+        const typed = surroundings(project(code));
+        expect(await main(["shop.acme-store.com"], typed)).toBe(0);
+        expect(typed.calls).toEqual([]);
+        expect(typed.lines.join("\n")).toContain("The live view is on the private page this website's key came from.");
+    });
+
+    it("cannot be asked how it is from a computer that does not know its key, and says who can", async () => {
+        const around = surroundings(project(code));
+        expect(await main(["check"], around)).toBe(1);
+        expect(around.lines.at(-1)).toBe("Stopped: This website is set up, but not on this computer. Whether it is connected stands on its private page, which whoever set it up has the link to.");
+    });
+
+    it("can be, where the key came with the line from the private page, and nothing of it is in the folder", async () => {
+        const dir = project({ "package.json": pkg({ next: "16.0.0" }), "app/layout.tsx": LAYOUT });
+        const around = surroundings(dir);
+        around.checks.push({ connected: false, site: "https://shop.acme-store.com" });
+        expect(await main(["--key", KEY], around)).toBe(0);
+        expect(around.lines.join("\n")).toContain("ONE STEP LEFT:");
+        expect(file(dir, "proxy.js")).toContain(NUMBER);
+        expect(fs.existsSync(path.join(dir, ".env.local"))).toBe(false);
+        const later = surroundings(dir);
+        later.connected = true;
+        expect(await main(["check"], later)).toBe(0);
+        expect(later.calls[0]?.auth).toBe(`Bearer ${KEY}`);
+        // That page was opened where the line came from. There is no link to it here.
+        expect(await main(["open"], surroundings(dir))).toBe(1);
+    });
+
+    it("has the plugin in lines of somebody's own: those are left alone, and the key is theirs to set", async () => {
+        const dir = project({ "package.json": pkg({ next: "16.0.0" }), "proxy.js": 'import { mazeFirst } from "@cantic/maze/next";\nexport const proxy = mazeFirst(() => undefined);\n' });
+        const around = surroundings(dir);
+        await main(["shop.acme-store.com"], around);
+        expect(around.lines.join("\n")).toContain(`CANTIC_SITE_KEY=${KEY}`);
+    });
+});
+
+describe("the private pages that were kept on this computer", () => {
+    it("are still opened from where they were kept when the plugin had another name, and go along with the next one", async () => {
+        const dir = project({ "package.json": pkg({ next: "16.0.0" }), "app/layout.tsx": LAYOUT });
+        const around = surroundings(dir);
+        const before = path.join(path.dirname(around.home), "cantic-decoy");
+        fs.mkdirSync(before, { recursive: true });
+        folders.push(path.dirname(around.home));
+        fs.writeFileSync(path.join(before, "websites.json"), JSON.stringify([{ site: "https://old-shop.com", ownerUrl: `${OWNER}-old`, key: "0123456789abcdef" }]));
+
+        expect(await main(["open", "old-shop.com"], around)).toBe(0);
+        expect(around.opened).toEqual([`${OWNER}-old`]);
+
+        await main(["shop.acme-store.com"], surroundings(dir));
+        const now = JSON.parse(fs.readFileSync(path.join(around.home, "websites.json"), "utf8")) as { site: string }[];
+        expect(now.map(({ site }) => site)).toEqual(["https://shop.acme-store.com", "https://old-shop.com"]);
+        const after = surroundings(dir);
+        expect(await main(["open", "old-shop.com"], after)).toBe(0);
+        expect(after.opened).toEqual([`${OWNER}-old`]);
+    });
+});
+
+describe("the address that is given", () => {
+    const OTHER = "cd_fedcba9876543210";
+    const WRONG = "https://wrong-shop.com";
+    const NEXT = { "package.json": pkg({ next: "16.0.0" }), "app/layout.tsx": "export default function Layout({ children }) {\n    return <html><body>{children}</body></html>;\n}\n" };
+
+    /** A service that gives each website a key of its own, and knows whose each of them is. */
+    function service(dir: string): Fake {
+        const around = surroundings(dir);
+        const usual = around.fetch;
+        around.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+            const answer = await usual(input, init);
+            if (!answer.ok) {
+                return answer;
+            }
+            const said = (await answer.json()) as Record<string, unknown>;
+            const auth = new Headers(init?.headers).get("authorization");
+            if (String(input).endsWith("/v1/sites")) {
+                const isWrong = /wrong-shop/.test(String(init?.body));
+                return Response.json({ ...said, ...(isWrong ? { site: WRONG, siteKey: OTHER, ownerUrl: `${OWNER}-other` } : {}) });
+            }
+            return Response.json({ ...said, ...(auth === null ? {} : { site: auth.endsWith(OTHER) ? WRONG : "https://shop.acme-store.com" }) });
+        }) as typeof fetch;
+        return around;
+    }
+    const enrolled = (around: Fake) => around.calls.filter(({ url }) => url.endsWith("/v1/sites")).length;
+
+    it("decides, where another one was given before: from then on the code says which website it is now", async () => {
+        const dir = project(NEXT);
+        await main(["wrong-shop.com"], service(dir));
+        expect(file(dir, "proxy.js")).toContain(await numberOf(OTHER));
+
+        const around = service(dir);
+        await main(["shop.acme-store.com"], around);
+        expect(file(dir, "proxy.js")).toContain(NUMBER);
+        expect(file(dir, "proxy.js")).not.toContain(await numberOf(OTHER));
+        const said = around.lines.join("\n");
+        expect(said).toContain("Signed up https://shop.acme-store.com.");
+        expect(said).toContain(`This folder was set up for ${WRONG} until now.`);
+        expect(said).toContain(OWNER);
+
+        // From here on that is the page that opens.
+        const later = service(dir);
+        await main(["open"], later);
+        expect(later.opened).toEqual([OWNER]);
+    });
+
+    it("decides as well where the first one was given on another computer", async () => {
+        const dir = project({ ...NEXT, ".env.local": `CANTIC_SITE_KEY=${OTHER}\n` });
+        const around = service(dir);
+        await main(["shop.acme-store.com"], around);
+        expect(file(dir, ".env.local")).toBe(`CANTIC_SITE_KEY=${KEY}\n`);
+        expect(enrolled(around)).toBe(1);
+    });
+
+    it.each(["shop.acme-store.com", "https://shop.acme-store.com", "HTTPS://Shop.Acme-Store.com/", " shop.acme-store.com "])("changes no key where it is the same one: %j", async (typed) => {
+        const dir = project(NEXT);
+        await main(["shop.acme-store.com"], service(dir));
+        const around = service(dir);
+        await main([typed], around);
+        expect(enrolled(around)).toBe(0);
+        expect(file(dir, "proxy.js")).toContain(NUMBER);
+    });
+
+    it.each(["www.shop.acme-store.com", "http://shop.acme-store.com"])("is another one with %s: our own check sends people there", async (typed) => {
+        const dir = project(NEXT);
+        await main(["shop.acme-store.com"], service(dir));
+        const around = service(dir);
+        await main([typed], around);
+        expect(enrolled(around)).toBe(1);
+    });
+
+    it("changes no key where nobody can say whose the old one is, where the new one is refused, or where it is only an update", async () => {
+        const kept = `CANTIC_SITE_KEY=${OTHER}\n`;
+        const silent = project({ ...NEXT, ".env.local": kept });
+        const cut = service(silent);
+        cut.fetch = (async () => { throw new TypeError("fetch failed"); }) as typeof fetch;
+        await main(["shop.acme-store.com"], cut);
+        expect(file(silent, ".env.local")).toBe(kept);
+
+        const refused = project({ ...NEXT, ".env.local": kept });
+        const busy = service(refused);
+        busy.enrollStatus = 429;
+        expect(await main(["shop.acme-store.com"], busy)).toBe(1);
+        expect(file(refused, ".env.local")).toBe(kept);
+
+        const updated = project({ ...NEXT, ".env.local": kept });
+        const around = service(updated);
+        await main(["update", "shop.acme-store.com"], around);
+        expect(file(updated, ".env.local")).toBe(kept);
+        expect(enrolled(around)).toBe(0);
+    });
+
+    it("is only shown to be another one with --dry-run", async () => {
+        const dir = project({ ...NEXT, ".env.local": `CANTIC_SITE_KEY=${OTHER}\n` });
+        const around = service(dir);
+        await main(["shop.acme-store.com", "--dry-run"], around);
+        expect(enrolled(around)).toBe(0);
+        expect(file(dir, ".env.local")).toBe(`CANTIC_SITE_KEY=${OTHER}\n`);
+        expect(around.lines.join("\n")).toContain(".env.local");
+    });
+
+    it.each(["yourwebsite.com", "www.yourwebsite.com", "https://YourWebsite.com/", "example.com"])("is not the example from our own page: %s", async (typed) => {
+        const dir = project(NEXT);
+        const around = service(dir);
+        expect(await main([typed], around)).toBe(1);
+        expect(around.calls).toEqual([]);
+        expect(fs.existsSync(path.join(dir, ".env.local"))).toBe(false);
+        expect(around.lines.at(-1)).toMatch(/^Stopped: (?:yourwebsite|example)\.com stands for your own website's address\. Put that in its place\. Nothing was changed\.$/);
+
+        const asked = service(dir);
+        asked.answer = typed;
+        expect(await main(["init"], asked)).toBe(1);
+        expect(asked.calls).toEqual([]);
+    });
+});
+
+describe("a website that has the plugin by its earlier name", () => {
+    const OLD = "@cantic/decoy";
+    /** What our lines were like by that name. */
+    const asBefore = (text: string) =>
+        text
+            .replaceAll("@cantic/maze", OLD)
+            .replaceAll("Cantic Maze", "Cantic Decoy")
+            .replaceAll("maze-tunnels", "decoy-tunnels")
+            .replace(/\bmaze(Node|Server|First|Proxy|Tunnels)\b/g, "decoy$1")
+            .replace(/\bwithMaze\b/g, "withDecoy");
+    const EXPRESS_APP = 'const express = require("express");\n\nconst app = express();\napp.get("/", (req, res) => res.send("hello"));\napp.listen(3000);\n';
+    const OWN_PROXY = 'import { NextResponse } from "next/server";\n\nexport function proxy() {\n    return NextResponse.next();\n}\n\nexport const config = { matcher: ["/dashboard/:path*"] };\n';
+    const KINDS: Record<string, Record<string, string>> = {
+        "Next.js": { "package.json": pkg({ next: "16.0.0" }), "app/layout.tsx": LAYOUT, ".gitignore": "node_modules\n" },
+        "Next.js with a proxy of its own": { "package.json": pkg({ next: "16.0.0" }), "app/layout.tsx": LAYOUT, "proxy.ts": OWN_PROXY },
+        Express: { "package.json": pkg({ express: "5.0.0" }, { main: "server.js" }), "server.js": EXPRESS_APP },
+    };
+
+    const filesOf = (dir: string): Record<string, string> =>
+        Object.fromEntries(
+            (fs.readdirSync(dir, { recursive: true, withFileTypes: true }) as fs.Dirent[])
+                .filter((entry) => entry.isFile())
+                .map((entry) => path.relative(dir, path.join(entry.parentPath, entry.name)))
+                .sort()
+                .map((name) => [name, name === "package.json" ? JSON.stringify(JSON.parse(file(dir, name))) : file(dir, name)]),
+        );
+    /** Has a package manager write down what it was asked to put in and take out. */
+    function managing(dir: string): Fake {
+        const around = surroundings(dir);
+        const usual = around.run;
+        around.run = (command, args, where, isLast) => {
+            const done = usual(command, args, where, isLast);
+            if (done === true) {
+                const manifest = JSON.parse(file(where, "package.json")) as { dependencies: Record<string, string> };
+                for (const name of args.filter((arg) => arg.startsWith("@cantic/"))) {
+                    const [, plain = "", version = ""] = /^(@cantic\/\w+)(?:@(.+))?$/.exec(name) ?? [];
+                    if (args.includes("uninstall")) {
+                        delete manifest.dependencies[plain];
+                    } else {
+                        manifest.dependencies[plain] = version;
+                    }
+                }
+                fs.writeFileSync(path.join(where, "package.json"), JSON.stringify(manifest));
+            }
+            return done;
+        };
+        return around;
+    }
+    /** A website as an installer from before left it, and as this one would have. */
+    async function older(files: Record<string, string>): Promise<{ dir: string; anew: Record<string, string> }> {
+        const dir = project(files);
+        expect(await main(["shop.acme-store.com"], managing(dir))).toBe(0);
+        const anew = filesOf(dir);
+        for (const [name, text] of Object.entries(anew)) {
+            fs.rmSync(path.join(dir, name));
+            fs.writeFileSync(path.join(dir, asBefore(name)), name === ".env.local" || name === ".env" ? text : asBefore(text));
+        }
+        expect(JSON.stringify(filesOf(dir))).toContain(OLD);
+        return { dir, anew };
+    }
+    const packages = (around: Fake) => around.ran.filter(({ args }) => args.some((arg) => arg.startsWith("@cantic/"))).map(({ args }) => `${args[0]} ${args.find((arg) => arg.startsWith("@cantic/"))}`);
+
+    it.each(Object.entries(KINDS))("is as if it never had another one: %s", async (_, files) => {
+        const { dir, anew } = await older(files);
+        const around = managing(dir);
+        expect(await main(["update"], around)).toBe(0);
+        expect(filesOf(dir)).toEqual(anew);
+        // The new one is there before anything loads it, and the old one goes once nothing does.
+        expect(packages(around).slice(0, 2)).toEqual([`install ${SPEC}`, "uninstall @cantic/decoy"]);
+        expect(around.calls.some(({ method }) => method === "POST"), "nobody is signed up again").toBe(false);
+        expect(around.lines.join("\n")).toContain("The plugin is called @cantic/maze now, and was @cantic/decoy before.");
+
+        // Once more, and there is nothing left to do.
+        const again = managing(dir);
+        await main(["update"], again);
+        expect(filesOf(dir)).toEqual(anew);
+        expect(again.lines.join("\n")).not.toContain(OLD);
+    });
+
+    it.each(Object.entries(KINDS))("gets rid of all of it as well: %s", async (_, files) => {
+        const { dir } = await older(files);
+        const around = managing(dir);
+        expect(await main(["remove"], around)).toBe(0);
+        expect(JSON.stringify(filesOf(dir))).not.toMatch(/@cantic|Cantic|CANTIC|tunnels/);
+        const plainly = (all: Record<string, string>) => Object.fromEntries(Object.entries(all).filter(([name]) => name !== "package.json"));
+        expect(plainly(filesOf(dir))).toEqual(plainly(files));
+        expect(packages(around)).toEqual(["uninstall @cantic/decoy"]);
+    });
+
+    it("starts and is built by the new name where that stands in a script or a file of its host", async () => {
+        const dir = project({
+            "package.json": pkg({ fastify: "5.0.0", [OLD]: "0.10.0" }, { scripts: { start: "node --import @cantic/decoy/start server.js" } }),
+            "server.js": 'require("fastify")().listen({ port: 3000 });\n',
+            Dockerfile: 'FROM node:24\nCMD ["node", "--import", "@cantic/decoy/start", "server.js"]\n',
+            ".env": `CANTIC_SITE_KEY=${KEY}\n`,
+        });
+        const around = managing(dir);
+        await main(["update"], around);
+        expect(file(dir, "package.json")).toContain("--import @cantic/maze/start");
+        expect(file(dir, "Dockerfile")).toContain('"@cantic/maze/start"');
+        expect(JSON.stringify(filesOf(dir))).not.toContain("decoy");
+    });
+
+    it("stays as it is where the new package cannot be had, and where changes are only shown", async () => {
+        const { dir } = await older(KINDS["Next.js"] ?? {});
+        const before = filesOf(dir);
+        const around = managing(dir);
+        around.installWorks = false;
+        expect(await main(["update"], around)).toBe(1);
+        expect(filesOf(dir)).toEqual(before);
+
+        const shown = managing(dir);
+        expect(await main(["update", "--dry-run"], shown)).toBe(0);
+        expect(filesOf(dir)).toEqual(before);
+        expect(shown.ran).toEqual([]);
+        const said = shown.lines.join("\n");
+        for (const part of ["Change proxy.", "Change app/layout.tsx", "Rename app/decoy-tunnels.", "npm uninstall @cantic/decoy", "Nothing was changed."]) {
+            expect(said).toContain(part);
+        }
     });
 });

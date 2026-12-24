@@ -7,13 +7,13 @@
 // requests sent from this machine can stand for visitors from elsewhere.
 import { createServer } from "node:http";
 
-import { createDecoy } from "../dist/core.js";
-import { decoyNode } from "../dist/node.js";
+import { createMaze } from "../dist/core.js";
+import { mazeNode } from "../dist/node.js";
 import { answer, note, reached, STAFF } from "./next-shop/lib/shop.js";
 
-const decoy = decoyNode({ trustProxy: process.env.DEMO_TRUST_PROXY === "1" }); // the one line
+const plugin = mazeNode({ trustProxy: process.env.DEMO_TRUST_PROXY === "1" }); // the one line
 const helpers = process.env.CANTIC_SITE_KEY
-    ? createDecoy({ siteKey: process.env.CANTIC_SITE_KEY, endpoint: process.env.CANTIC_ENDPOINT })
+    ? createMaze({ siteKey: process.env.CANTIC_SITE_KEY, endpoint: process.env.CANTIC_ENDPOINT })
     : null;
 
 function send(res, status, type, body) {
@@ -33,7 +33,7 @@ function readBody(req) {
 }
 
 createServer((req, res) => {
-    void decoy(req, res, async () => {
+    void plugin(req, res, async () => {
         const url = new URL(req.url ?? "/", "http://demo.invalid");
         const cookie = req.headers.cookie ?? "";
         if (url.pathname === "/__reached") {

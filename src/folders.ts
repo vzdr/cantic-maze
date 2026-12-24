@@ -40,6 +40,7 @@ export function read(file: string): string | null {
 export const exists = (file: string): boolean => fs.existsSync(file);
 
 export interface PackageFile {
+    name?: string;
     dependencies?: Record<string, string>;
     devDependencies?: Record<string, string>;
     type?: string;

@@ -207,7 +207,7 @@ describe("a program that is started with the plugin", () => {
             expect(reached).toEqual([req]);
             expect(Object.getOwnPropertyNames(req)).toEqual(before);
         }
-        expect(warn.mock.calls).toEqual([["Cantic Decoy does nothing here: CANTIC_SITE_KEY is not set where this website runs."]]);
+        expect(warn.mock.calls).toEqual([["Cantic Maze does nothing here: CANTIC_SITE_KEY is not set where this website runs."]]);
         warn.mockRestore();
     });
 
@@ -222,7 +222,7 @@ describe("a program that is started with the plugin", () => {
         await ask("/.env", CURL);
         expect(reached).toEqual(["/.env", "/.env"]);
         expect(mazeCalls(maze)).toEqual([]);
-        expect(warn.mock.calls).toEqual([["Cantic Decoy does nothing here: this website runs on Next.js, and there its place is the proxy file. This puts it there: npx @cantic/decoy@latest yourwebsite.com"]]);
+        expect(warn.mock.calls).toEqual([["Cantic Maze does nothing here: this website runs on Next.js, and there its place is the proxy file. This puts it there: npx @cantic/maze@latest yourwebsite.com"]]);
         warn.mockRestore();
     });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { decoyProxy, inFrontOf } from "../src/next.js";
+import { mazeProxy, inFrontOf } from "../src/next.js";
 import { patternOf, whereOf } from "../src/where.js";
 import { ENDPOINT, fakeMaze, SITE_KEY } from "./helpers.js";
 
@@ -110,7 +110,7 @@ describe("the plugin in front of a website's own proxy, which stays in its file"
     it("does not let the website start where the file has none any more, or says where in a way nobody here knows", () => {
         expect(() => inFrontOf({ config: { matcher: "/x" } }, options)).toThrow("no proxy or middleware in it");
         expect(() => inFrontOf({ default: guard, config: { matcher: "/a{b}?" } }, options)).toThrow("not written in a way");
-        expect(decoyProxy(options)).toBeTypeOf("function");
+        expect(mazeProxy(options)).toBeTypeOf("function");
     });
 
     it("says so where the file runs for others by now than the one in front of it names: who asks for a live connection there would go by both", () => {

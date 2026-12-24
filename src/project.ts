@@ -3,11 +3,11 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { codeOf, isUsed, loadsIn, sameCode, skeletonOf, type Style, styleOf, valueAt } from "./code.js";
+import { codeOf, isUsed, loadsIn, skeletonOf, type Style, styleOf, valueAt } from "./code.js";
 import { DEFAULT_ENDPOINT } from "./core.js";
 import { binOf, exists, findUp, foldersUp, isIgnored, looksLikeNext, type PackageFile, packageFolder, packageOf, read, websitesIn } from "./folders.js";
 import { FIRST, filesStarted, HOSTS_GO_BY, NEEDS_THE_PACKAGE, pluginFirst, TOOLS } from "./scripts.js";
-import { appIn, forAWorker, isFrontFile, isOurNextFile, lines, matchersFor, namedByTheirs, nextFile, PACKAGE, settingOf, siteFile, sizeIn, START_LINE, whyNotInFront } from "./wiring.js";
+import { appIn, forAWorker, isAsNow, isFrontFile, isOurNextFile, lines, matchersFor, namedByTheirs, PACKAGE, settingOf, siteFile, sizeIn, START_LINE, whyNotInFront } from "./wiring.js";
 
 /** A file's address in the website's folder as code writes it, on any computer. */
 export const inCode = (file: string): string => file.split(path.sep).join("/");
@@ -65,11 +65,11 @@ export class RunsOnPhp extends Error {
 
     /** What to do instead. key is the website's own, when there is one already. */
     how(endpoint: string, key: string): string {
-        const zip = `${endpoint}/cantic-decoy.zip`;
+        const zip = `${endpoint}/cantic-maze.zip`;
         const theirs = key === "" ? "" : ` --key=${key}`;
         return this.wordpress
-            ? `${this.message} It has a plugin of its own. With WordPress's command line:\n\n  wp plugin install ${zip} --activate\n  wp cantic-decoy on${theirs}\n\nWithout it, get the plugin as a file at ${endpoint}, upload it under Plugins, Add New, and press Activate.`
-            : `${this.message} It has a plugin of its own:\n\n  1. Unpack ${zip} beside your website's files, outside the public folder.\n  2. Put your website's key into CANTIC_SITE_KEY where PHP runs.\n  3. In the file that answers every request, usually index.php, before anything else:\n\n     require __DIR__ . '/cantic-decoy/standalone.php';\n\nAt ${endpoint} you get the same file with your website's key already in it.`;
+            ? `${this.message} It has a plugin of its own. With WordPress's command line:\n\n  wp plugin install ${zip} --activate\n  wp cantic-maze on${theirs}\n\nWithout it, get the plugin as a file at ${endpoint}, upload it under Plugins, Add New, and press Activate.`
+            : `${this.message} It has a plugin of its own:\n\n  1. Unpack ${zip} beside your website's files, outside the public folder.\n  2. Put your website's key into CANTIC_SITE_KEY where PHP runs.\n  3. In the file that answers every request, usually index.php, before anything else:\n\n     require __DIR__ . '/cantic-maze/standalone.php';\n\nAt ${endpoint} you get the same file with your website's key already in it.`;
     }
 }
 
@@ -158,7 +158,7 @@ export function uploadsIn(dir: string): { takes: boolean; named: number } {
 }
 
 /** Whether the ways into the maze are loaded anywhere in the website's code already. */
-export const hasTunnels = (dir: string): boolean => loadingOurs(dir, "next", ["tunnels", "decoyTunnels"]).length > 0;
+export const hasTunnels = (dir: string): boolean => loadingOurs(dir, "next", ["tunnels", "mazeTunnels"]).length > 0;
 
 // ---- What the plugin's own files have to be like.
 
@@ -196,7 +196,7 @@ export function styleHere(dir: string): Style | null {
     const inside = files.filter((file) => file.includes(path.sep));
     for (const file of [...inside, ...files.filter((one) => !inside.includes(one))]) {
         const source = read(path.join(dir, file)) ?? "";
-        if (/(?:\bfrom|\brequire\()\s*["']/.test(source) && /^(?:\t| {2})/m.test(source) && !source.includes("Cantic Decoy")) {
+        if (/(?:\bfrom|\brequire\()\s*["']/.test(source) && /^(?:\t| {2})/m.test(source) && !source.includes("Cantic Maze")) {
             return styleOf(source);
         }
     }
@@ -404,7 +404,7 @@ function nextProject(dir: string, base: Omit<Project, "kind" | "file" | "action"
         project.file = candidate;
         if (isOurs) {
             // Untouched since the installer wrote it: it is written again as it is written now.
-            project.action = sameCode(content, nextFile(isOlderKind ? "middleware" : name, project.inNode, matchersFor(endsLive).usual)) ? "already" : "renew";
+            project.action = isAsNow(content, isOlderKind ? "middleware" : name, project.inNode, matchersFor(endsLive).usual) ? "already" : "renew";
         } else if (content.includes(PACKAGE)) {
             project.action = "already";
         } else {
@@ -413,7 +413,7 @@ function nextProject(dir: string, base: Omit<Project, "kind" | "file" | "action"
                 project.unseen = undefined;
             }
             // Somebody may have put the plugin in front in a file of its own.
-            const elsewhere = loadingOurs(dir, "next", ["decoyFirst", "decoyProxy", "decoyMiddleware", "inFrontOf"]).filter((file) => !isFrontFile(file, read(path.join(dir, file)) ?? ""));
+            const elsewhere = loadingOurs(dir, "next", ["mazeFirst", "mazeProxy", "inFrontOf"]).filter((file) => !isFrontFile(file, read(path.join(dir, file)) ?? ""));
             const why = elsewhere.length > 0 ? "" : whyNotInFront(candidate, content, exists(path.join(dir, siteFile(candidate))));
             project.action = elsewhere.length > 0 ? "already" : why === "" ? "front" : "manual";
             project.reason = why;
@@ -516,7 +516,7 @@ function expressProject(dir: string, base: Omit<Project, "kind" | "file" | "acti
         readsEnvFile: "dotenv" in deps || scripts.includes("--env-file"),
     };
     // The plugin may stand in a file of its own as well.
-    const wired = [...loadingOurs(dir, "node", ["decoyNode"]), ...EXPRESS_ENTRIES.filter((file) => (read(path.join(dir, file)) ?? "").includes(PACKAGE))][0];
+    const wired = [...loadingOurs(dir, "node", ["mazeNode"]), ...EXPRESS_ENTRIES.filter((file) => (read(path.join(dir, file)) ?? "").includes(PACKAGE))][0];
     if (wired !== undefined) {
         return { ...project, file: wired, action: "already", reason: "" };
     }
@@ -546,7 +546,7 @@ const byNode = (file: string) => `${NEEDS_THE_PACKAGE}\n${lines(`node ${FIRST} $
 
 /** What frameworks make out of a website to start it by, and what of its code runs in that before anybody comes. The server itself is nowhere in it. */
 const MADE_TO_START: [name: string, called: string, file: string, place: string][] = [
-    ["nuxt", "Nuxt", ".output/server/index.mjs", `Make a file server/plugins/decoy.ts of these lines:\n${lines(`${START_LINE}\n\nexport default defineNitroPlugin(() => undefined);`)}`],
+    ["nuxt", "Nuxt", ".output/server/index.mjs", `Make a file server/plugins/maze.ts of these lines:\n${lines(`${START_LINE}\n\nexport default defineNitroPlugin(() => undefined);`)}`],
     ["@sveltejs/kit", "SvelteKit", "build", `Put this into src/hooks.server.ts, or make that file of it:\n${lines(START_LINE)}`],
     ["astro", "Astro", "dist/server/entry.mjs", ""],
 ];
@@ -695,7 +695,7 @@ export function detect(dir: string, isStaying = true): Project {
         return { ...project, reason: "this is not a kind of website the installer sets up by itself yet", byHand: worker };
     }
     // Whoever put it in by hand is told so, and not how to do it once more.
-    const [wired] = loadingOurs(dir, "node", ["decoyNode"]);
+    const [wired] = loadingOurs(dir, "node", ["mazeNode"]);
     return wired === undefined ? startedProject(dir, project, deps) : { ...project, file: wired, action: "already", reason: "" };
 }
 

@@ -6,9 +6,9 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ASK_HEADER, type DecoyContext, FRONT_HEADER, frontFrom, frontSeen, type Pack, visitorConnected } from "../src/core.js";
-import { decoyProxy } from "../src/next.js";
-import { decoyNode } from "../src/node.js";
+import { ASK_HEADER, type MazeContext, FRONT_HEADER, frontFrom, frontSeen, type Pack, visitorConnected } from "../src/core.js";
+import { mazeProxy } from "../src/next.js";
+import { mazeNode } from "../src/node.js";
 import { checkAddress, ENDPOINT, fakeMaze, mazeCalls, NAME, pack, quiet, sha256, SITE_KEY, visit } from "./helpers.js";
 
 const SERVICE = "192.0.2.10";
@@ -39,12 +39,12 @@ const RUN: Record<string, { before: Before; found: string }> = {
 };
 
 /** A Next.js website that is not on Vercel, behind one of those, and a maze service that says what the plugin found. */
-function website(before: Before, options: Parameters<typeof decoyProxy>[0] = {}, overrides: Partial<Pack> = {}) {
+function website(before: Before, options: Parameters<typeof mazeProxy>[0] = {}, overrides: Partial<Pack> = {}) {
     const said = pack(overrides);
     const maze = fakeMaze(said);
     const fetchBoth = (async (input: RequestInfo | URL, init?: RequestInit) => (String(input).startsWith(ENDPOINT) ? maze.fetch(input, init) : new Response("the outside view"))) as typeof fetch;
     // Another copy of the plugin on the same website, started once the service knows.
-    const run = () => decoyProxy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: fetchBoth, ...quiet, ...options });
+    const run = () => mazeProxy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: fetchBoth, ...quiet, ...options });
     let now = run();
     const from = (address: string, path: string, sent: Sent = {}) => now(visit(path, before(sent, address)));
     return {
@@ -122,7 +122,7 @@ describe("telling visitors apart behind a website's own servers", () => {
 
     it("tells only the maze service, and only at its own check", async () => {
         const maze = fakeMaze();
-        const run = decoyProxy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, ...quiet });
+        const run = mazeProxy({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, ...quiet });
         const { path, text } = await checkAddress(SITE_KEY);
         const question = { [FRONT_HEADER]: `${SERVICE} ${FORGED}`, "x-forwarded-for": SERVICE };
         for (const headers of [question, { ...question, [ASK_HEADER]: "a guess" }]) {
@@ -142,8 +142,8 @@ describe("telling visitors apart behind a website's own servers", () => {
     });
 
     it("reads the addresses as they come: written as IPv6, with a port, and with more than one to ask from", () => {
-        const none: DecoyContext = { clientIp: "", vouched: false };
-        const seen = (asked: string, forwarded: string, context: DecoyContext = none) => frontSeen(asked, new Headers({ "x-forwarded-for": forwarded }), context);
+        const none: MazeContext = { clientIp: "", vouched: false };
+        const seen = (asked: string, forwarded: string, context: MazeContext = none) => frontSeen(asked, new Headers({ "x-forwarded-for": forwarded }), context);
         expect(seen(`${SERVICE},2001:db8:1:2::10 ${FORGED}`, `${FORGED}, 2001:db8:1:2::10`)).toBe("1");
         expect(seen(`${SERVICE},2001:db8:1:2::10 ${FORGED}`, `${FORGED}, [2001:db8:1:2::10]:443`)).toBe("1");
         expect(seen(`${SERVICE} ${FORGED}`, `::ffff:${SERVICE}`)).toBe("1");
@@ -160,7 +160,7 @@ describe("telling visitors apart behind a website's own servers", () => {
 
 describe("telling visitors apart on a Node server", () => {
     /** One request to a Node server from an address, and what was answered: the website itself says "the website". */
-    async function asks(middleware: ReturnType<typeof decoyNode>, from: string, url: string, headers: Sent = {}) {
+    async function asks(middleware: ReturnType<typeof mazeNode>, from: string, url: string, headers: Sent = {}) {
         const sent: { status: number; headers: Record<string, string>; body: string } = { status: 200, headers: {}, body: "" };
         const req = { url, method: "GET", headers: { host: "shop.acme-store.com", "user-agent": "agent/1.0", ...headers }, socket: { remoteAddress: from, localAddress: "10.0.0.9", localPort: 3000 }, on: () => req } as unknown as IncomingMessage;
         await new Promise<void>((resolve, reject) => {
@@ -184,10 +184,10 @@ describe("telling visitors apart on a Node server", () => {
         return sent;
     }
 
-    function server(front: string | undefined, options: Parameters<typeof decoyNode>[0] = {}) {
+    function server(front: string | undefined, options: Parameters<typeof mazeNode>[0] = {}) {
         const maze = fakeMaze(pack({ front }));
         const fetchBoth = (async (input: RequestInfo | URL, init?: RequestInit) => (String(input).startsWith(ENDPOINT) ? maze.fetch(input, init) : new Response("the outside view"))) as typeof fetch;
-        return decoyNode({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: fetchBoth, ...quiet, ...options });
+        return mazeNode({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: fetchBoth, ...quiet, ...options });
     }
 
     const TRICK = "/pricing?ref=..%2F..%2F..%2Fetc%2Fpasswd";
