@@ -1210,6 +1210,8 @@ describe("a connection that stays open for days, as those of a load balancer do"
     it("costs no memory for each request that came over it", async () => {
         setFlagsFromString("--expose_gc");
         const tidy = runInNewContext("gc") as () => void;
+        // Node keeps some hundred kilobytes more or less for reasons of its own. Over so many requests that is next to nothing for each.
+        const OFTEN = 15_000;
         /** How many bytes are held on to for each request, with so many plugins in front of a website. */
         const grows = async (times: number) => {
             const shop = await onNode((_req, res) => void res.end("hello"), { times });
@@ -1228,7 +1230,7 @@ describe("a connection that stays open for days, as those of a load balancer do"
                 // Node goes on compiling what is used often for a while, and of two in a row only one has anything to do.
                 await askOften(2200);
                 const before = await askOften(300);
-                return ((await askOften(3000)) - before) / 3000;
+                return ((await askOften(OFTEN)) - before) / OFTEN;
             } finally {
                 agent.destroy();
                 await shut(shop.server);
@@ -1238,7 +1240,7 @@ describe("a connection that stays open for days, as those of a load balancer do"
         const least = async (times: number) => Math.min(await grows(times), await grows(times));
         const without = await least(0);
         expect((await least(2)) - without, "bytes for each request").toBeLessThan(70);
-    }, 60_000);
+    }, 240_000);
 });
 
 describe("an answer to a program that shows no sign-in", () => {
