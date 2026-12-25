@@ -1,14 +1,14 @@
-# Reporting a problem
+# Reporting a security problem
 
-Please report anything that could hurt a website or its visitors privately: open this repository's **Security** tab and choose **Report a vulnerability**. Only we can read it there. Or write to team@cantic.ai.
+Please tell us privately. Open the **Security** tab of this repository and choose **Report a vulnerability**. Only we can read it. You can also write to team@cantic.ai.
 
-What matters most to us:
+We care most about:
 
-- A way to have an innocent visitor held.
-- Anything of an ordinary visitor's that leaves the website, or any cookie or sign-in at all.
-- A way for the maze service, or somebody pretending to be it, to make a website do what the rules at the top of `src/core.ts` rule out.
-- A website that is slower, or down, because of the plugin.
+- a way to get an innocent visitor locked out
+- anything about a normal visitor leaving the website, or any cookie or login at all
+- a way to make a website do something it shouldn't, by taking over our service or pretending to be it
+- a website that gets slower or goes down because of the plugin
 
-Ways to tell a maze from the real thing, or to get around being held, are welcome in the same place.
+Found a way to tell that the maze is fake, or a way around the lock? Send that too.
 
-Please try things out on a website of your own, never on somebody else's. The newest version is the one that gets fixed.
+Please test on your own website only, never on someone else's. We fix problems in the newest version.

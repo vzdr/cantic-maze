@@ -1,0 +1,84 @@
+# How it works
+
+## 1. Spotting an attacker
+
+Three things give an attacker away.
+
+**What they send.** A database command in an address, or code in an email field, never reaches your site. This works from the very first request. We replayed 73,924 recorded attack requests. 96 in 100 were recognised from that one request alone.
+
+**What they touch.** The maze puts out bait, such as a file that looks like leaked settings. Normal visitors never ask for it.
+
+**How your site answers them.** Guessing addresses that don't exist. Being refused again and again. Opening records one by one. Trying one wrong password after another. This part needs no bait at all.
+
+Attackers also hide things in forms. So the plugin reads a form in every way your site could read it. We wrote the same attack in 123 ways: compressed, in other encodings, behind 200,000 other characters, or sent late. [None got through](../RESULTS.md).
+
+A program is judged more strictly than a person in a browser. That keeps real people safe. In our tests the slowest attacker was caught after 26 requests.
+
+This code is open, so we assume attackers have read it. Saying "I'm a browser" or "I'm Google" doesn't get anyone past the lock. [These tests](../test/claims.test.ts) try every such claim we know of.
+
+## 2. Locking them out
+
+A locked-out visitor gets exactly what a logged-out stranger gets from your site.
+
+- Anything they try to change never reaches your site.
+- If your site shows strangers something it shouldn't, such as a list of customers, the plugin holds back what it recognises.
+- Changing their network address doesn't help. They carry a mark that looks like any other cookie. And if they use a fake key from the maze, that gives them away too.
+
+The lock lasts between an hour and a day.
+
+## 3. The maze
+
+Behind the bait is a whole made-up company. Its orders, invoices, documents and logs agree with each other. Every site gets its own maze, and it looks like it was built with the same tools as your site.
+
+A smart AI agent can work out that the maze is fake. That's fine. It's already locked out, whatever it believes.
+
+## 4. Doors you left open
+
+Often nobody has to break in. An address such as `/api/customers` gives everything to anyone who asks, because a login check was forgotten.
+
+The plugin notices that, on your own machine. You're told right away. One press on your page closes that address for everyone who isn't signed in. You don't have to change your code.
+
+Some of this happens by itself:
+
+- **After one day,** tools that aren't signed in get nothing from such an address.
+- **After one week,** a list named after customers or orders is held back if no browser was ever given it. You're told when someone asks for it. If it's meant to be public, one press opens it.
+
+## 5. How your site gets its key
+
+Your site and our service recognise each other by a key. You never have to copy it anywhere.
+
+1. The installer writes a number into your code. It says which site this is. It isn't a secret, so it's fine in a public repository.
+2. Once your site is live, it tells our service that number.
+3. Our service visits your site at the address you signed up, over https, and leaves a ticket. The ticket works once, for one minute.
+4. Your site shows the ticket and gets its key.
+
+So only the site that really answers at your address can get your key.
+
+This usually takes a few seconds. Until then attackers are already locked out, but there is no maze yet and your page stays empty.
+
+**When you need to set the key yourself.** Set `CANTIC_SITE_KEY` where your site runs if:
+
+- it's on Vercel, Netlify, AWS Lambda or Cloudflare Workers
+- it doesn't use https
+- our service can't reach it from the internet
+
+The installer prints the key when you need it.
+
+## 6. How it stays up to date
+
+**What to look for** updates by itself. New rules arrive as one signed file, [`rules.json`](../rules.json).
+
+- They can only say what to look for. They can't run anything.
+- They're signed with a key that isn't on any of our servers.
+- Your site tries them out before using them. If they're slow, or would catch normal visitors, it leaves them alone.
+- A few sites get them first, and everyone after two days. If attackers are already using a new hole, it's half an hour.
+
+You can switch this off with `freshRules: false`.
+
+**The code** only changes when you change it: run `npx @cantic/maze@latest update`, then deploy.
+
+## 7. What's open and what's closed
+
+Everything that runs on your site is in this repository. The service that makes up the fake company is not. If we published it, attackers would know what to look for.
+
+That's why the plugin doesn't trust our service either. The service can't add rules of its own, set a cookie, send a visitor to another site or run a script on yours.

@@ -1563,8 +1563,8 @@ describe("setting a website up", () => {
             }
         });
 
-        it("is in the README just as it is written, for whoever has to put it in by hand", () => {
-            const shown = /### Live connections on Next\.js 13 and 14\n[\s\S]*?```ts\n([\s\S]*?)```/.exec(fs.readFileSync(new URL("../README.md", import.meta.url), "utf8"))?.[1] ?? "";
+        it("is in the docs just as it is written, for whoever has to put it in by hand", () => {
+            const shown = /## Live connections on Next\.js 13 and 14\n[\s\S]*?```ts\n([\s\S]*?)```/.exec(fs.readFileSync(new URL("../docs/node.md", import.meta.url), "utf8"))?.[1] ?? "";
             const entries = (code: string) => [...code.matchAll(/\{ source: .*? \}\] \}/g)].map(([entry]) => entry);
             expect(entries(shown)).toHaveLength(4);
             expect(entries(shown)).toEqual(entries(LIVE.usual));
