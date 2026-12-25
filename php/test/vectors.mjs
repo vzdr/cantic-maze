@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const from = (name) => import(path.join(root, "dist", name));
-const [hunt, core, leaks, known, held, inner, inert, sent, rules, reading, small_, whose] = await Promise.all(["hunt.js", "core.js", "leaks.js", "known.js", "held.js", "inner.js", "inert.js", "sent.js", "rules.js", "reading.js", "small.js", "whose.js"].map(from));
+const [hunt, core, leaks, known, held, inner, inert, sent, rules, reading, small_, whose, address_] = await Promise.all(["hunt.js", "core.js", "leaks.js", "known.js", "held.js", "inner.js", "inert.js", "sent.js", "rules.js", "reading.js", "small.js", "whose.js", "address.js"].map(from));
 const { WAYS, TRICK } = await import(path.join(root, "demo/ways.mjs"));
 const { createHash } = await import("node:crypto");
 const { gzipSync } = await import("node:zlib");
@@ -25,6 +25,9 @@ const CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KH
 const OLD_PHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 15_8 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.6 Mobile/15E148 Safari/604.1";
 const NEW_PHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1";
 const says = (site, dest = "empty", agent = CHROME) => ({ "user-agent": agent, "accept-language": "en-GB", "sec-fetch-site": site, "sec-fetch-mode": dest === "document" ? "navigate" : "cors", "sec-fetch-dest": dest });
+
+/** A list that a test of the JavaScript plugin has. */
+const listIn = (file, name) => new Function(`return ${new RegExp(`const ${name}(?::[^=]*)? = ([[{][^]*?\\n[\\]}]);`).exec(fs.readFileSync(path.join(root, "test", file), "utf8"))[1]}`)();
 
 // ---------------------------------------------------------------- small questions
 
@@ -61,6 +64,7 @@ const aroundIt = [
     "/x?id=%ff%27%20or%20%271%27=%271", "/x?id=1%a0or%a01=1", "/x?name=se%F1ora&city=M%E9xico", "/x?id=1/*!50000union*//*!select*/1,2", "/x?id=1/*!union*/ select 1,2", "/x?id=1/*!or 1=1", "/x?a=%2525252e", "/x?a=%%2%35", "/x?a=%2%37%20or%201=1", "/x?a=%u0027 or 1=1",
     `/search?q=${TYPED}`, `/collect?v=2&dl=${onPage(`q=${TYPED}`)}&en=page_view`, `/login?next=${inQuery(`/search?q=${TYPED}`)}`, `/login?id=${inQuery(`/search?q=${TYPED}`)}`, `/collect?dl=${onPage("id=1%20or%201=1")}`, `/collect?dl=${inQuery(onPage("id=1%20or%201=1"))}`, `/fetch?to=${inQuery("http://169.254.169.254/latest/meta-data/?a=1")}`, `/item?id=${inQuery("/x?q=1' or '1'='1")}`,
     `/go?url=${inQuery(`https://a.example/b?url=${onPage(`q=${TYPED}&id=1' or 1=1#x' or 1=1`)}#../../../etc/passwd`)}`, `/go?url=${"http:?a=".repeat(900)}x' or 1=1`, "/go?url=https://a.example/?x=1%27&y=2%27", "/go?url=https://a.example/?a[b]=6%27", "/go?url=//a.example/x?q=1%27", "/go?url=%252Fa%253Fid%253D1%2520or%25201%253D1", "/go?q=https://a.example/?q=1%27%20or%201=1", "/go?https://a.example/?id=1%20or%201=1",
+    ...["TITLES", "TRICKS"].flatMap((name) => listIn("sent.test.ts", name)).flatMap((said) => ["q", "keyword", "message", "x"].map((name) => `/search?${name}=${inQuery(said)}`)),
     ...PAGES_SAY.map((said) => `/log?v=${inQuery(said)}`), ...PAGES_SAY.map((said) => `/log?q=${inQuery(said)}`), ...SEARCHED.flatMap((said) => ["q", "keyword", "buscar", "message", "filter[q]", "q[]", "Q", "x"].map((name) => `/search?${name}=${said}`)),
     "/x?filter[a]%0a=1%27%20or%201=1", "/x?filter%20[a%0ab]=1%27%20or%201=1", "/x?%20q%20=1%27%20or%201=1", "/pixel;r=1;image.https%3A%2F%2Fassets%252Eexample%252Ecom%2Fphotos%2Fa.jpg", "/a.php%00", "/a.php%00.png", "/a%00", "/x?a=b.php%00", "/x?a=%00.png&b=1", "/x?a=%00.png", "/a/%2e%2e", "/a/..;/b", "/a..b/c", "/x?a=..%252f", "/x?a=%252e%252e", "/x?a=%252e/", "/a%5c..%5cb",
 ];
@@ -357,8 +361,7 @@ const FIRST = [["image/png", [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]], 
 // ---- what people ordinarily write, in every trade and language: the lists of plugin/test/words.test.ts and review.test.ts, taken from there
 
 /** A list out of a test, as it is written there. */
-const listIn = (file, name) => new Function(`return ${new RegExp(`const ${name}(?::[^=]*)? = ([[{][^]*?\\n[\\]}]);`).exec(fs.readFileSync(path.join(root, "test", file), "utf8"))[1]}`)();
-const ORDINARY_WORDS = [...listIn("words.test.ts", "ORDINARY"), ...Object.values(listIn("review.test.ts", "WORDS")).flat(), "drop off; drop table reservation", "x or x = x", "alert('hi') is JavaScript", "`ls` command", "sleep(8) hours", ...["`node --run` is now stable", "**fs**: make `Dir` disposers idempotent (Ren\u00e9) #58692", "Run `node --test`", "`eval()`", "`hostname` {string} The host to connect to.", "`pwd`", "`ls -la`", "`cat package.json`", "`rm -rf` in clean script", "cd app && ls -la", "Can't resolve '../../../lib/db'", 'import { db } from "../../../lib/db"']];
+const ORDINARY_WORDS = [...listIn("words.test.ts", "ORDINARY"), ...Object.values(listIn("review.test.ts", "WORDS")).flat(), ...["TITLES", "TRICKS"].flatMap((name) => listIn("sent.test.ts", name)), "Login:\u00a0' OR 1=1", "\ud840\udc0b ' OR 1=1", "\xff ' OR 1=1", "drop off; drop table reservation", "x or x = x", "alert('hi') is JavaScript", "`ls` command", "sleep(8) hours", ...["`node --run` is now stable", "**fs**: make `Dir` disposers idempotent (Ren\u00e9) #58692", "Run `node --test`", "`eval()`", "`hostname` {string} The host to connect to.", "`pwd`", "`ls -la`", "`cat package.json`", "`rm -rf` in clean script", "cd app && ls -la", "Can't resolve '../../../lib/db'", 'import { db } from "../../../lib/db"']];
 if (ORDINARY_WORDS.length < 500) throw new Error("the lists of ordinary words were not found");
 const WHO_WRITES = [[says("same-origin"), { isBare: true, isTool: false }], [{ ...says("same-origin"), cookie: "session=1" }, { isBare: false, isTool: false }], [{ "user-agent": "axios/1.7.2", "x-api-key": "k" }, { isBare: false, isTool: true }], [{ "user-agent": "curl/8.7" }, { isBare: true, isTool: true }]];
 const WRITTEN_IN = ["category", "item", "sort", "field_7", "size", "title", "message", "q"];
@@ -796,7 +799,7 @@ const small = {
     anothers: each([...headerSets.map(asLatin), { referer: "https://shop.example.com/x" }, { referer: "https://SHOP.example.com/" }, { referer: "https://evil.example/" }, { origin: "null" }, { origin: "https://shop.example.com" }, { origin: "https://shop.example.com:443" }, { origin: "https://shop.example.com:8443" }, { referer: "no address" }, { origin: "https://evil.example", referer: "https://shop.example.com/" }], (headers) => hunt.isAnothersDoing(H(headers), ["shop.example.com", ""])),
     keys: each([["", {}], ["api_key=0123456789abcdef", {}], ["key=short", {}], ["", { authorization: "Bearer 0123456789abcdef" }], ["", { authorization: `Basic ${btoa("somebody-here:0123456789abcdef")}` }], ["", { authorization: "0123456789abcdef" }], ["", { "x-api-key": " 0123456789abcdef " }], ["token=a%2Bb0123456789abc&x=1", { "x-auth-token": "ffffffffffffffff" }]], ([query, headers]) => hunt.keysIn(H(headers), new URL(`https://x.example/${query === "" ? "" : `?${query}`}`), 128)),
     signedIn: [["/api/login", 200, []], ["/api/login", 401, []], ["/x", 200, ["session=1; HttpOnly"]], ["/x", 200, ["_ga=1; HttpOnly"]], ["/x", 200, ["session=1"]], ["/wp-login.php", 302, []], ["/x", 302, []]].map(([p, status, cookies]) => [p, status, cookies, hunt.isSignedInBy(p, status, cookies)]),
-    addresses: each(addresses, (address) => [hunt.isPublicAddress(address), hunt.isCloudflare(address), address === "" || address === "nonsense" || address === "256.1.1.1" ? "" : hunt.visitorNetwork(address)]),
+    addresses: each(addresses, (address) => [address_.isPublicAddress(address), hunt.isCloudflare(address), address === "" || address === "nonsense" || address === "256.1.1.1" ? "" : hunt.visitorNetwork(address)]),
     marks: { area: await core.areaMark(SITE_KEY), entrances: await Promise.all([[2968, 0], [2968, 7], [2970, 15]].map(async ([week, number]) => [week, number, await core.entranceMark(SITE_KEY, week, number)])) },
     front: [
         ["203.0.113.5 192.0.2.66", "203.0.113.5", {}], ["203.0.113.5 192.0.2.66", "10.0.0.1", { "x-forwarded-for": "192.0.2.66, 203.0.113.5" }], ["203.0.113.5 192.0.2.66", "10.0.0.1", { "x-forwarded-for": "192.0.2.66, 203.0.113.5, 10.0.0.9" }], ["203.0.113.5 192.0.2.66", "10.0.0.1", { "x-forwarded-for": "192.0.2.66", "x-real-ip": "203.0.113.5" }],

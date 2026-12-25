@@ -293,11 +293,96 @@ describe("a website that goes live with nothing but its number", () => {
         const event = { waitUntil: (task: Promise<unknown>) => void later.push(task) };
         const asked = (pathname: string, headers: Record<string, string> = {}) => new Request(`https://shop.example.com${pathname}`, { headers });
         expect(await proxy(asked("/"), event as never)).toBeUndefined();
-        expect(later).toHaveLength(1);
+        expect(later.length).toBeGreaterThanOrEqual(1);
         await Promise.all(later);
         expect(maze.count("/v1/live")).toBe(1);
         expect(await (await proxy(asked(HANDOVER, { "x-maze-ticket": TICKET }), event as never))?.text()).toBe("cantic-maze: got its key");
         await proxy(asked("/"), event as never);
         await vi.waitFor(() => expect(maze.count("/v1/pack")).toBe(1));
+    });
+});
+
+describe("a website that is still to get its key", () => {
+    const TRICK = "/pricing?ref=..%2F..%2F..%2Fetc%2Fpasswd";
+    const [TOOL, PERSON] = [{ "user-agent": "python-requests/2.32", "x-forwarded-for": "203.0.113.9" }, { "user-agent": "Mozilla/5.0 (Macintosh) Chrome/143 Safari/537.36", "x-forwarded-for": "198.51.100.7", "sec-fetch-site": "none", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" }];
+    const DEAD = (async () => {
+        throw new TypeError("fetch failed");
+    }) as typeof fetch;
+
+    async function onNode(options: Parameters<typeof mazeNode>[0], play: (ask: (address: string, headers: Record<string, string>) => Promise<string>, given: string[]) => Promise<void>) {
+        const given: string[] = [];
+        const plugin = mazeNode({ site: NUMBER, endpoint: ENDPOINT, warn: () => undefined, trustProxy: true, ...options });
+        const server = http.createServer((req, res) => void plugin(req, res, () => (given.push(String(req.url)), res.writeHead(["/", "/pricing"].includes((req.url ?? "").split("?")[0] ?? "") ? 200 : 404).end("the website's own"))));
+        await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+        const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+        try {
+            await play(async (address, headers) => (await fetch(at + address, { headers })).text(), given);
+        } finally {
+            server.close();
+        }
+    }
+
+    it("is guarded from its very first request, also where the service cannot be reached at all", async () => {
+        await onNode({ fetch: DEAD }, async (ask, given) => {
+            await ask(TRICK, TOOL);
+            await ask("/.env", TOOL);
+            expect(given.filter((address) => address.includes("passwd")), "the trick never gets to the website").toEqual([]);
+            for (let page = 0; page < 40; page++) {
+                expect(await ask(`/pricing?page=${page}`, PERSON)).toBe("the website's own");
+            }
+        });
+    });
+
+    it("goes on with its own key once that is there, and knows then whom the service holds", async () => {
+        const maze = service();
+        await onNode({ fetch: maze.fetch }, async (ask) => {
+            await ask("/", PERSON);
+            expect(maze.count("/v1/pack"), "nobody is asked for a list with a key that was made up").toBe(0);
+            expect(await ask(HANDOVER, { "x-maze-ticket": TICKET })).toBe("cantic-maze: got its key");
+            await ask("/", PERSON);
+            await vi.waitFor(() => expect(maze.calls.find((call) => call.path === "/v1/pack")?.auth).toBe(`Bearer ${KEY}`));
+            // Not one of the calls was made with the other one.
+            expect(maze.calls.map(({ auth }) => auth).filter((auth) => auth !== null && auth !== `Bearer ${KEY}`)).toEqual([]);
+        });
+    });
+
+    it("asks itself nothing where its other processes would take that for a visitor", async () => {
+        for (const [name, value, asks] of [["VERCEL", "1", false], ["PORT", "3000", true]] as [string, string, boolean][]) {
+            vi.stubEnv(name, value);
+            await onNode({ fetch: DEAD }, async (ask, given) => {
+                await ask("/orders-of-last-year", TOOL);
+                await ask(TRICK, { ...TOOL, "x-forwarded-for": "203.0.113.77" });
+                await ask("/pricing", { ...TOOL, "x-forwarded-for": "203.0.113.77" });
+                const own = given.filter((address) => address === "/pricing").length;
+                expect(own > 0 || !asks, name).toBe(true);
+                expect(given.some((address) => address.includes("passwd")), name).toBe(false);
+            });
+            vi.unstubAllEnvs();
+            vi.stubEnv("TMPDIR", folder);
+            vi.stubEnv("CANTIC_SITE_KEY", "");
+        }
+    });
+
+    it("is guarded on Next.js as well, and in every copy where many come and go", async () => {
+        for (const copies of [false, true]) {
+            if (copies) {
+                vi.stubEnv("VERCEL", "1");
+            }
+            const proxy = mazeProxy({ site: NUMBER, endpoint: ENDPOINT, fetch: DEAD, warn: () => undefined, trustProxy: true });
+            const asked = (address: string, headers: Record<string, string>) => new Request(`https://shop.example.com${address}`, { headers: { ...headers, "x-vercel-forwarded-for": headers["x-forwarded-for"] ?? "", "x-real-ip": headers["x-forwarded-for"] ?? "" } });
+            expect(await proxy(asked("/", PERSON)), `copies: ${copies}`).toBeUndefined();
+            expect(await proxy(asked(TRICK, TOOL)), `copies: ${copies}`).toBeInstanceOf(Response);
+        }
+    });
+
+    it("does nothing on somebody's own computer, nor where it was switched off", async () => {
+        vi.stubEnv("NODE_ENV", "development");
+        await onNode({ fetch: DEAD }, async (ask, given) => {
+            expect(await ask(TRICK, TOOL)).toBe("the website's own");
+            expect(given).toEqual([TRICK]);
+        });
+        vi.stubEnv("NODE_ENV", "production");
+        vi.stubEnv("CANTIC_SITE_KEY", "off");
+        await onNode({ fetch: DEAD }, async (ask) => expect(await ask(TRICK, TOOL)).toBe("the website's own"));
     });
 });

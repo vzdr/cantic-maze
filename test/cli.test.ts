@@ -205,10 +205,10 @@ describe("working out what kind of website a folder holds", () => {
     });
 
     it("needs a package.json it can read", () => {
-        expect(() => detect(project({}))).toThrow("no package.json");
+        expect(() => detect(project({}))).toThrow("There is no website in ");
         // It is the right folder for all it knows: what this is for, and what there is for any other website.
         expect(() => detect(project({ "manage.py": "", "shop/settings.py": "" }))).toThrow(
-            /^There is no package\.json in \S+\. This is for websites in JavaScript or TypeScript, on Next\.js, Express and other servers in Node\.js: if yours is one, run it in the folder with its code\.\nWordPress and PHP have a plugin of their own: https:\/\/maze\.cantic\.ai\nAny other website can have it stand in front, as a Worker, where it is behind Cloudflare: https:\/\/www\.npmjs\.com\/package\/@cantic\/maze$/,
+            /^There is no website in \S+ that is known here\. Run it in the folder with your website's code, whatever language that is in\.\nWordPress and PHP have a plugin of their own: https:\/\/maze\.cantic\.ai\nIf your website's code is somewhere else, this says how to put the plugin in front of it:\n  npx @cantic\/maze@latest yourwebsite\.com --in-front$/,
         );
         // Many a website in another language has the part that visitors see beside it.
         for (const files of [{ "manage.py": "" }, { "package.json": JSON.stringify({ private: true }), Gemfile: "" }] as Record<string, string>[]) {
@@ -815,7 +815,7 @@ describe("the changes it makes", () => {
             'const nextConfig = {};\nif (process.env.STATIC) nextConfig.output = "export";\nexport default nextConfig;',
         ]) {
             const files = { "package.json": pkg({ next: "16.0.0" }), "next.config.mjs": settings };
-            expect(() => detect(project(files)), settings).toThrow(/^This website can be put out as plain files \(output: "export" in next\.config\.mjs\), and there is no server then that the plugin could run in, so nothing was changed\. It can stand in front of it instead, as a Cloudflare Worker: \S+\nDoes it run on a server of its own as well\? Install @cantic\/maze there first, and run this again\.$/);
+            expect(() => detect(project(files)), settings).toThrow(/^This website can be put out as plain files \(output: "export" in next\.config\.mjs\), and there is no server then that the plugin could run in, so nothing was changed\. It can stand in front of it instead: .+\nDoes it run on a server of its own as well\? Install @cantic\/maze there first, and run this again\.$/);
             expect(detect(project({ ...files, "package.json": pkg({ next: "16.0.0", "@cantic/maze": VERSION }) })).action).toBe("create");
         }
     });
@@ -875,11 +875,11 @@ describe("the changes it makes", () => {
             const dir = project({ "package.json": JSON.stringify({ dependencies: { react: "19" }, devDependencies: { [name]: "1" }, scripts: { start: `${name} start`, dev: "node fake-api.js" } }), "src/main.jsx": "" });
             const around = surroundings(dir);
             expect(await main(["shop.acme-store.com"], around), name).toBe(1);
-            expect(around.lines.join("\n")).toContain(`Stopped: This website is made into plain files by ${called}, and there is no server here that the plugin could run in, so nothing was changed. It can stand in front of it instead, as a Cloudflare Worker: `);
+            expect(around.lines.join("\n")).toContain(`Stopped: This website is made into plain files by ${called}, and there is no server here that the plugin could run in, so nothing was changed. It can stand in front of it instead: `);
             expect([around.calls, around.ran, fs.readdirSync(dir).sort()]).toEqual([[], [], ["package.json", "src"]]);
         }
-        const files = (called: string) => `This website is made into plain files by ${called}, and there is no server here that the plugin could run in, so nothing was changed. It can stand in front of it instead, as a Cloudflare Worker: `;
-        const none = "Nothing in this folder starts a server in Node.js that the plugin could run in, so nothing was changed. If this is a website behind Cloudflare, the plugin can stand in front of it as a Worker: ";
+        const files = (called: string) => `This website is made into plain files by ${called}, and there is no server here that the plugin could run in, so nothing was changed. It can stand in front of it instead: `;
+        const none = "Nothing in this folder starts a server in Node.js that the plugin could run in, so nothing was changed. If this is a website all the same, the plugin can stand in front of it: ";
         const unfit: [what: string, said: string, deps: Record<string, string>, scripts: Record<string, string>, more: Record<string, string>][] = [
             ["Astro as it is made", files("Astro"), { astro: "7" }, { build: "astro build", preview: "astro preview" }, { "astro.config.mjs": 'export default defineConfig({}); // adapter: node()\n' }],
             ["Astro without settings", files("Astro"), { astro: "7", "@astrojs/mdx": "5" }, {}, {}],
@@ -889,10 +889,9 @@ describe("the changes it makes", () => {
             ["an app for phones", "This is an app made with Expo, and no website, so nothing was changed. Run this in the folder of the website or the API that it talks to.", { expo: "54", "react-native": "0.81" }, { start: "expo start" }, { "app/index.tsx": "" }],
             ["an app for a desk", "This is an app made with Electron, and no website, so nothing was changed.", { electron: "38" }, { start: "electron-forge start" }, { "main.js": 'const { app } = require("electron");\n' }],
             ["a library", none, { tsup: "8", vitest: "4" }, { build: "tsup", test: "vitest run" }, { "src/index.ts": "export const pad = 1;", "test/pad.test.ts": "http.createServer(answer).listen(0);", "examples/server.js": "http.createServer(answer).listen(0);" }],
-            ["a website in Ruby", none, { "@hotwired/turbo-rails": "8", esbuild: "0.25" }, { build: "esbuild app/javascript/*.* --bundle" }, { Gemfile: 'gem "rails"\n' }],
-            ["SvelteKit on Vercel", "This website is put on Vercel, which starts no server for it that the plugin could stand in front of, so nothing was changed. On Vercel it works with Next.js only. It can stand in front of it instead, as a Cloudflare Worker: ", { "@sveltejs/kit": "3", "@sveltejs/adapter-vercel": "6", vite: "8" }, {}, {}],
+            ["SvelteKit on Vercel", "This website is put on Vercel, which starts no server for it that the plugin could stand in front of, so nothing was changed. On Vercel it works with Next.js only. It can stand in front of it instead: ", { "@sveltejs/kit": "3", "@sveltejs/adapter-vercel": "6", vite: "8" }, {}, {}],
             ["Astro on Netlify", "This website is put on Netlify, which starts no server for it", { astro: "7", "@astrojs/netlify": "7" }, {}, { "astro.config.mjs": "export default { adapter: netlify() };" }],
-            ["Bun's own server", "This website runs on Bun's own server (Bun.serve), and the plugin runs in Node.js, so nothing was changed. It can stand in front of it instead, as a Cloudflare Worker: ", { "@types/bun": "1" }, { start: "bun run index.ts" }, { "index.ts": "Bun.serve({ fetch: () => new Response() });" }],
+            ["Bun's own server", "This website runs on Bun's own server (Bun.serve), and the plugin runs in Node.js, so nothing was changed. It can stand in front of it instead: ", { "@types/bun": "1" }, { start: "bun run index.ts" }, { "index.ts": "Bun.serve({ fetch: () => new Response() });" }],
         ];
         for (const [what, said, dependencies, scripts, more] of unfit) {
             const before = { "package.json": JSON.stringify({ dependencies, scripts }), ...more };
@@ -2975,6 +2974,16 @@ describe("the address that is given", () => {
         await main(["shop.acme-store.com"], around);
         expect(file(dir, ".env.local")).toBe(`CANTIC_SITE_KEY=${KEY}\n`);
         expect(enrolled(around)).toBe(1);
+    });
+
+    it("is not passed over without a word where nobody can say whether it is the same: the number is in the code, and the key on another computer", async () => {
+        const dir = project(NEXT);
+        await main(["shop.acme-store.com"], service(dir));
+        const there = file(dir, "proxy.js");
+        const around = Object.assign(service(dir), { home: path.join(dir, "..", "somebody-else") });
+        expect(await main(["other-shop.com"], around)).toBe(0);
+        expect(around.lines.join("\n")).toContain(`This website was set up on another computer, and that stays as it is. If other-shop.com is another address than it was set up for, take it out first: ${RUN} remove`);
+        expect([enrolled(around), file(dir, "proxy.js")]).toEqual([0, there]);
     });
 
     it.each(["shop.acme-store.com", "https://shop.acme-store.com", "HTTPS://Shop.Acme-Store.com/", " shop.acme-store.com "])("changes no key where it is the same one: %j", async (typed) => {

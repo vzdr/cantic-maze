@@ -87,6 +87,7 @@ final class WordPressSite extends Site
         if (preg_match('/(?:^|;\s*)wordpress_test_cookie=WP(?:%20|\+| )Cookie(?:%20|\+| )check(?:;|$)/', $this->request->headers['cookie'] ?? '') === 1) {
             $this->cookiesToo = 'wordpress_test_cookie=WP%20Cookie%20check';
         }
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput, WordPress.Security.NonceVerification -- nothing is done by it: what was asked for is taken out of the request of somebody who was shut out
         if (preg_match('~/admin-(?:ajax|post)\.php$~D', $this->path) === 1 && is_string($action = $_POST['action'] ?? $_GET['action'] ?? null) && $action !== '') {
             // What may be done here is a plugin's, and by its name nobody can tell what it does. The one it is asked for is none.
             $this->search = 'action=' . $this->maze->madeUpFor($action);
@@ -217,6 +218,7 @@ final class WordPressSite extends Site
             }));
         } elseif ($method === 'POST' && substr($path, -21) === '/wp-comments-post.php') {
             $this->leaveOutQuery();
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput, WordPress.Security.NonceVerification -- made a number at once, and only looked up
             $this->how = ['post' => (int) (is_scalar($_POST['comment_post_ID'] ?? null) ? $_POST['comment_post_ID'] : 0)];
             // To anything but a POST it says so before it even looks whether there is a plugin. This one has nothing in it.
             $this->askBeside($outcome, 'POST', ['content-type' => 'application/x-www-form-urlencoded'] + $this->strangers());
@@ -248,9 +250,11 @@ final class WordPressSite extends Site
     {
         $fields = [];
         foreach (['log' => '/^[A-Za-z0-9 _.@+-]{0,60}$/D', 'pwd' => '/^$/D', 'redirect_to' => $this->ownPlace(), 'rememberme' => '/^\w{1,12}$/D', 'testcookie' => '/^1$/D', 'wp-submit' => '/^[\p{L} -]{1,40}$/uD', 'interim-login' => '/^1$/D'] as $name => $looks) {
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput, WordPress.Security.NonceVerification -- only whether it is there
             if (!is_string($_POST[$name] ?? null)) {
                 continue;
             }
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput, WordPress.Security.NonceVerification -- what does not look like it should is left out in the next line, and none of it is acted upon here: this is somebody who was shut out
             $said = (string) wp_unslash($_POST[$name]);
             $fields[$name] = preg_match($looks, $said) === 1 ? $said : (['log' => 'user', 'pwd' => bin2hex(random_bytes(7))][$name] ?? '');
         }
@@ -279,7 +283,7 @@ final class WordPressSite extends Site
             }
             // phpcs:disable WordPress.WP.I18n.TextDomainMismatch -- WordPress's own words, in WordPress's own translation
             [$said, $status] = !comments_open($post) ? [__('Sorry, comments are closed for this item.', 'default'), 403] : (get_option('comment_registration') ? [__('Sorry, you must be logged in to comment.', 'default'), 403] : [__('You are posting comments too quickly. Slow down.', 'default'), 429]);
-            wp_die('<p>' . esc_html($said) . '</p>', esc_html__('Comment Submission Failure', 'default'), ['response' => $status, 'back_link' => true]);
+            wp_die('<p>' . esc_html($said) . '</p>', esc_html__('Comment Submission Failure', 'default'), ['response' => (int) $status, 'back_link' => true]);
             // phpcs:enable
         }, PHP_INT_MAX);
     }
@@ -406,6 +410,7 @@ final class Plugin
             'proxies' => defined('CANTIC_TRUST_PROXY') ? (int) CANTIC_TRUST_PROXY : 0,
             // What the owner says goes before what their pages have shown.
             'front' => defined('CANTIC_TRUST_PROXY') ? '' : Visitors::frontFrom($this->settings['fronts']),
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput, WordPress.Security.NonceVerification -- this server's own address, which nobody sends
             'itself' => (string) ($_SERVER['SERVER_ADDR'] ?? ''),
             'hostsHeaders' => $this->settings['hosts'],
             'ownersMark' => self::ownersMark(),
@@ -693,6 +698,7 @@ final class Plugin
      */
     private function learnFromOwner(): void
     {
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput, WordPress.Security.NonceVerification -- compared with one word, and only for somebody who may manage this website
         if (PHP_SAPI === 'cli' || ($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET' || !current_user_can('manage_options')) {
             return;
         }

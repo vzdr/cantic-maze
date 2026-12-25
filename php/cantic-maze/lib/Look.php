@@ -8,6 +8,9 @@
 
 namespace Cantic\Maze;
 
+// phpcs:disable WordPress.Security.ValidatedSanitizedInput, WordPress.Security.NonceVerification -- what came with a request is looked at here letter by letter, as it came, for
+// tricks in it. Put right first, there would be nothing left to see. None of it is printed, stored or acted upon as somebody's wish.
+
 final class Look
 {
     /** An answer goes out in pieces of this size at least, and each is looked through before it does. */
@@ -143,6 +146,7 @@ final class Look
         $squeezes = $this->asItIs ? (string) ini_get('zlib.output_compression') : $this->squeezes;
         if ($isFirst && !in_array($squeezes, ['', '0'], true) && !headers_sent()) {
             // phpcs:ignore WordPress.PHP.IniSet -- as the host had it before
+            // phpcs:ignore Squiz.PHP.DiscouragedFunctions.Discouraged -- for this one answer, so that it is not compressed twice
             function_exists('ini_set') && @ini_set('zlib.output_compression', $squeezes);
         }
         echo $said; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- the website's own answer
@@ -191,6 +195,7 @@ final class Look
     /** Whether one of these functions of PHP's own is why we are here. */
     public static function isCalledBy(array $functions): bool
     {
+        // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_debug_backtrace -- tells whether WordPress has ended this answer itself, and says nothing
         foreach (debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 5) as $call) {
             if (!isset($call['class']) && in_array($call['function'], $functions, true)) {
                 return true;

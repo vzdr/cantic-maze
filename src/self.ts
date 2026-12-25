@@ -11,7 +11,7 @@ import type * as Https from "node:https";
 import type * as Stream from "node:stream";
 import type * as Zlib from "node:zlib";
 
-import { isPublicAddress } from "./hunt.js";
+import { isPublicAddress } from "./address.js";
 import { cookiesIn } from "./small.js";
 
 /** The parts of Node that are used here. */

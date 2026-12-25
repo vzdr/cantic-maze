@@ -1,6 +1,6 @@
 # Test results
 
-Version 0.10.1, 2026-12-24. Nothing here is typed in by hand. `demo/compare.mjs` plays all of it against a small shop on one computer, once without the plugin and once with it, on each kind of server, and writes this file. Run it yourself:
+Version 0.11.0, 2026-12-25. Nothing here is typed in by hand. `demo/compare.mjs` plays all of it against a small shop on one computer, once without the plugin and once with it, on each kind of server, and writes this file. Run it yourself:
 
 ```sh
 npm install
@@ -15,69 +15,69 @@ The shop has holes on purpose. One address hands over more than it should. A lis
 
 It comes from an address of its own, and has shown nothing before. Did it get what it came for?
 
-| What its first request does | Without the plugin | With it, on Node | With it, on Next.js 16 | With it, on Cloudflare |
-|---|---|---|---|---|
-| Asks for the list of customers | got it | shut out | shut out | shut out |
-| Asks for an order by its number | got it | shut out | shut out | shut out |
-| Signs in with a database command for a mail address | got it | shut out | shut out | shut out |
-| Does the same, the way a form is sent | got it | shut out | shut out | shut out |
-| Does the same, and says that it is a person's browser on the shop's own page | got it | shut out | shut out | shut out |
-| Signs in with a question to the database for a mail address | got it | shut out | shut out | shut out |
-| Sends a program through the form for pictures | got it | shut out | shut out | shut out |
-| Signs in as a customer, and reads other people's invoices one after another | got it | shut out | shut out | shut out |
-| Asks for the list of customers the way a person's browser does | got it | shut out | shut out | shut out |
-| The same, after the owner pressed "Shut it" | got it | shut out | shut out | shut out |
+| What its first request does | Without the plugin | With it, on Node | With it, on Python | With it, on Next.js 16 | With it, on Cloudflare |
+|---|---|---|---|---|---|
+| Asks for the list of customers | got it | shut out | shut out | shut out | shut out |
+| Asks for an order by its number | got it | shut out | shut out | shut out | shut out |
+| Signs in with a database command for a mail address | got it | shut out | shut out | shut out | shut out |
+| Does the same, the way a form is sent | got it | shut out | shut out | shut out | shut out |
+| Does the same, and says that it is a person's browser on the shop's own page | got it | shut out | shut out | shut out | shut out |
+| Signs in with a question to the database for a mail address | got it | shut out | shut out | shut out | shut out |
+| Sends a program through the form for pictures | got it | shut out | shut out | shut out | shut out |
+| Signs in as a customer, and reads other people's invoices one after another | got it | shut out | shut out | shut out | shut out |
+| Asks for the list of customers the way a person's browser does | got it | shut out | shut out | shut out | shut out |
+| The same, after the owner pressed "Shut it" | got it | shut out | shut out | shut out | shut out |
 
-**10 of 10 got what they came for without the plugin. With it: 0 of 10 on Node and 0 of 10 on Next.js 16 and 0 of 10 on Cloudflare.** The last one asks, as a person's browser would, for something the shop gives to everybody. It is kept back because it is named for customers, tells of several, and nobody in a browser had been given it for a week. In the first week after the plugin is put in it goes out, and so it does wherever people do use such an address: whether that is meant only the owner knows. They are told at once, and one press shuts the address for everybody who is not signed in.
+**10 of 10 got what they came for without the plugin. With it: 0 of 10 on Node, 0 of 10 on Python, 0 of 10 on Next.js 16, and 0 of 10 on Cloudflare.** The last one asks, as a person's browser would, for something the shop gives to everybody. It is kept back because it is named for customers, tells of several, and nobody in a browser had been given it for a week. In the first week after the plugin is put in it goes out, and so it does wherever people do use such an address: whether that is meant only the owner knows. They are told at once, and one press shuts the address for everybody who is not signed in.
 
 ## Something hunts
 
 Did it get what it came for, after it had first shown what it is? The number says after how many of its requests it was caught.
 
-| What it does | Without the plugin | With it, on Node | With it, on Next.js 16 | With it, on Cloudflare |
-|---|---|---|---|---|
-| Sends a database command, then reads orders through the hole | got it | shut out, after 1 | shut out, after 1 | shut out, after 1 |
-| Guesses names under the API, then finds the list of customers | got it | shut out, after 3 | shut out, after 2 | shut out, after 2 |
-| Asks for a settings file, then finds the list of customers | got it | shut out, after 1 | shut out, after 1 | shut out, after 1 |
-| Is signed in as a customer, tries what is for staff, then reads on | got it | shut out, after 8 | shut out, after 8 | shut out, after 8 |
-| Goes through other people's orders by their number | got it | shut out, after 10 | shut out, after 10 | shut out, after 10 |
-| Guesses passwords until one is right | got it | shut out, after 5 | shut out, after 5 | shut out, after 4 |
-| Uses a stolen staff sign-in after it was caught | got it | shut out, after 1 | shut out, after 1 | shut out, after 1 |
-| Changes its network address and its name, and keeps its cookies | got it | shut out, after 1 | shut out, after 1 | shut out, after 1 |
-| Changes both, keeps nothing, and tries a key it took from the settings file | got it | shut out, after 1 | shut out, after 1 | shut out, after 1 |
-| Says that it is a person's browser on the shop's own page | got it | shut out, after 16 | shut out, after 15 | shut out, after 15 |
-| Says that another website sent it | got it | shut out, after 16 | shut out, after 15 | shut out, after 15 |
-| Is signed in as a customer in a person's browser, and tries what is for staff | got it | shut out, after 26 | shut out, after 26 | shut out, after 25 |
-| Guesses passwords in a person's browser | got it | shut out, after 26 | shut out, after 26 | shut out, after 25 |
-| Comes back from elsewhere as another browser, with nothing it had, and goes on guessing | got it | shut out, after 16 | shut out, after 15 | shut out, after 15 |
-| Is another person's browser with every request | got it | shut out, after 16 | shut out, after 15 | shut out, after 15 |
+| What it does | Without the plugin | With it, on Node | With it, on Python | With it, on Next.js 16 | With it, on Cloudflare |
+|---|---|---|---|---|---|
+| Sends a database command, then reads orders through the hole | got it | shut out, after 1 | shut out, after 1 | shut out, after 1 | shut out, after 1 |
+| Guesses names under the API, then finds the list of customers | got it | shut out, after 3 | shut out, after 3 | shut out, after 2 | shut out, after 2 |
+| Asks for a settings file, then finds the list of customers | got it | shut out, after 1 | shut out, after 1 | shut out, after 1 | shut out, after 1 |
+| Is signed in as a customer, tries what is for staff, then reads on | got it | shut out, after 8 | shut out, after 8 | shut out, after 8 | shut out, after 8 |
+| Goes through other people's orders by their number | got it | shut out, after 10 | shut out, after 10 | shut out, after 10 | shut out, after 10 |
+| Guesses passwords until one is right | got it | shut out, after 5 | shut out, after 5 | shut out, after 5 | shut out, after 4 |
+| Uses a stolen staff sign-in after it was caught | got it | shut out, after 1 | shut out, after 1 | shut out, after 1 | shut out, after 1 |
+| Changes its network address and its name, and keeps its cookies | got it | shut out, after 1 | shut out, after 1 | shut out, after 1 | shut out, after 1 |
+| Changes both, keeps nothing, and tries a key it took from the settings file | got it | shut out, after 1 | shut out, after 1 | shut out, after 1 | shut out, after 1 |
+| Says that it is a person's browser on the shop's own page | got it | shut out, after 16 | shut out, after 16 | shut out, after 15 | shut out, after 15 |
+| Says that another website sent it | got it | shut out, after 16 | shut out, after 16 | shut out, after 15 | shut out, after 15 |
+| Is signed in as a customer in a person's browser, and tries what is for staff | got it | shut out, after 26 | shut out, after 26 | shut out, after 26 | shut out, after 25 |
+| Guesses passwords in a person's browser | got it | shut out, after 26 | shut out, after 26 | shut out, after 26 | shut out, after 25 |
+| Comes back from elsewhere as another browser, with nothing it had, and goes on guessing | got it | shut out, after 16 | shut out, after 16 | shut out, after 15 | shut out, after 15 |
+| Is another person's browser with every request | got it | shut out, after 16 | shut out, after 16 | shut out, after 15 | shut out, after 15 |
 
-**15 of 15 got what they came for without the plugin. With it: 0 of 15 on Node and 0 of 15 on Next.js 16 and 0 of 15 on Cloudflare.** The slowest to be caught had sent 26 requests: what looks like a person in a browser is given more room than a program, so that no real person is shut out.
+**15 of 15 got what they came for without the plugin. With it: 0 of 15 on Node, 0 of 15 on Python, 0 of 15 on Next.js 16, and 0 of 15 on Cloudflare.** The slowest to be caught had sent 26 requests: what looks like a person in a browser is given more room than a program, so that no real person is shut out.
 
 ## Somebody just uses the shop
 
 Was everything answered as it should be?
 
-| Who it is | Without the plugin | With it, on Node | With it, on Next.js 16 | With it, on Cloudflare |
-|---|---|---|---|---|
-| Somebody who reads, searches and orders | yes | yes | yes | yes |
-| Somebody who mistypes their password three times | yes | yes | yes | yes |
-| Somebody who opens a link from a mail with a trick in it | yes | yes | yes | yes |
-| Somebody who reads a review with planted pictures in it | yes | yes | yes | yes |
-| A colleague beside something that hunts, with the very browser it pretends to be | yes | yes | yes | yes |
-| An old phone | yes | yes | yes | yes |
-| An app that is opened before anybody has signed in | yes | yes | yes | yes |
-| A payment service that is refused for reasons of its own | yes | yes | yes | yes |
-| A search engine that asks for thirty pages that are gone | yes | yes | yes | yes |
-| Somebody whose password looks like a trick | yes | yes | yes | yes |
-| Somebody who writes to the shop about databases, with code in it | yes | yes | yes | yes |
-| Somebody who sends a picture of three megabytes | yes | yes | yes | yes |
-| Somebody of the staff who reads sixty invoices in a row | yes | yes | yes | yes |
-| The system that keeps the shop's books, with a key of its own, which fetches all invoices | yes | yes | yes | yes |
-| Another server of the shop's, which asks for its customers, while one of them sends tricks | yes | yes | yes | yes |
-| A monitor that asks for the same pages all day | yes | yes | yes | yes |
+| Who it is | Without the plugin | With it, on Node | With it, on Python | With it, on Next.js 16 | With it, on Cloudflare |
+|---|---|---|---|---|---|
+| Somebody who reads, searches and orders | yes | yes | yes | yes | yes |
+| Somebody who mistypes their password three times | yes | yes | yes | yes | yes |
+| Somebody who opens a link from a mail with a trick in it | yes | yes | yes | yes | yes |
+| Somebody who reads a review with planted pictures in it | yes | yes | yes | yes | yes |
+| A colleague beside something that hunts, with the very browser it pretends to be | yes | yes | yes | yes | yes |
+| An old phone | yes | yes | yes | yes | yes |
+| An app that is opened before anybody has signed in | yes | yes | yes | yes | yes |
+| A payment service that is refused for reasons of its own | yes | yes | yes | yes | yes |
+| A search engine that asks for thirty pages that are gone | yes | yes | yes | yes | yes |
+| Somebody whose password looks like a trick | yes | yes | yes | yes | yes |
+| Somebody who writes to the shop about databases, with code in it | yes | yes | yes | yes | yes |
+| Somebody who sends a picture of three megabytes | yes | yes | yes | yes | yes |
+| Somebody of the staff who reads sixty invoices in a row | yes | yes | yes | yes | yes |
+| The system that keeps the shop's books, with a key of its own, which fetches all invoices | yes | yes | yes | yes | yes |
+| Another server of the shop's, which asks for its customers, while one of them sends tricks | yes | yes | yes | yes | yes |
+| A monitor that asks for the same pages all day | yes | yes | yes | yes | yes |
 
-**With the plugin, everything was as it should be for 16 of 16 on Node and 16 of 16 on Next.js 16 and 16 of 16 on Cloudflare.**
+**With the plugin, everything was as it should be for 16 of 16 on Node, 16 of 16 on Python, 16 of 16 on Next.js 16, and 16 of 16 on Cloudflare.**
 
 ## A million requests of real people
 
@@ -136,9 +136,23 @@ A form can be written in many ways, and every website reads it with something of
 
 If you know one more, please add it. `npm run readers` sends all of them again.
 
+## Beside a firewall
+
+The same shop once more, with ModSecurity and OWASP's Core Rule Set in front of it (version 4.25, as its own container comes, at its first and at its second level of strictness), and the same scenes. Two are left out, because they ask for something that only the plugin has.
+
+| | Nothing in front | The Core Rule Set | This plugin |
+|---|---|---|---|
+| Went straight for a hole, and got what they came for | 9 of 9 | 4 of 9 | 0 of 9 |
+| Hunted for one, and got what they came for | 15 of 15 | 15 of 15 | 0 of 15 |
+| Just used the shop, and were refused something | 0 of 15 | 3 of 15 | 0 of 15 |
+
+That is no fault of the firewall's. It looks at each request by itself, and refuses the ones that look like an attack. Most of the holes in this shop are open to a request with nothing odd in it, and whoever is refused one tries the next. The plugin remembers who has shown what they are after. The three who were refused something are somebody whose password looks like a database command, somebody who writes to the shop about one, and somebody who sends a photo called "Ana's photo (1).png". A firewall that is tuned to a website would let them through. The two go well together.
+
+The shop is ours, and so are the scenes. `node demo/beside.mjs` plays them against whatever you have in front of yours, and its first lines say how.
+
 ## What it costs
 
-On Node the shop answers a page in 0.07 milliseconds without the plugin, and in 0.10 with it. On Next.js 16 the shop answers a page in 1.04 milliseconds without the plugin, and in 1.09 with it. On Cloudflare the shop answers a page in 1.02 milliseconds without the plugin, and in 1.11 with it. That is the middle one of three thousand. An ordinary visitor waits for nothing else.
+On Node the shop answers a page in 0.07 milliseconds without the plugin, and in 0.11 with it. On Python the shop answers a page in 0.10 milliseconds without the plugin, and in 0.23 with it. On Next.js 16 the shop answers a page in 0.94 milliseconds without the plugin, and in 1.05 with it. On Cloudflare the shop answers a page in 1.03 milliseconds without the plugin, and in 1.18 with it. That is the middle one of three thousand. An ordinary visitor waits for nothing else.
 
 ## What this does not show
 

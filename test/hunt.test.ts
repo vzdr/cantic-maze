@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { carriesSignIn, isAnothersDoing, isCloudflare, isLure, isOpenedLink, isPublicAddress, isSure, pathWithoutSecrets, signsInWords, signsOf, visitorNetwork, withoutSecrets } from "../src/hunt.js";
+import { isPublicAddress } from "../src/address.js";
+import { carriesSignIn, isAnothersDoing, isCloudflare, isLure, isOpenedLink, isSure, pathWithoutSecrets, signsInWords, signsOf, visitorNetwork, withoutSecrets } from "../src/hunt.js";
 import { rules } from "../src/rules.js";
 import { quickest } from "./helpers.js";
 

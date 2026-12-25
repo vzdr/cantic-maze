@@ -31,6 +31,9 @@ export interface Parts {
     os?: typeof Os;
     path?: typeof Path;
 }
+/** Whether this is one of several processes that answer at the same port. Node takes what says so out of the environment as such a process starts, and only this part of it knows then. */
+export const isInCluster = (): boolean => part<{ isWorker?: boolean }>("node:cluster")?.isWorker === true;
+
 const partsHere = (): Parts => ({ fs: part<typeof Fs>("node:fs"), os: part<typeof Os>("node:os"), path: part<typeof Path>("node:path") });
 
 export function shelfHere({ fs, os, path }: Parts = partsHere()): Shelf | undefined {

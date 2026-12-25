@@ -3,6 +3,7 @@
 //   app.use(mazeNode());                                     // reads CANTIC_SITE_KEY
 //   mazeServer(answer).listen(3000);                         // in place of createServer(answer)
 
+import * as cluster from "node:cluster";
 import * as fs from "node:fs";
 import * as http from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -219,6 +220,8 @@ const REQUEST_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"
 
 export function mazeNode(options: NodeMazeOptions = {}) {
     let plugin: Maze | null = null;
+    /** Whether that one guards until the website has its key. */
+    let isPluginAlone = false;
     const sayWithoutKey = withoutKey(options.warn);
     const keys = createKeys({
         siteKey: () => options.siteKey ?? process.env.CANTIC_SITE_KEY,
@@ -230,6 +233,7 @@ export function mazeNode(options: NodeMazeOptions = {}) {
         warn: options.warn,
         isAtHome: process.env.NODE_ENV === "development",
         isInCopies: runsInCopies((name) => process.env[name]),
+        isInCluster: (cluster as { isWorker?: boolean }).isWorker === true,
     });
     const program = inProgram();
     if (Object.keys(options).length > 0) {
@@ -266,22 +270,31 @@ export function mazeNode(options: NodeMazeOptions = {}) {
                     return true;
                 }
                 void keys.ring();
+            }
+            const isAlone = siteKey === "";
+            if (isAlone && keys.meanwhile === "") {
                 if (!keys.isToCome) {
                     sayWithoutKey();
                 }
                 return false;
             }
-            plugin ??= createMaze({
-                kind: "node",
-                ...options,
-                siteKey,
-                endpoint: options.endpoint ?? process.env.CANTIC_ENDPOINT,
-                never: options.never ?? listed(process.env.CANTIC_NEVER),
-                sessionCookies: options.sessionCookies ?? listed(process.env.CANTIC_SESSION_COOKIES),
-                scanners: options.scanners ?? listed(process.env.CANTIC_SCANNERS),
-                hunt: options.hunt ?? huntSetting(process.env.CANTIC_HUNT),
-                log: options.log ?? process.env.CANTIC_LOG === "1",
-            });
+            if (plugin === null || isAlone !== isPluginAlone) {
+                isPluginAlone = isAlone;
+                plugin = createMaze({
+                    kind: "node",
+                    ...options,
+                    siteKey: isAlone ? keys.meanwhile : siteKey,
+                    isAlone,
+                    endpoint: options.endpoint ?? process.env.CANTIC_ENDPOINT,
+                    never: options.never ?? listed(process.env.CANTIC_NEVER),
+                    sessionCookies: options.sessionCookies ?? listed(process.env.CANTIC_SESSION_COOKIES),
+                    scanners: options.scanners ?? listed(process.env.CANTIC_SCANNERS),
+                    hunt: options.hunt ?? huntSetting(process.env.CANTIC_HUNT),
+                    log: options.log ?? process.env.CANTIC_LOG === "1",
+                });
+            }
+            // It may be another one before this request is over.
+            const guard = plugin;
 
             const headers = new Headers();
             for (const [name, value] of Object.entries(req.headers)) {
@@ -298,32 +311,33 @@ export function mazeNode(options: NodeMazeOptions = {}) {
             }
             const url = addressOf(req.url ?? "/", encrypted, name);
             const method = req.method ?? "GET";
-            if (await plugin.isInner(headers)) {
+            if (await guard.isInner(headers)) {
                 // The plugin's own question. That it is one, the website's code is not told: it may show a visitor all it was sent.
                 takeOut(req, INNER_HEADER);
                 return false;
             }
-            const inner = await plugin.innerToken();
+            const inner = await guard.innerToken();
 
             // This very server, where this request arrived.
             const at = listensAt(req);
-            const self = at === null ? null : new URL(`${encrypted ? "https" : "http"}://${at.host}${at.port === "" ? "" : `:${at.port}`}`);
+            // Another process of the website's would take a question for a visitor's, as long as each has a key of its own.
+            const self = at === null || (isAlone && keys.isOneOfMany) ? null : new URL(`${encrypted ? "https" : "http"}://${at.host}${at.port === "" ? "" : `:${at.port}`}`);
             const doAsk = options.fetch ?? askSelf({ http, https, stream, zlib }, NAMED.test(name) ? name : url.host, at?.listens, pressesOf(headers.get("accept-encoding")));
 
-            if (self !== null && method === "GET" && url.pathname === "/robots.txt" && (await plugin.hasRobotsEntrances())) {
+            if (self !== null && method === "GET" && url.pathname === "/robots.txt" && (await guard.hasRobotsEntrances())) {
                 const original = await readOwnRobots(self, inner, headers, doAsk, options.fetch === undefined);
                 if (original === null) {
                     return false;
                 }
                 res.statusCode = 200;
                 res.setHeader("content-type", "text/plain; charset=utf-8");
-                res.end(await plugin.robots(original, { everything: true }));
+                res.end(await guard.robots(original, { everything: true }));
                 return true;
             }
 
             const sent = () => arrival?.beginning() ?? Promise.resolve({ bytes: NOTHING, isWhole: true });
             // Only inside the hidden area is anything of it handed over (rule 2 in core.ts), and only where it is all there.
-            const inside = method !== "GET" && method !== "HEAD" && (await plugin.inside(url.pathname)) ? (await sent()).bytes : new Uint8Array(0);
+            const inside = method !== "GET" && method !== "HEAD" && (await guard.inside(url.pathname)) ? (await sent()).bytes : new Uint8Array(0);
             const body = inside.length > BODY_LIMIT ? new Uint8Array(0) : inside;
             // Whose request it is. Behind the owner's own proxies that is what they say. Otherwise it
             // goes by who connected.
@@ -354,23 +368,23 @@ export function mazeNode(options: NodeMazeOptions = {}) {
             const carried = REQUEST_METHODS.has(method.toUpperCase()) ? method : "GET";
             const asked = new Request(url, { method: carried, headers });
             const context: MazeContext = { ...from, ...website, connected, body, asStranger, sent, open: opened, waitUntil, target: req.url ?? "/", method, answers: true };
-            const response = await plugin.handle(asked, context);
+            const response = await guard.handle(asked, context);
             if (arrival !== undefined && req.destroyed && !req.complete) {
                 // The connection broke while somebody was still sending. The website would take the little that came for all there was.
                 return true;
             }
             if (response === null) {
-                if (arrival?.goesOn(plugin.follow(context)) === false) {
+                if (arrival?.goesOn(guard.follow(context)) === false) {
                     return true;
                 }
-                const look = plugin.lookAt(context);
+                const look = guard.lookAt(context);
                 if (look?.isSample === true) {
                     watch(res, look, zlib);
                 } else if (look !== null) {
                     hold(req, res, look, { http, zlib }, (to, instead) => sendWhole(to, instead, method));
                 }
                 // The website answers it itself: how it answered is told to the plugin, which counts it for a program.
-                const told = plugin;
+                const told = guard;
                 res.once("finish", () => void told.answered(asked, context, res.statusCode, cookiesSetBy(res), asksForASignIn(res), typeOf(res)));
                 return false;
             }

@@ -18,7 +18,7 @@ import type { IncomingMessage } from "node:http";
 import { listen, type Underway } from "./answers.js";
 import { createMaze, endpointFrom, type Maze, type MazeContext, type MazeOptions, firstForwarded, huntSetting, listed, proxiesInFront, reachedFrom, type Visitor, visitorBehind } from "./core.js";
 import { createKeys, type Keys, runsInCopies, ticketIn } from "./keys.js";
-import { shelfHere } from "./shelf.js";
+import { isInCluster, shelfHere } from "./shelf.js";
 import { askedName, INNER_HEADER, isAskedBy, isWrittenAsTold, KNOCK_HEADER, outsideAnswer, ownStatus, readOwnRobots, sendThrough, sentAnswer, strangersHeaders, TRIED_HEADER, underName } from "./inner.js";
 import { isPage } from "./leaks.js";
 import { askSelf, asWritten, isNearby, nodesHere, writtenIn } from "./self.js";
@@ -293,6 +293,8 @@ function withWholeLocation(response: Response, request: Request, cameInOn: URL):
  */
 function mazeFrom(options: NextMazeOptions): { keys: () => Keys; make: () => Maze | null } {
     let plugin: Maze | null = null;
+    /** What guards the website until it has its key. */
+    let meanwhile: Maze | null = null;
     let known: Keys | undefined;
     const keys = () =>
         (known ??= createKeys({
@@ -305,16 +307,14 @@ function mazeFrom(options: NextMazeOptions): { keys: () => Keys; make: () => Maz
             warn: options.warn,
             isAtHome: env("NODE_ENV") === "development",
             isInCopies: runsInCopies(env),
+            isInCluster: isInCluster(),
         }));
-    const make = () => {
-        const siteKey = keys().now();
-        if (siteKey === "") {
-            return null;
-        }
-        plugin ??= createMaze({
+    const made = (siteKey: string, isAlone: boolean) =>
+        createMaze({
             kind: "next",
             ...options,
             siteKey,
+            isAlone,
             endpoint: options.endpoint ?? env("CANTIC_ENDPOINT"),
             never: options.never ?? listed(env("CANTIC_NEVER")),
             sessionCookies: options.sessionCookies ?? listed(env("CANTIC_SESSION_COOKIES")),
@@ -322,7 +322,13 @@ function mazeFrom(options: NextMazeOptions): { keys: () => Keys; make: () => Maz
             hunt: options.hunt ?? huntSetting(env("CANTIC_HUNT")),
             log: options.log ?? env("CANTIC_LOG") === "1",
         });
-        return plugin;
+    const make = () => {
+        const siteKey = keys().now();
+        if (siteKey !== "") {
+            meanwhile = null;
+            return (plugin ??= made(siteKey, false));
+        }
+        return keys().meanwhile === "" ? null : (meanwhile ??= made(keys().meanwhile, true));
     };
     return { keys, make };
 }
@@ -369,8 +375,11 @@ function deciding(options: NextMazeOptions): (request: Request, event: NextEvent
     let underway: (() => Underway | undefined) | null | undefined;
     return async (request, event, isTheirs) => {
         try {
-            const plugin = make() ?? (await keys().look(), make());
-            if (plugin === null) {
+            if (keys().now() === "") {
+                await keys().look();
+            }
+            const isWithoutKey = keys().now() === "";
+            if (isWithoutKey) {
                 const answer = await keys().answer(new URL(request.url).pathname, ticketIn((name) => request.headers.get(name)));
                 if (answer !== null) {
                     return { answer };
@@ -379,6 +388,9 @@ function deciding(options: NextMazeOptions): (request: Request, event: NextEvent
                 if (rung !== undefined && typeof event?.waitUntil === "function") {
                     event.waitUntil(rung);
                 }
+            }
+            const plugin = make();
+            if (plugin === null) {
                 if (!keys().isToCome) {
                     sayWithoutKey();
                 }
@@ -386,7 +398,7 @@ function deciding(options: NextMazeOptions): (request: Request, event: NextEvent
             }
             if (underway === undefined) {
                 // On a server of the website's own the plugin hears how each request was answered (answers.ts).
-                underway = isHosted || options.fetch !== undefined ? null : listen((unseen, status, to) => (isDoor(unseen, status, to) ? plugin.passedBy(unseen.url?.split("?")[0] ?? "", whoseIs(unseen)) : undefined));
+                underway = isHosted || options.fetch !== undefined ? null : listen((unseen, status, to) => (isDoor(unseen, status, to) ? make()?.passedBy(unseen.url?.split("?")[0] ?? "", whoseIs(unseen)) : undefined));
             }
             const heard = underway?.();
             if (heard !== undefined) {
@@ -401,8 +413,10 @@ function deciding(options: NextMazeOptions): (request: Request, event: NextEvent
             }
             const inner = await plugin.innerToken();
             const url = new URL(request.url);
-            const site = ownSite(url, options.siteUrl ?? env("CANTIC_SITE_URL"));
-            if (site === null && !warned) {
+            // Another process of the website's would take a question for a visitor's, as long as each has a key of its own.
+            const asksItself = !isWithoutKey || !keys().isOneOfMany;
+            const site = asksItself ? ownSite(url, options.siteUrl ?? env("CANTIC_SITE_URL")) : null;
+            if (site === null && asksItself && !warned) {
                 warned = true;
                 say("Cantic Maze does not know this website's own address here, so it can do only half of its work. Set CANTIC_SITE_URL to where your server listens, such as http://127.0.0.1:3000.");
             }

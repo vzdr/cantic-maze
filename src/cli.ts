@@ -20,10 +20,13 @@ import { fileURLToPath } from "node:url";
 import { type Changes, changesIn } from "./changes.js";
 import { codeOf, inStyle, sameCode } from "./code.js";
 import { DEFAULT_ENDPOINT, VERSION } from "./core.js";
-import { asWritten, findUp, type Git, inBytes, inRepository, packageOf, read } from "./folders.js";
+import { IMAGE, isIn, takenOut } from "./dockerfile.js";
+import { asWritten, exists, findUp, type Git, inBytes, inRepository, packageOf, read, websitesIn } from "./folders.js";
+import { alsoAt, type Other, otherIn, stepsFor } from "./other.js";
 import { asItWas, withNumber, withoutNumber } from "./manifest.js";
 import { codeFiles, detect, fileOfTool, hasTunnels, hostsNaming, inCode, installedVersion, isTooOldForParts, keepsParts, layoutsOf, NEXT_CONFIGS, type Project, RUN, RunsOnPhp, styleHere, toolsIn, uploadsIn } from "./project.js";
 import { FIRST, NEEDS_THE_PACKAGE, pluginAnew, pluginFirst, pluginGone, scriptsOf } from "./scripts.js";
+import { isNumber } from "./keys.js";
 import { unquoted } from "./small.js";
 import {
     besides,
@@ -78,7 +81,7 @@ export interface Surroundings {
     tool: (args: string[], text: string, cwd: string) => string | null;
     /** Asks the person a question, or returns null when there is nobody to ask. */
     ask: (question: string) => Promise<string | null>;
-    /** The person's own folder for this program: what is kept there is theirs, and in no website's code. */
+    /** The person's own folder for this program: what is kept there is theirs, and in no website's code. "" where there is none that lasts, as in a container. */
     home: string;
     /** Opens an address in the person's browser, as far as there is one. */
     browse: (address: string) => void;
@@ -101,6 +104,10 @@ export interface Options {
     wait: boolean;
     /** Only show what would be changed. */
     dryRun: boolean;
+    /** Whether the plugin is to stand in front of the website, whatever is in the folder. */
+    inFront: boolean;
+    /** The Dockerfile that the website is made from, where there are several. */
+    dockerfile: string;
 }
 
 interface Enrollment {
@@ -129,7 +136,7 @@ interface Check {
 const AN_ADDRESS = /^(?:https?:\/\/)?(?:localhost|\[[0-9a-f:.]+\]|[^\s/:?#.]+(?:\.[^\s/:?#.]+)+\.?)(?::\d{1,5})?(?:[/?#]\S*)?$/i;
 
 export function parse(argv: string[]): Options {
-    const options: Options = { command: "init", site: "", key: "", endpoint: "", dir: "", package: "", install: true, wait: false, dryRun: false };
+    const options: Options = { command: "init", site: "", key: "", endpoint: "", dir: "", package: "", install: true, wait: false, dryRun: false, inFront: false, dockerfile: "" };
     const rest: string[] = [];
     for (let index = 0; index < argv.length; index++) {
         const arg = argv[index];
@@ -154,6 +161,10 @@ export function parse(argv: string[]): Options {
             options.dryRun = true;
         } else if (arg === "--wait") {
             options.wait = true;
+        } else if (arg === "--in-front") {
+            options.inFront = true;
+        } else if (arg === "--dockerfile") {
+            [options.dockerfile, options.inFront] = [value(), true];
         } else if (arg === "--help" || arg === "-h") {
             options.command = "help";
         } else if (arg === "--version" || arg === "-v") {
@@ -213,6 +224,8 @@ Options
   --endpoint <url>     the maze service to use (default: ${DEFAULT_ENDPOINT})
   --package <what>     what to install, when it is not the published package
   --no-install         do not run the package manager
+  --in-front           set it up to stand in front of a website in any language, whatever is in this folder
+  --dockerfile <file>  the same, and the Dockerfile that your website is made from, where there are several
   --wait               with check: keep asking until the website is connected
 `;
 
@@ -354,6 +367,8 @@ interface Kept {
     siteKey?: string;
     /** The folder that it was signed up from. Until its number is in the code there nothing else says which website that is: the package manager may stop everything. */
     folder?: string;
+    /** Whether its owner was told what to do, and nothing in that folder says that it was done. */
+    isByHand?: boolean;
 }
 
 const markOf = (key: string): string => createHash("sha256").update(`cantic-decoy-kept:${key}`).digest("hex").slice(0, 16);
@@ -362,6 +377,9 @@ const keptFile = (around: Surroundings): string => path.join(around.home, "websi
 const keptBefore = (around: Surroundings): string => path.join(path.dirname(around.home), "cantic-decoy", "websites.json");
 
 function kept(around: Surroundings): Kept[] {
+    if (around.home === "") {
+        return [];
+    }
     const now = keptIn(keptFile(around));
     return [...now, ...keptIn(keptBefore(around)).filter((one) => !now.some(({ key }) => key === one.key))];
 }
@@ -377,6 +395,9 @@ function keptIn(file: string): Kept[] {
 
 /** Keeps a website's private page. It returns whether that worked: nothing depends on it. */
 function keep(around: Surroundings, one: Kept): boolean {
+    if (around.home === "") {
+        return false;
+    }
     try {
         fs.mkdirSync(around.home, { recursive: true, mode: 0o700 });
         fs.writeFileSync(keptFile(around), `${JSON.stringify([one, ...kept(around).filter((other) => other.key !== one.key)], null, 2)}\n`, { mode: 0o600 });
@@ -522,7 +543,11 @@ export async function main(argv: string[], around: Surroundings): Promise<number
             // The key says which website is meant, wherever this is run.
             return (await check(options, around, (options.endpoint || DEFAULT_ENDPOINT).replace(/\/+$/, ""), options.key, howToGuard(dir, null))) ? 0 : 2;
         }
-        let project = detect(dir, options.command !== "remove");
+        const found = whatIsIn(dir, options);
+        if (isOther(found)) {
+            return await (options.command === "check" ? checkOther(options, around, dir, found) : options.command === "remove" ? removeOther(options, around, dir, found) : initOther(options, around, dir, found));
+        }
+        let project = found;
         if (options.command !== "check" && hasOldName(dir, project)) {
             const isGiven = await giveNewName(options, around, dir, project);
             if (!isGiven || options.dryRun) {
@@ -670,7 +695,7 @@ const isWorker = ({ kind }: Project, dir: string): boolean => {
  * The address that a website is really at. Many a one sends its visitors on from shop.com to www.shop.com, or the other way round, and it is by the one it sends them to that it
  * has to be signed up. Any other address is left as it was given: only its owner knows what is meant.
  */
-async function whereItIs(typed: string, { around, tell }: Work): Promise<string> {
+async function whereItIs(typed: string, { around, tell }: Pick<Work, "around" | "tell">): Promise<string> {
     const plain = (host: string) => host.replace(/^www\./, "");
     try {
         const asked = new URL(/^https?:\/\//i.test(typed) ? typed : `https://${typed}`);
@@ -685,6 +710,231 @@ async function whereItIs(typed: string, { around, tell }: Work): Promise<string>
         // It may not be up yet.
     }
     return typed;
+}
+
+/** Signs a website up. Its private page is kept on this computer before anything else is done: the link is only told once, and whatever stops this from here on, it is not lost. */
+async function signUp(work: Pick<Work, "around" | "dir" | "tell"> & { isByHand?: boolean }, endpoint: string, typed: string): Promise<{ enrolled: Enrollment; key: string; ownerUrl: string; endpoint: string; isKept: boolean }> {
+    const { around, dir } = work;
+    const site = typed !== "" ? typed : await ownAddress((await around.ask("What is your website's address? ")) ?? "", around);
+    if (site.trim() === "") {
+        throw new Error(`Give your website's address: ${RUN} ${EXAMPLE}`);
+    }
+    const enrolled = await call<Enrollment>(around.fetch, `${endpoint}/v1/sites`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ site: await whereItIs(site.trim(), work) }),
+    });
+    const { siteKey: key, ownerUrl } = enrolled;
+    return { enrolled, key, ownerUrl, endpoint: (enrolled.endpoint || endpoint).replace(/\/+$/, ""), isKept: keep(around, { site: enrolled.site, ownerUrl, key: markOf(key), siteKey: key, folder: dir, ...(work.isByHand === true ? { isByHand: true } : {}) }) };
+}
+
+/** Says where the owner watches. */
+function sayPageOf(around: Surroundings, { ownerUrl, isKept, key, run }: { ownerUrl: string; isKept: boolean; key: string; run: string }) {
+    if (ownerUrl !== "") {
+        around.out(`\nYour private page, with the live view${around.isWatched ? ", opens in your browser now" : ""}. Keep this link to yourself:\n  ${ownerUrl}${isKept ? `\n  To open it again from this computer: ${run} open` : around.home === "" ? "\n  It is only told once: save it now." : ""}`);
+    } else if (kept(around).some((one) => one.key === markOf(key) && one.ownerUrl !== "")) {
+        around.out(`\nTo open your private page: ${run} open`);
+    } else {
+        // Set up with a key that was handed over: its owner already has the page it came from.
+        around.out("\nThe live view is on the private page this website's key came from.");
+    }
+}
+
+// ---- A website in another language: the plugin stands in front of it (front.ts), in the same container or beside it.
+
+/**
+ * What a folder holds. A website in another language may have a package.json as well, for its styles and scripts. By what it is built with it is known all the same, unless
+ * that file names what makes websites too.
+ */
+function whatIsIn(dir: string, { inFront, command, dockerfile }: Options): Project | Other {
+    const other = otherIn(dir, inFront, dockerfile);
+    const { dependencies = {}, devDependencies = {} } = packageOf(dir) ?? {};
+    const isInNode = [PACKAGE, OLD_PACKAGE, "next", "express", "fastify", "koa", "hono", "@nestjs/core", "nuxt", "@remix-run/node"].some((name) => name in dependencies || name in devDependencies);
+    /** Many a website has the part that visitors see beside it, in a folder of its own. */
+    const seen = inFront || other?.isThere === true || command === "remove" ? [] : websitesIn(dir, true).filter((folder) => "next" in (packageOf(path.join(dir, folder))?.dependencies ?? {}));
+    const throwIfSeen = ({ kind }: Other) => {
+        if (seen.length > 0) {
+            throw new Error(`This folder holds more than one website. Go to the one that your visitors see, and run this again there:\n${seen.map((one) => `  cd ${one}`).join("\n")}\nIf they see the one ${kind.split(",")[0]} that is here, say so:\n  ${RUN} ${EXAMPLE} --in-front`);
+        }
+    };
+    if (other !== null && (inFront || other.isThere || (/, on /.test(other.kind) && !isInNode))) {
+        throwIfSeen(other);
+        return other;
+    }
+    try {
+        return detect(dir, command !== "remove");
+    } catch (error) {
+        // Beside several websites a file for all of their containers says less than which folders they are in.
+        if (other === null || error instanceof RunsOnPhp || (!/^in /.test(other.kind) && websitesIn(dir, true).length > 0)) {
+            throw error;
+        }
+        throwIfSeen(other);
+        return other;
+    }
+}
+const isOther = (one: Project | Other): one is Other => "handsOver" in one;
+
+/** The files in which the website's number may stand, and the version of what stands in front of it. */
+const naming = (dir: string, { puts, file, compose }: Other): string[] => [...new Set([...puts.map((one) => one.file), file, compose?.file ?? "", "Procfile"])].filter((name) => name !== "" && exists(path.join(dir, name)));
+
+/** Whether the container of this version is not out yet, by the word of whoever hands it out: a Dockerfile that names it could not be built. Where nobody can say, it is taken to be there. */
+async function isImageMissing(doFetch: typeof fetch): Promise<boolean> {
+    const [, host, name] = /^([^/]+)\/(.+)$/.exec(IMAGE) ?? [];
+    try {
+        const signal = AbortSignal.timeout(5_000);
+        const { token } = (await (await doFetch(`https://${host}/token?scope=repository:${name}:pull`, { signal })).json()) as { token?: string };
+        const accept = "application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json";
+        const { status } = await doFetch(`https://${host}/v2/${name}/manifests/${VERSION}`, { method: "HEAD", headers: { authorization: `Bearer ${token ?? ""}`, accept }, signal });
+        return [401, 403, 404].includes(status);
+    } catch {
+        return false;
+    }
+}
+
+/** How this is run once more: by npx, and out of the container where it was run from that, for whoever has no Node.js. */
+const runOther = ({ home }: Surroundings, { package: given, endpoint }: Options): string => (home === "" ? `docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/site" -w /site ${IMAGE}` : runFrom(given || specAt((endpoint || DEFAULT_ENDPOINT).replace(/\/+$/, ""))));
+
+/** Where a website was set up by hand, what is to be done with a newer version. Nothing here says at which port it is, or who hands it its visitors by now. */
+const newerByHand = (): string[] => [
+    `Where you start it, put ${VERSION} in the place of the version that is there, and start it again:\n       ${IMAGE}:${VERSION}\n     or, without Docker:\n       sudo npm install -g ${PACKAGE}@${VERSION} && sudo systemctl restart cantic-maze`,
+];
+/** And how it is taken out again: whoever stops it first has a website that nobody can reach. */
+const goneByHand = (): string[] => [
+    "Have your web server, or whatever else hands your website its visitors, go to your website itself again, as before.",
+    "Only then stop it where you started it:\n       docker rm -f cantic-maze\n     or, without Docker:\n       sudo systemctl disable --now cantic-maze",
+];
+
+async function initOther(options: Options, around: Surroundings, dir: string, other: Other): Promise<number> {
+    const changes = changesIn(dir, options.dryRun);
+    const tell = options.dryRun ? () => undefined : around.out;
+    const run = runOther(around, options);
+    const isPut = other.puts.length > 0;
+    tell(`This folder is a website ${other.kind}: ${path.basename(dir)}`);
+    const typed = await ownAddress(options.site, around);
+    if (!options.dryRun && (isPut || other.procfile === "") && (await isImageMissing(around.fetch))) {
+        throw new Error(`Version ${VERSION} of the container is not out yet, and your website could not be built with it. Try again in a while. Nothing was changed, and nobody was signed up.`);
+    }
+    const number = naming(dir, other).map((name) => numberIn(changes.read(name) ?? "")).find((one) => one !== "") ?? "";
+    const mine = kept(around).find(({ siteKey, folder }) => siteKey !== undefined && (number !== "" ? numberOf(siteKey) === number : folder === dir));
+    let endpoint = (options.endpoint || DEFAULT_ENDPOINT).replace(/\/+$/, "");
+    const was = mine?.site ?? "";
+    // Whoever gives another address than before means that one now.
+    const isSame = typed === "" || options.command === "update" || was === "" || isSameSite(typed, was) || (!options.dryRun && isSameSite(await whereItIs(typed.trim(), { around, tell: () => undefined }), was));
+    let [key, ownerUrl, isKept, its] = [options.key || (isSame ? (mine?.siteKey ?? "") : ""), "", false, isSame ? number : ""];
+    if (options.command === "update" && number === "" && key === "") {
+        throw new Error(`This website is not set up in this folder yet. Set it up first: ${run} ${EXAMPLE}`);
+    }
+    if (its === "" && key === "" && !options.dryRun) {
+        const signed = await signUp({ around, dir, tell, isByHand: !isPut }, endpoint, typed);
+        ({ key, ownerUrl, endpoint, isKept } = signed);
+        tell(`Signed up ${signed.enrolled.site}. No account needed.${number === "" ? "" : `\nThis folder was set up for ${was || "another website"} until now.`}`);
+    } else if (!options.dryRun) {
+        tell("This website is signed up already. Going on with the number it has.");
+    }
+    its = key !== "" ? numberOf(key) : its || "cs_<your website's number>";
+    const left: string[] = [];
+    for (const { file, put } of other.puts) {
+        const before = changes.read(file) ?? "";
+        const isRenewed = isIn(before);
+        changes.put(file, put(its, VERSION));
+        tell(isRenewed ? `Brought ${file} up to date.` : file === other.file ? `Changed ${file}: Cantic Maze comes along in your website's container, stands in front of it at the same port, and starts it the way the container did.` : `Changed ${file}, which has words of its own that start your website.`);
+    }
+    for (const name of naming(dir, other)) {
+        const content = changes.read(name) ?? "";
+        const anew = content.replace(new RegExp(`(${IMAGE.replaceAll(".", "\\.")}:)\\d+\\.\\d+\\.\\d+`, "g"), `$1${VERSION}`).replace(/\bcs_[0-9a-f]{32}\b/g, its);
+        if (anew !== content) {
+            changes.put(name, anew);
+            tell(`Brought ${name} up to date.`);
+        }
+    }
+    /** Whether it stands in the files here, so that nothing but deploying is left. */
+    const isDone = isPut || (number !== "" && naming(dir, other).some((name) => (changes.read(name) ?? "").includes(its)));
+    if (isDone && !isPut && /cantic-maze/.test(other.procfile)) {
+        left.push(`Bring the plugin itself up to date, and commit package.json and package-lock.json:\n       npm install ${PACKAGE}@${VERSION}`);
+    } else if (!isDone && mine?.isByHand === true && isSame) {
+        left.push(...newerByHand());
+    } else if (!isDone) {
+        left.push(...stepsFor(other, its, VERSION));
+    }
+    if (endpoint !== DEFAULT_ENDPOINT) {
+        left.push(`Add these settings where it runs:\n       ${KEY_NAME}=${key || NO_KEY}\n       ${ENDPOINT_NAME}=${endpoint}`);
+    }
+    if (isPut) {
+        left.push(...alsoAt(other, its));
+        const others = other.others.filter((one) => !/dev|test|ci\b|worker|base/i.test(one));
+        if (others.length > 0) {
+            tell(`Your live website is taken to be made from ${other.file}. If it is ${others.join(" or ")}, say so: ${run} --dockerfile ${others[0]}`);
+        }
+    }
+    const touched = changes.touched();
+    const commit = findUp(dir, ".git") !== null && touched.length > 0 ? `Commit what changed (${touched.join(", ")}), and deploy` : "Deploy";
+    if (isDone) {
+        left.push(`${commit} your website the way you always do. ${endpoint === DEFAULT_ENDPOINT && left.length === 0 ? "That is all: there is no key to set. " : ""}It does nothing before that. Your private page says by itself once it is connected.`);
+    }
+    if (options.dryRun) {
+        return sayDry(around, changes, left);
+    }
+    sayPageOf(around, { ownerUrl, isKept, key, run });
+    try {
+        const result = key === "" ? null : await ask(around, endpoint, key, isDone);
+        if (result?.connected) {
+            around.out("");
+            sayConnected(around, result, howToGuard(dir, null));
+        }
+    } catch (error) {
+        around.out(`\n${(error as Error).message}`);
+    }
+    if (ownerUrl !== "" && around.isWatched) {
+        around.browse(ownerUrl);
+    }
+    if (isPut) {
+        around.out(`To take it out again: ${run} remove\n`);
+    } else {
+        around.out(isDone ? "" : "Your private page says by itself once it is connected. There is no key to set.\n");
+    }
+    sayLeft(around, left);
+    return 0;
+}
+
+async function checkOther(options: Options, around: Surroundings, dir: string, other: Other): Promise<number> {
+    const number = naming(dir, other).map((name) => numberIn(read(path.join(dir, name)) ?? "")).find((one) => one !== "") ?? "";
+    const mine = kept(around).find(({ siteKey, folder }) => siteKey !== undefined && (number !== "" ? numberOf(siteKey) === number : folder === dir));
+    if (mine?.siteKey === undefined) {
+        const notHere = around.home === "" ? "This website is set up. Whether it is connected stands on its private page: nothing of that is kept where this runs." : "This website is set up, but not on this computer. Whether it is connected stands on its private page, which whoever set it up has the link to.";
+        throw new Error(number === "" ? `This website is not set up in this folder yet. Set it up first: ${runOther(around, options)} ${EXAMPLE}` : notHere);
+    }
+    return (await check(options, around, (options.endpoint || DEFAULT_ENDPOINT).replace(/\/+$/, ""), mine.siteKey, howToGuard(dir, null))) ? 0 : 2;
+}
+
+/** Takes out of the folder of a website in another language what stands in front of it. */
+function removeOther(options: Options, around: Surroundings, dir: string, other: Other): number {
+    const changes = changesIn(dir, options.dryRun);
+    for (const name of naming(dir, other)) {
+        const text = changes.read(name) ?? "";
+        if (isIn(text)) {
+            changes.put(name, takenOut(text));
+        }
+    }
+    const left = naming(dir, other).filter((name) => [IMAGE, "cantic-maze"].some((word) => (changes.read(name) ?? "").includes(word))).map((name) =>
+        name === "Procfile"
+            ? `In the Procfile, take out what stands before the command that starts your website: all from "node_modules/.bin/cantic-maze" to the "--". Then: npm uninstall ${PACKAGE}`
+            : `In ${name}, have your visitors go to your website itself again: give it its "ports:" back, or its line in your web server's settings. Then take the service out that is made from ${IMAGE}.`,
+    );
+    const isByHand = left.length === 0 && changes.shown().length === 0 && kept(around).some(({ folder, isByHand: its }) => folder === dir && its === true);
+    if (isByHand) {
+        left.push(...goneByHand());
+    } else if (changes.shown().length === 0 && left.length === 0) {
+        around.out("There is nothing of the plugin in this folder.");
+        return 0;
+    } else {
+        left.push("Deploy your website, the way you always do.");
+    }
+    if (changes.shown().length > 0) {
+        around.out(`${options.dryRun ? "This is all that would change in this folder:" : "Taken out of this folder:"}\n\n${changes.shown().map((line) => `  ${line}`).join("\n")}\n`);
+    }
+    sayLeft(around, left);
+    around.out(`\nWhat the service keeps of this website you delete on your private page, under Settings.${options.dryRun ? "\nNothing was changed. Run it again without --dry-run to do it." : ""}`);
+    return 0;
 }
 
 async function init(options: Options, around: Surroundings, dir: string, project: Project): Promise<number> {
@@ -726,6 +976,10 @@ async function init(options: Options, around: Surroundings, dir: string, project
     saveKey(trial, endpoint, key || NO_KEY);
     wire(trial);
     throwIfLocked(dir, trial.changes.touched());
+    if (isKnown && key === "" && typed !== "" && options.command !== "update") {
+        // Which address goes with a number only the service knows, and it tells nobody who has no key.
+        tell(`This website was set up on another computer, and that stays as it is. If ${typed.trim()} is another address than it was set up for, take it out first: ${RUN} remove`);
+    }
     if (isKnown) {
         tell(isSetUp ? "This website is set up here already. Bringing it up to date with the key it has." : "This website is signed up already. Going on with the key it has.");
     }
@@ -734,20 +988,9 @@ async function init(options: Options, around: Surroundings, dir: string, project
     if (!isKnown && key === "" && options.dryRun) {
         key = NO_KEY;
     } else if (!isKnown && key === "") {
-        const site = typed !== "" ? typed : await ownAddress((await around.ask("What is your website's address? ")) ?? "", around);
-        if (site.trim() === "") {
-            throw new Error(`Give your website's address: ${RUN} ${EXAMPLE}`);
-        }
-        const enrolled = await call<Enrollment>(around.fetch, `${endpoint}/v1/sites`, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ site: await whereItIs(site.trim(), work) }),
-        });
-        key = enrolled.siteKey;
-        ownerUrl = enrolled.ownerUrl;
-        endpoint = (enrolled.endpoint || endpoint).replace(/\/+$/, "");
-        // The link is only told once. It is kept before anything else is done: whatever stops this from here on, it is not lost.
-        isKept = keep(around, { site: enrolled.site, ownerUrl, key: markOf(key), siteKey: key, folder: dir });
+        const signed = await signUp(work, endpoint, typed);
+        const { enrolled } = signed;
+        ({ key, ownerUrl, endpoint, isKept } = signed);
         // By its name alone a package manager may choose an older version: what is written below is this one's.
         const named = enrolled.package === PACKAGE ? `${PACKAGE}@${VERSION}` : enrolled.package;
         spec = options.package || (endpoint === DEFAULT_ENDPOINT ? "" : named) || specAt(endpoint);
@@ -758,17 +1001,7 @@ async function init(options: Options, around: Surroundings, dir: string, project
         tell(`Signed up ${enrolled.site}. No account needed.${saved.key === found.key ? "" : `\nThis folder was set up for ${was} until now. Its key makes way for the new one.`}`);
     }
 
-    /** Where the owner watches. */
-    const sayPage = () => {
-        if (ownerUrl !== "") {
-            around.out(`\nYour private page, with the live view${around.isWatched ? ", opens in your browser now" : ""}. Keep this link to yourself:\n  ${ownerUrl}${isKept ? `\n  To open it again from this computer: ${runFrom(spec)} open` : ""}`);
-        } else if (kept(around).some((one) => one.key === markOf(key) && one.ownerUrl !== "")) {
-            around.out(`\nTo open your private page: ${runFrom(spec)} open`);
-        } else {
-            // Set up with a key that was handed over: its owner already has the page it came from.
-            around.out("\nThe live view is on the private page this website's key came from.");
-        }
-    };
+    const sayPage = () => sayPageOf(around, { ownerUrl, isKept, key, run: runFrom(spec) });
 
     work.number = numberFor(key);
     try {
@@ -1234,10 +1467,7 @@ async function sayWhatIsLeft(work: Work, about: { endpoint: string; key: string;
     left.push(deployStep(work, isNew, setting === ""));
 
     if (options.dryRun) {
-        around.out(changes.shown().length > 0 ? `This is all that would change in this folder:\n\n${changes.shown().map((line) => `  ${line}`).join("\n")}\n` : "Nothing would change in this folder.");
-        around.out(`And this would be left for you:\n${left.map((step, index) => `  ${index + 1}. ${step}`).join("\n")}\n`);
-        around.out("Nothing was changed, nothing was installed, and nothing was sent anywhere. Run it again without --dry-run to do it.");
-        return 0;
+        return sayDry(around, changes, left);
     }
     sayPage();
     try {
@@ -1264,6 +1494,14 @@ async function sayWhatIsLeft(work: Work, about: { endpoint: string; key: string;
     around.out(`To take it all out again: ${runFrom(spec)} remove\n`);
     // Whoever looks at a terminal looks at its end. What is to be done now stands there, and nothing after it.
     sayLeft(around, left);
+    return 0;
+}
+
+/** Says what would have been changed, and what would be left. */
+function sayDry(around: Surroundings, changes: Changes, left: string[]): number {
+    around.out(changes.shown().length > 0 ? `This is all that would change in this folder:\n\n${changes.shown().map((line) => `  ${line}`).join("\n")}\n` : "Nothing would change in this folder.");
+    around.out(`And this would be left for you:\n${left.map((step, index) => `  ${index + 1}. ${step}`).join("\n")}\n`);
+    around.out("Nothing was changed, nothing was installed, and nothing was sent anywhere. Run it again without --dry-run to do it.");
     return 0;
 }
 
@@ -1420,8 +1658,13 @@ export function isStarted(started: string | undefined, url: string): boolean {
     }
 }
 
+/** Whether this is to stand in front of a website (keep.ts), and not to look at a folder with one. */
+export const isKeeping = ([first = ""]: string[]): boolean => first === "front" || isNumber(first);
+
 /* v8 ignore start -- the part that only runs from a real terminal */
-if (isStarted(process.argv[1], import.meta.url)) {
+if (isStarted(process.argv[1], import.meta.url) && isKeeping(process.argv.slice(2))) {
+    void (await import("./keep.js")).standAs(process.argv.slice(2));
+} else if (isStarted(process.argv[1], import.meta.url)) {
     const isWindows = process.platform === "win32";
     void main(process.argv.slice(2), {
         cwd: process.cwd(),
@@ -1447,7 +1690,7 @@ if (isStarted(process.argv[1], import.meta.url)) {
             const { error, status, stdout } = spawnSync(process.execPath, args, { cwd, input: text, encoding: "utf8", timeout: 60_000, maxBuffer: 64 * 1024 * 1024 });
             return error === undefined && status === 0 ? stdout : null;
         },
-        home: path.join(os.homedir(), ".config", "cantic-maze"),
+        home: process.env.MAZE_IN_IMAGE === "1" ? "" : path.join(os.homedir(), ".config", "cantic-maze"),
         browse: (address) => {
             const [command, args] = process.platform === "darwin" ? ["open", [address]] : isWindows ? ["rundll32", ["url.dll,FileProtocolHandler", address]] : ["xdg-open", [address]];
             // Where there is no browser the link has been printed, and that is enough.

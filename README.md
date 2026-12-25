@@ -4,21 +4,21 @@
 
 ## Install it
 
-**1. Run this in your website's folder**, the one with `package.json` in it. Put your own address at the end:
+**1. Run this in your website's folder**, whatever language it is written in. Put your own address at the end:
 
 ```sh
 npx @cantic/maze@latest yourwebsite.com
 ```
 
-It installs the package, adds a small file or two, and gives you the link to your private page. Keep that link to yourself.
+On Next.js, Express and other Node servers it installs the package and adds a small file or two. In [Ruby, Python, Java, Go, .NET and anything else](#ruby-python-java-go-net-and-anything-else) it goes into your Dockerfile, or tells you what to add where there is none. Then it gives you the link to your private page. Keep that link to yourself.
 
 **2. Commit the changed files and deploy**, the way you always do.
 
-That is all. There is no key to set and nothing to configure: [your website gets its key by itself](#how-it-gets-its-key) once it is live. Only on Vercel, Netlify and their like one setting has to be added first, `CANTIC_SITE_KEY`: many copies of your website come and go there, and each needs its key from the start. The installer prints it, and your page shows where it goes. Within a minute your private page says that it is connected, and if not, what is in the way. From then on you watch there what walks in. Press "Check the maze" and a test intruder does, so you see at once how that looks.
+That is all. There is no key to set and nothing to configure: [your website gets its key by itself](#how-it-gets-its-key) once it is live. Only on Vercel, Netlify and their like one setting is left to you, `CANTIC_SITE_KEY`: many copies of your website come and go there, and each needs its key from the start. The installer prints it, and your page shows where it goes. What hunts is shut out without it as well, but there is no maze before. Within a minute your private page says that it is connected, and if not, what is in the way. From then on you watch there what walks in. Press "Check the maze" and a test intruder does, so you see at once how that looks.
 
 It is free, needs no account and brings no other packages along. Want to look first? Add `--dry-run` to the line in step 1: it shows every change and makes none. And `npx @cantic/maze@latest remove` takes all of it out again.
 
-It works on Next.js 14, 15 and 16, on Express and [other Node servers](#on-any-other-server-in-node), and as a Cloudflare Worker in front of any website.
+It works on Next.js 14, 15 and 16, on Express and [other Node servers](#on-any-other-server-in-node), in front of a website [in any other language](#ruby-python-java-go-net-and-anything-else), and as a Cloudflare Worker.
 
 **WordPress, or anything else in PHP?** That has a plugin of its own, in [`php/`](php): [download it](https://maze.cantic.ai/cantic-maze.zip), upload it under Plugins, Add New, and press Activate. Then it works. With WP-CLI: `wp plugin install https://maze.cantic.ai/cantic-maze.zip --activate`.
 
@@ -33,7 +33,7 @@ It works on Next.js 14, 15 and 16, on Express and [other Node servers](#on-any-o
 
 This code is open, so assume that whoever attacks you has read it. Nothing a visitor says about itself gets it past the lock: not that it is a browser, not that another website sent it, not that it is Google. Such a claim decides under which name something is held and how much that takes, never whether. [`test/claims.test.ts`](test/claims.test.ts) plays every one we know of.
 
-Ten ways to go straight for a hole, fifteen ways to hunt for one, and sixteen ordinary visitors, without the plugin and with it, on Node, on Next.js and in Cloudflare's own engine: [RESULTS.md](RESULTS.md). And a million requests that 692 real people's browsers sent, recorded by others: none of them was shut out, and 8 requests were refused. You can play all of it again on your own machine.
+Ten ways to go straight for a hole, fifteen ways to hunt for one, and sixteen ordinary visitors, without the plugin and with it, on Node, in front of a shop in Python, on Next.js and in Cloudflare's own engine: [RESULTS.md](RESULTS.md). And a million requests that 692 real people's browsers sent, recorded by others: none of them was shut out, and 8 requests were refused. You can play all of it again on your own machine.
 
 ## Can I safely put this on my company's website?
 
@@ -41,23 +41,23 @@ What a careful colleague would ask, and how to check each answer without taking 
 
 | The question | The answer | See for yourself |
 |---|---|---|
-| Can it take our website down? | If our service is down, slow or answers nonsense, your website carries on, and so does the lock: there is only no maze. Only where your website has [not had its key yet](#how-it-gets-its-key) nothing is guarded until our service answers. If something goes wrong inside the plugin, your website answers as if it were not there. No order and no payment comes in twice, and nothing you have under your API is asked for beside what your visitors ask for | Set `CANTIC_ENDPOINT` to an address where nothing answers |
-| Does it slow us down? | A page takes about 0.05 milliseconds longer on Node and 0.3 on Next.js, one page at a time, compared with never having installed it. No visitor waits for our service | `npm run compare` |
+| Can it take our website down? | If our service is down, slow or answers nonsense, your website carries on, and so does the lock: there is only no maze. That is so from the first request on, also before your website [has its key](#how-it-gets-its-key). If something goes wrong inside the plugin, your website answers as if it were not there. What stands [in front of a website in another language](#ruby-python-java-go-net-and-anything-else) is watched by a second process, which starts it again at once, and passes everybody on by itself where that does not help. No order and no payment comes in twice, and nothing you have under your API is asked for beside what your visitors ask for | Set `CANTIC_ENDPOINT` to an address where nothing answers |
+| Does it slow us down? | A page takes about 0.05 milliseconds longer on Node, 0.15 in front of a website in another language and 0.3 on Next.js, one page at a time, compared with never having installed it. No visitor waits for our service | `npm run compare` |
 | Can it shut out our customers? | In [a million recorded requests of 692 real people](RESULTS.md) it shut out nobody. Of 51 million titles of Wikipedia articles, typed into a field one by one, it would refuse 32: names such as `/etc/passwd`. A person's browser is only held after it did what people do not do: for an hour, and for up to a day whoever did it. It still sees your public pages. [Who is never held](#who-is-never-held) is played out in tests | Start with `CANTIC_HUNT=watch`: it lists what it would hold, and holds nobody |
 | Can it get in the way of a program of ours? | One with a key of its own, or a token that it fetches with one: not for asking for things that are not there, or that it is told it may not have. If it is stopped for a moment all the same, it goes on as soon as your website has taken its key once more. A script that signs in with a name and a password and then reads more than ten people's records one after the other looks like a thief with somebody's password, and is stopped for an hour: give it a key. A server of yours is not held for what one of the visitors behind it does, but for [one case](#what-it-does-not-do): one that hands on what they call themselves, and not who they are. One that reads people's details where your website asks nobody who they are: in the first day the plugin learns which those are, and lets them. One that comes later gets a "sign in first". You are told at once, and "That is mine" on your page lets it in. And one that reports attacks to your website from outside, a firewall say, has to name them: put the address it reports to into `CANTIC_NEVER` | Look at "Doors that stand open" on your page after a day |
 | Does it read what our customers type? | On your own machine, for tricks: in fields that nobody writes a sentence in, such as a mail address, a number or a date. In a message, a title, a search and all other fields a trick counts only where there is nothing else: whoever asks about one, or tells of it, can. Never in a password. In cookies and other headers only of programs, not of people's browsers. Nothing of it is written down or sent anywhere | [`src/sent.ts`](src/sent.ts) and [`src/reading.ts`](src/reading.ts), and the fields by name in [`rules.json`](rules.json) |
 | What if somebody is held by mistake? | They are never locked out: they see your website signed out, with all that its pages are made of. If they only asked for what is not there, or were refused, signing in ends it. On your page "Let it go" frees them within a minute, and one switch frees everybody | Try both |
-| If Cantic is hacked, are we? | Our service only answers at addresses your website does not have. Its answers can run nothing in your website's name, set no cookie and lead to no other website. Newer signs to look for are signed with a key that no server of ours can use. The worst left: whoever took it over could show a page of theirs at such an address, even a false sign-in, and would have to get somebody to open it. And they could say that somebody is held whose network address and browser they know, and that person would see your website signed out | The rules at the top of [`src/core.ts`](src/core.ts), and "what the plugin believes of the service's list" in [`test/decoy.test.ts`](test/decoy.test.ts) |
+| If Cantic is hacked, are we? | Our service only answers at addresses your website does not have. Its answers can run nothing in your website's name, set no cookie and lead to no other website. Newer signs to look for are signed with a key that no server of ours can use. The worst left: whoever took it over could show a page of theirs at such an address, even a false sign-in, and would have to get somebody to open it. And they could say that somebody is held whose network address and browser they know, and that person would see your website signed out | The rules at the top of [`src/core.ts`](src/core.ts), and "what the plugin believes of the service's list" in [`test/maze.test.ts`](test/maze.test.ts) |
 | What leaves our server? | Nothing about anybody who is not held. Of your website, which address hands out people's details or a key to whoever asks, and never what stands in there. [The whole list](#what-leaves-your-website). It goes to servers in the United States, and what hunts is kept there until thirty days after it was last seen. You can delete all of it on your page | `CANTIC_LOG=1` writes all of it into your own log, before it is sent |
 | What will we see of you? | When you sign up, and once a week after that, our service asks your website for some seventy addresses within a few seconds, to learn which ones are free: names such as `/.git/config`, as `site-setup-check/1.0`. A firewall may well call that a scan | Your own log |
-| What does it change in our code? | On Next.js two small files of its own and two lines in your layout. On Express two lines in the file that starts your server. On [any other server](#on-any-other-server-in-node) one line in the file that starts it. No function of yours is changed, and a `middleware.ts` or `proxy.ts` you have goes on working behind it. Besides that `package.json` and the lock file. Nothing secret is put into your code. If the package cannot be installed, your code is not touched at all | `--dry-run` shows every line of it |
+| What does it change in our code? | On Next.js two small files of its own and two lines in your layout. On Express two lines in the file that starts your server. On [any other server](#on-any-other-server-in-node) in Node one line in the file that starts it. In any other language two lines in your Dockerfile, one in a Compose file that has a `command:` of its own, and none in your code. No function of yours is changed, and a `middleware.ts` or `proxy.ts` you have goes on working behind it. Besides that `package.json` and the lock file. Nothing secret is put into your code. If the package cannot be installed, your code is not touched at all | `--dry-run` shows every line of it |
 | Do people's uploads still arrive? | Yes, up to the largest size your own code speaks of: 30 MB at the least and 100 at the most. On a website with a proxy file Next.js cuts off what is larger, and holds all of it in memory on its way, whoever sends it. On other servers nothing changes | One setting in your `next.config`, only where your code takes in what may be large: files, or whatever is sent to an API of yours |
 | Can we take it out again? | One line takes out what it put in, also after a formatter has been over it. What you changed yourself stays, and is named to you. To switch it off at once, set `CANTIC_SITE_KEY=off` where your website runs | `npx @cantic/maze@latest remove` |
 | What comes along with it? | No other packages, and no scripts that run when it is installed. Its code only changes when your package manager puts in another version. Only the list of signs to look for renews itself. It is signed, and [you can switch that off](#keeping-up) | `npm view @cantic/maze` |
 | Does Google mind? | Search engines are known by the addresses they publish. They are never held, and never shown the maze. On Next.js the pages that are made when somebody asks for them carry a few hundred letters more that nobody sees, for them as for everybody. Your robots.txt tells crawlers to stay out of the maze | [`test/good.test.ts`](test/good.test.ts) |
 | What will our security scan say? | Scanners that publish their addresses, such as Qualys, Tenable, Trustwave, Invicti, Intruder, Detectify and Rapid7, see your website as it is, holes and all, and no made-up file ends up in your report | Name your own scanner in `CANTIC_SCANNERS`, or on your page |
 | What if a key gets out? | There is none in your code or in your settings to begin with: [your website is handed its key](#how-it-gets-its-key) and keeps it to itself. For a new one take the plugin out and put it in again. The link to your private page: save a passkey under Settings, make a new link there, and the old one opens nothing any more | Try both |
-| What does it run on? | Next.js 14, 15 and 16, any server on Node 20 or newer, AWS Lambda behind `serverless-http` or `serverless-express`, Cloudflare Workers, WordPress from 5.8, and PHP 7.4 to 8.5. It is made on macOS and tested on Linux as well. Next.js 13 from 13.1 on works as well, but with any middleware one upload of 12 MB holds up a whole website there for some two seconds: go to a newer one first if people send you files. On Windows nobody has tried it yet. A website in Python, Ruby, Java, Go or .NET has no plugin of its own so far: it can have the Worker in front of it where it is behind Cloudflare | [The tests](.github/workflows/test.yml) |
+| What does it run on? | Next.js 14, 15 and 16, any server on Node 20 or newer, AWS Lambda behind `serverless-http` or `serverless-express`, Cloudflare Workers, WordPress from 5.8, and PHP 7.4 to 8.5. In front of a website in any other language as a container for Linux, on Intel and ARM: tried on websites in Ruby on Rails, Django, FastAPI, Flask, Tornado, Tomcat, ASP.NET, Go and Rust. It is made on macOS and tested on Linux as well. Next.js 13 from 13.1 on works as well, but with any middleware one upload of 12 MB holds up a whole website there for some two seconds: go to a newer one first if people send you files. On Windows nobody has tried it yet | [The tests](.github/workflows/test.yml) |
 | Who is behind it? | [Cantic Ltd](https://cantic.ai), 66 Paul Street, London EC2A 4NA, company number 17165585, team@cantic.ai. Each version on npm is let out by a person with a second factor | [SECURITY.md](SECURITY.md) |
 
 What it cannot do is [written down as well](#what-it-does-not-do).
@@ -85,7 +85,7 @@ Your website and the maze service know each other by a key. Nobody has to carry 
 3. The service then visits your website at the address you signed up, over https, and leaves a ticket that is good once and for a minute. It goes to no other address, whoever asks it to.
 4. Your website shows that ticket and is given its key. It keeps it in memory, and on a server in Node or Next.js 16 for the next start as well, in a file that only the user it runs as can read.
 
-Until it has its key the plugin lets everything through, as if it were not there. As a rule that is over within seconds of the first visitor. Where several copies of your website run on machines of their own it can take some minutes until the last of them has it: there you can set the key by hand, too.
+Until it has its key there is no maze yet, and your private page hears of nobody. What hunts is shut out all the same, from the first request on: the plugin guards with a key that it makes up for itself. As a rule that is over within seconds of the first visitor. Where several copies of your website run on machines of their own it can take some minutes until the last of them has it: there you can set the key by hand, too.
 
 So nobody gets your key who does not answer at your own address. It is how a certificate is had for a website. What your website does for it is in [`src/keys.ts`](src/keys.ts), with what the service does written at the top.
 
@@ -105,7 +105,7 @@ You can still set a key by hand, as `CANTIC_SITE_KEY` where your website runs, a
 
 No ordinary visitor is ever given a cookie. Cookies are never sent, and neither is a sign-in your visitors' browsers attach by themselves. Do not take our word for it. Set `CANTIC_LOG=1`, and everything the plugin sends is written into your own log first, word for word, but for your site key. The rules it keeps to are at the top of [`src/core.ts`](src/core.ts).
 
-A page takes about 0.05 milliseconds longer on Node and 0.3 on Next.js: measured with a small shop on one computer, without the package and with it, one page after another. Nobody waits for the maze service. Only robots.txt, a request that shows a sign, and a tool that asks for data without being signed in may, for a second and a half at most, when your website was just started. If the service is slow, down or answers nonsense, your website carries on, and what hunts is shut out all the same, once your website has its key.
+A page takes about 0.05 milliseconds longer on Node, 0.15 in front of a website in another language and 0.3 on Next.js: measured with a small shop on one computer, without the package and with it, one page after another. Nobody waits for the maze service. Only robots.txt, a request that shows a sign, and a tool that asks for data without being signed in may, for a second and a half at most, when your website was just started. If the service is slow, down or answers nonsense, your website carries on, and what hunts is shut out all the same.
 
 Two things are held up for a moment, on your own machine. What somebody sends is looked at before your website is given it: that is over at once, unless it comes slowly, and then your website gets the first of it after half a second, or after three where the sender said how much is to come. And data that a tool gets which is not signed in is looked at before it goes out: an answer that comes in pieces, such as the words of a chat, begins a tenth of a second later. One of which there is nothing yet but its head, or the first bracket of a list, waits for its first word, and for a second at most. People in browsers wait only at an address that you shut, and at a list of people that is new.
 
@@ -184,6 +184,51 @@ import { mazeServer } from "@cantic/maze/node";
 
 Do not register it in Fastify as a plugin: Fastify asks one of those only about addresses that are there. On Next.js its place is the proxy file, and `@cantic/maze/start` does nothing there.
 
+## Ruby, Python, Java, Go, .NET and anything else
+
+Here the plugin is a small server of its own. It stands in front of your website, passes every visitor on to it as they came, and every answer back. Nothing in your code changes.
+
+**With a Dockerfile** the one line above does all of it. It adds one line and changes another, and `npx @cantic/maze@latest remove` puts both back to the letter:
+
+```dockerfile
+COPY --from=ghcr.io/vzdr/cantic-maze:0.11.0 /maze /maze
+CMD ["/maze/cantic-maze", "cs_<your website's number>", "--", "gunicorn", "-b", "0.0.0.0:8000", "shop:app"]
+```
+
+It takes the port your website had, starts your website the way the container did, and gives it another port. So nothing around the container has to change. `/maze` brings everything it needs, and works in an image made from Debian, Alpine or nothing at all.
+
+Before it changes anything the installer reads how your website is really started: its start script, `config/puma.rb`, `gunicorn.conf.py`, `application.yml`, and the `command:` in your Compose file, which it changes too. The script that comes with Rails still prepares the database, because it sees what it saw before. A queue worker, a migration or a console from the same image is started as it is, without us. And where the installer cannot be certain it changes nothing, says why, and tells you what to do by hand.
+
+**Beside your website** it can stand as well, where it cannot go in: with Docker Compose as another service, in Kubernetes as a second container of the same pod. The installer prints the lines for the files it finds, with your number in them, and which line of nginx, Caddy or Traefik to change:
+
+```yaml
+maze:
+  image: ghcr.io/vzdr/cantic-maze:0.11.0
+  command: cs_<your website's number> web:8000
+  ports:
+    - "80:8080"
+```
+
+**On a server without containers** it prints the three commands that make it a service there, how to see that your website answers through it before anybody is sent there, and the line of your web server. It listens for that machine alone. For Heroku it prints the line of your Procfile.
+
+No Node.js on your computer? Docker does as well:
+
+```sh
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/site" -w /site ghcr.io/vzdr/cantic-maze yourwebsite.com
+```
+
+What you should know of it:
+
+- Your website is asked what was asked, letter for letter, over as many connections as your visitors have, and what it says goes out as it said it: files, uploads, answers that come in pieces, WebSockets, trailers. We used Redmine, Gitea (with 30 MB pushed to it by git), Grafana, Jupyter, the samples that come with Tomcat and ASP.NET, and small websites on Django, FastAPI and Flask, once directly and once through it, and compared every answer. In several of them people write code and database commands all day, and nobody was held for that.
+- **Your website comes before its guard.** A second process holds the port and starts the first again at once if it ever ends or hangs; whoever comes just then waits for a moment. If it ends three times within a minute, or cannot be started, everybody is passed on without being looked at for a minute, and longer if that goes on. Where Cantic Maze does not start on a machine at all, your website is started without it, the way it was before. So it is where nobody has said at which port it listens. Each time the log says so.
+- While your website does not listen, nothing listens there either, so a load balancer or nginx sees what it would have seen without it. Whoever is underway while your website starts anew is kept waiting for up to two seconds, and not turned away.
+- What strangers send is read by a process that goes by nobody's name, even where your container runs as root.
+- As it starts it asks your website for `/` once, to see that it speaks HTTP and that the address does not lead back here. Behind it HTTPS, gRPC and anything else that is not HTTP/1.1 is passed on unseen, and the log tells you that nobody is guarded then: put it behind whatever ends HTTPS, and directly in front of your website.
+- Your website now sees every visitor come from the machine that it runs on, by the address that this one has in its network, and never as `localhost`. Who they are stands in `X-Forwarded-For`. Have it go by that, as it would behind any proxy. Servers in Python do once `FORWARDED_ALLOW_IPS` allows it.
+- A WebSocket goes through it like a page: whoever is shut out can only open one that your website gives any stranger. What is said over it nobody reads.
+
+It uses some 40 MB of memory while little happens, and up to 170 MB while thousands of pages a second go through it. Where it is given no more than 128 MB, it goes on with less. On one processor core it passes on some 4,000 pages a second, and some 1,200 where each comes over a new connection, as from an nginx without `keepalive`.
+
 ## Keeping up
 
 What to look for changes faster than anybody updates a package. So the signs are one file, [`rules.json`](rules.json), and newer ones arrive by themselves. They can only say what to look for. Each is signed with a key that no server of ours can use. Your website tries it out before it uses it, in small steps, and leaves it alone if it is slow or sees a hunt in what ordinary visitors do. Only a Cloudflare Worker goes by the signature alone, because it may take ten milliseconds for a request. A few websites get them first, and all of them after two days. Where somebody uses a new hole already, it is half an hour. `freshRules: false` switches that off.
@@ -219,11 +264,15 @@ It matters that every address goes by the plugin first, the ones behind a login 
 - A trick that stands in a whole sentence is not seen in a message, a title, a search or a field whose name says nothing. And a piece of a page that is meant to run in other people's browsers counts in a form that somebody fills in who is not signed in, and in what a program sends. It does not in data that your pages send by themselves, nor in fields where people put pages of theirs, such as "html", and the code of a film or a map from another website is none. Of a form that was compressed the first 512 KB are looked at, and behind Cloudflare one that was compressed with Brotli only where your Worker has `nodejs_compat`. In a cookie a trick is only seen where a program sends it. On Next.js what an API answers to something that was sent to it, such as GraphQL, is not looked at.
 - What your website shows anyone by mistake it keeps back only where it recognises it: keys, backups, lists of mail addresses, records under names such as orders or customers, the usual errors. A page with nothing on it but names goes out.
 - On a server in Node that speaks HTTP/2 itself, with nothing in front of it, what your website gives away is not looked at. Behind nginx, a load balancer or a host's own front it is.
-- It does not see a WebSocket. Whoever is held can still open one where your website has it.
+- It does not see a WebSocket, but for one [in front of a website in another language](#ruby-python-java-go-net-and-anything-else). Whoever is held can still open one where your website has it.
 - Next.js 13 and 14 end every live connection (WebSocket) that a middleware file is asked about, whatever is in it. Where your code speaks of such connections, the installer writes [a matcher that leaves them out](#live-connections-on-nextjs-13-and-14). Then a request that says it wants to become one goes by the plugin, too: at an address that a rewrite hands on to a server behind your website, whoever says so reaches that server unseen. Where a middleware of your own runs nobody does: nothing is left out there, and Next.js ends it as before. Your own pages answer nothing to it. Next.js 15 mends this.
 - On Next.js a proxy cannot say how long an answer is, so a few answers to somebody held come in pieces where a stranger is told their length.
 - Somebody who comes back from another address, under another name, and carries nothing over starts afresh. The next sign they show ends that.
 - An AI agent can always suspect a decoy. Being shut out does not depend on whether it believes the maze.
+
+## Is it a firewall?
+
+No. A firewall looks at each request by itself, and refuses the ones that look like an attack. This remembers who showed that they hunt, and shuts them out of everything from then on. We played the same scenes against both, and [the results](RESULTS.md#beside-a-firewall) say what each of them does. Keep yours: the two go well together.
 
 ## Is it a honeypot?
 

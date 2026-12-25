@@ -4,7 +4,7 @@ Tags: security, honeypot, firewall, login, bots
 Requires at least: 5.8
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.10.1
+Stable tag: 0.11.0
 License: Apache-2.0
 License URI: https://www.apache.org/licenses/LICENSE-2.0
 
@@ -110,6 +110,10 @@ No. Scanners that publish their network addresses, such as Qualys, Tenable, Trus
 Yes, in the settings.
 
 == Changelog ==
+
+= 0.11.0 =
+* Whoever is signed in may give something a title such as "SQL: ' OR '1'='1", and look for a phrase between quotes. Before, such a request was refused.
+* A page made with JavaServer Faces, behind a website of yours, may send back what it was given.
 
 = 0.10.1 =
 * The plugin has one name now: Cantic Maze. Before, it was called Cantic Decoy.

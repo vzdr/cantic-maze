@@ -13,6 +13,9 @@
 
 namespace Cantic\Maze;
 
+// phpcs:disable WordPress.Security.ValidatedSanitizedInput, WordPress.Security.NonceVerification -- what came with a request is looked at here letter by letter, as it came, for
+// tricks in it. Put right first, there would be nothing left to see. None of it is printed, stored or acted upon as somebody's wish.
+
 final class Beside
 {
     /** So many requests at most wait for another one at the same time. Many a small website has five processes for everybody. */
@@ -168,6 +171,8 @@ final class Beside
         };
         $host = (string) preg_replace('/:\d+$/D', '', $question['host']);
         $headers = ['x-decoy-inner' => $name] + $question['headers'] + ['accept' => ''];
+        // phpcs:disable WordPress.WP.AlternativeFunctions -- this website asks itself, on its own machine. WordPress's own functions cannot go to a given address under
+        // another name, send an address letter by letter as it came, or hand on an answer piece by piece while it comes.
         $line = curl_init("$way[0]://$host:$way[1]/");
         curl_setopt_array($line, [
             // The address goes out letter by letter as it is: cURL would write some of them in another way.
@@ -209,6 +214,7 @@ final class Beside
             },
         ] + ($question['method'] === 'POST' ? [CURLOPT_POSTFIELDS => $question['sent'] ?? ''] : []));
         curl_exec($line);
+        // phpcs:enable WordPress.WP.AlternativeFunctions
         $came === self::HEARD && $tell(true);
         $this->store->forget("q-$name");
         return $came;

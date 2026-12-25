@@ -1,6 +1,6 @@
 {
   "name": "@cantic/maze",
-  "version": "0.10.1",
+  "version": "0.11.0",
   "description": "Shuts whoever hunts your website for a way in out of it, without telling them, and leads them into a maze of fakes. Visitors never notice.",
   "keywords": [
     "security",

@@ -11,8 +11,8 @@ import * as vm from "node:vm";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 
-/** These only ever read the files of whoever installs the plugin. */
-const READS_ITS_OWNERS_FILES = /^(?:changes|cli|code|folders|manifest|project|scripts|wiring)\.ts$/;
+import { READS_ITS_OWNERS_FILES } from "./helpers.js";
+
 const SOURCE = new URL("../src/", import.meta.url);
 /** These are slow for a text that cannot get to them, by how they begin, and why it cannot. */
 const NEVER_GETS_THERE: Record<string, string> = {
@@ -244,13 +244,13 @@ function wrongWith(pattern: RegExp, tried: Tried): string | null {
     }
 }
 
-function slowOn(pattern: RegExp): string | null {
-    const { words, signs, starts } = piecesOf(pattern.source, pattern.flags);
-    const begins = beginningsOf(pattern.source, pattern.flags);
+/** What a pattern is never done with, where there is something: each letter more takes twice as long. */
+function neverDoneWith(pattern: RegExp): string | null {
+    const { words, signs } = piecesOf(pattern.source, pattern.flags);
     const some = [...new Set([...signs.slice(0, 30), ...words.slice(0, 60)])];
     // The first few thousand letters are always slow: it is only made into fast code after that.
     timeOf(pattern, { front: "", again: "a1 ", end: "" }, 6000, 3);
-    for (const front of ["", ...begins]) {
+    for (const front of ["", ...beginningsOf(pattern.source, pattern.flags)]) {
         for (const again of some) {
             const tried = { front, again, end: "\0" };
             if (timeOf(pattern, tried, FEW, 1) > FOR_A_FEW_MS && timeOf(pattern, tried, FEW, 5) > FOR_A_FEW_MS) {
@@ -258,6 +258,17 @@ function slowOn(pattern: RegExp): string | null {
             }
         }
     }
+    return null;
+}
+
+function slowOn(pattern: RegExp): string | null {
+    const never = neverDoneWith(pattern);
+    if (never !== null) {
+        return never;
+    }
+    const { words, signs, starts } = piecesOf(pattern.source, pattern.flags);
+    const begins = beginningsOf(pattern.source, pattern.flags);
+    const some = [...new Set([...signs.slice(0, 30), ...words.slice(0, 60)])];
     let hardest: (Tried & { took: number })[] = [];
     const tryOut = (tried: Tried) => {
         hardest.push({ ...tried, took: timeOf(pattern, tried, SHORT, 1) });
@@ -290,9 +301,9 @@ function slowOn(pattern: RegExp): string | null {
 }
 
 /** The same, and an end to it where one text alone would take days: nothing else ends a pattern that is at work. */
-function wrongWithin(pattern: RegExp): string | null {
+function wrongWithin(pattern: RegExp, looks = slowOn): string | null {
     const shared = globalThis as { looksForTheHardest?: () => string | null };
-    shared.looksForTheHardest = () => slowOn(pattern);
+    shared.looksForTheHardest = () => looks(pattern);
     try {
         return vm.runInThisContext("looksForTheHardest()", { timeout: GIVEN_UP_MS }) as string | null;
     } catch (error) {
@@ -303,9 +314,9 @@ function wrongWithin(pattern: RegExp): string | null {
 // ---- All the patterns.
 
 /** Those that are written in the code. */
-function writtenInTheCode(): Map<string, string> {
+function writtenInTheCode(isOwners = false): Map<string, string> {
     const found = new Map<string, string>();
-    for (const file of fs.readdirSync(SOURCE).filter((name) => name.endsWith(".ts") && !READS_ITS_OWNERS_FILES.test(name))) {
+    for (const file of fs.readdirSync(SOURCE).filter((name) => name.endsWith(".ts") && READS_ITS_OWNERS_FILES.test(name) === isOwners)) {
         const source = ts.createSourceFile(file, fs.readFileSync(new URL(file, SOURCE), "utf8"), ts.ScriptTarget.Latest, true);
         const walk = (node: ts.Node) => {
             if (node.kind === ts.SyntaxKind.RegularExpressionLiteral) {
@@ -356,7 +367,7 @@ describe("the text that is hardest for a pattern", () => {
             /^(?:_ga$|_gid$|theme$|lang$|_fbp$|_fbc$|_clck$|_clsk$|__gads$|__gpi$|cookies?(?:[._-]?(?:consent|law|info|v?\d+))*$)/i,
         ];
         expect(slow.filter((pattern) => wrongWithin(pattern) === null)).toEqual([]);
-        expect([/^[^[]*\[/, /<style[^<>]*>([^<]*)<\/style>/gi, /^cookies?(?:[._-]?(?:consent|law|info|v?\d+(?!\d)))*$/i].map(wrongWithin)).toEqual([null, null, null]);
+        expect([/^[^[]*\[/, /<style[^<>]*>([^<]*)<\/style>/gi, /^cookies?(?:[._-]?(?:consent|law|info|v?\d+(?!\d)))*$/i].map((one) => wrongWithin(one))).toEqual([null, null, null]);
     }, 60_000);
 
     it("does not keep it busy for long, whatever pattern it is", async () => {
@@ -371,5 +382,15 @@ describe("the text that is hardest for a pattern", () => {
             }
         }
         expect(slow).toEqual([]);
+    }, 120_000);
+
+    it("keeps the installer busy for a moment at most: what is in somebody's folder may be odd as well", () => {
+        const all = writtenInTheCode(true);
+        expect(all.size).toBeGreaterThan(250);
+        const never = [...all].flatMap(([written, where]) => {
+            const wrong = wrongWithin(patternOf(written), neverDoneWith);
+            return wrong !== null && wrongWithin(patternOf(written), neverDoneWith) !== null ? [`${where}: ${written.slice(0, 120)} ${wrong}`] : [];
+        });
+        expect(never).toEqual([]);
     }, 120_000);
 });

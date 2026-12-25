@@ -21,14 +21,14 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 cp -R "$ROOT/php/cantic-maze" "$WORK/"
 rm -f "$WORK/cantic-maze/config.php" "$WORK/cantic-maze/site-key.php"
+NAME="cantic-maze-$VERSION.zip"
 if [ -n "${WPORG:-}" ]; then
-    # There WordPress brings it up to date itself, and it is for WordPress alone.
-    rm "$WORK/cantic-maze/updater.php" "$WORK/cantic-maze/standalone.php"
-    sed -i.bak '/^ \* Update URI:/d' "$WORK/cantic-maze/cantic-maze.php" && rm "$WORK/cantic-maze/cantic-maze.php.bak"
+    node "$ROOT/php/for-wordpress-org.mjs" "$WORK/cantic-maze"
+    NAME="cantic-maze-$VERSION-wordpress-org.zip"
 fi
 mkdir -p "$OUT"
-rm -f "$OUT/cantic-maze-$VERSION.zip"
+rm -f "$OUT/$NAME"
 # The same files make the same zip, whenever it is made.
 find "$WORK/cantic-maze" -exec touch -t 202601010000 {} +
-(cd "$WORK" && find cantic-maze -type f | LC_ALL=C sort | zip -X -q "$OUT/cantic-maze-$VERSION.zip" -@)
-echo "Packed cantic-maze-$VERSION.zip: $(unzip -l "$OUT/cantic-maze-$VERSION.zip" | tail -1 | awk '{print $2}') files, $(wc -c < "$OUT/cantic-maze-$VERSION.zip" | tr -d ' ') bytes."
+(cd "$WORK" && find cantic-maze -type f | LC_ALL=C sort | zip -X -q "$OUT/$NAME" -@)
+echo "Packed $NAME: $(unzip -l "$OUT/$NAME" | tail -1 | awk '{print $2}') files, $(wc -c < "$OUT/$NAME" | tr -d ' ') bytes."

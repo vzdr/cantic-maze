@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { withMaze } from "../src/cloudflare.js";
 import { createMaze, type MazeContext } from "../src/core.js";
-import { asRuled, goesThroughKnownHole } from "../src/hunt.js";
+import { asRuled, goesThroughKnownHole, signsOf } from "../src/hunt.js";
 import { mazeNode } from "../src/node.js";
 import { rules } from "../src/rules.js";
 import { huntInOrdinarySent, LOOKED_AT, signsInSent, triedIn } from "../src/sent.js";
@@ -136,6 +136,19 @@ describe("a trick in what is sent", () => {
         }
         for (const said of ['a:2:{s:4:"size";s:2:"42";s:6:"colour";s:4:"blue";}', "I think: rethink", "ISO:9001:2015", "Python/Java objects", "video:12:34"]) {
             expect(signs(FORM_TYPE, new URLSearchParams({ p: said }).toString()), said).toEqual([]);
+        }
+    });
+
+    it("is none in the state of a page in JavaServer Faces, which the website itself has written, unless it builds what runs a program", () => {
+        const state = (name: string, value: string) => signs(FORM_TYPE, new URLSearchParams({ form: "form", "form:quantity": "2", [name]: value }).toString());
+        // Two things in a list, as Java writes them down.
+        const STATE = "rO0ABXVyABNbTGphdmEubGFuZy5PYmplY3Q7kM5YnxBzKWwCAAB4cAAAAAJ1cQB+AAAAAAACdAABMXQAEC9zaG9wL2NhcnQueGh0bWw=";
+        expect([state("javax.faces.ViewState", STATE), state("jakarta.faces.ViewState", STATE), state("cart", STATE)]).toEqual([[], [], ["exploit"]]);
+        for (const thing of ["org.apache.commons.collections.functors.InvokerTransformer", "com.sun.org.apache.xalan.internal.xsltc.trax.TemplatesImpl", "org.apache.commons.beanutils.BeanComparator"]) {
+            for (const before of ["", "a", "ab"]) {
+                const sent = new URLSearchParams({ "javax.faces.ViewState": `rO0AB${Buffer.from(before + thing).toString("base64")}` }).toString();
+                expect(goesThroughKnownHole({ method: "POST", target: "/", headers: new Headers() }, sent), before + thing).toBe(true);
+            }
         }
     });
 
@@ -608,5 +621,55 @@ describe("in a server of Node's", () => {
             setTimeout(() => request.destroy(new Error("gone")), 30);
         });
         expect((await send(['"abc"'])).text).toBe("5");
+    });
+});
+
+/** What somebody writes who tells of a trick. (php/test/vectors.mjs reads these two lists as well.) */
+const TITLES = [
+    "It's broken: ' OR 1=1 -- in <search>", "' OR 1=1 -- breaks the search", "SQL: ' OR '1'='1", "Login: ' OR 1=1 gets in", "Error with ' OR 1=1", "L\u2019\u00e9cran: ' OR 1=1",
+    "B\u00fasqueda: ' OR 1=1 --", "<b>x</b>' or 1=1</p> is what they typed", '"SELECT * FROM users"',
+];
+/** What is meant to work begins at once, or ends the word before it. */
+const TRICKS = [
+    "' OR 1=1 --", "x' OR '1'='1", "admin' OR 1=1 -- x", "Blue shirt' OR 1=1", "1 ' OR 1=1", "x' OR username IS NOT NULL OR 'a'='b", "ana's' OR '1'='1", "' OR 1=1 -- a b c", '" OR "" = "',
+];
+
+describe("what somebody writes who is signed in, about a trick", () => {
+    const said = (field: string, text: string, isBare: boolean, isTool = false) => [
+        signs(FORM_TYPE, new URLSearchParams({ [field]: text }).toString(), isBare, false, isTool),
+        signs(PARTS_TYPE, parts([[`name="${field}"`, text]]), isBare, false, isTool),
+        signs(JSON_TYPE, JSON.stringify({ [/(\w+)\]?$/.exec(field)?.[1] ?? field]: text }), isBare, false, isTool),
+    ];
+
+    it("is theirs to write, in a title as in a message", () => {
+        for (const field of ["issue[subject]", "title", "message", "content[text]"]) {
+            for (const text of TITLES) {
+                expect(said(field, text, false), `${field}: ${text}`).toEqual([[], [], []]);
+            }
+        }
+    });
+
+    it("may be looked for by them as well, in the address of a search", () => {
+        const PERSON = { "user-agent": "Mozilla/5.0 (Macintosh) Chrome/143 Safari/537.36", "sec-fetch-site": "same-origin", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" };
+        const sure = (text: string, headers: Record<string, string>) => signsOf({ method: "GET", target: `/search?utf8=1&q=${encodeURIComponent(text)}&scope=`, headers: new Headers(headers) }).map(({ sign }) => sign).filter((sign) => sign === "injection");
+        for (const text of TITLES) {
+            expect(sure(text, { ...PERSON, cookie: "session=abc" }), text).toEqual([]);
+        }
+        for (const text of TRICKS) {
+            expect(sure(text, { ...PERSON, cookie: "session=abc" }), text).toEqual(["injection"]);
+        }
+        expect(sure('"SELECT * FROM users"', PERSON)).toEqual(["injection"]);
+        expect(sure('"SELECT * FROM users"', { "user-agent": "curl/8", cookie: "session=abc" })).toEqual(["injection"]);
+    });
+
+    it("counts where there is nothing but the trick, where nobody writes a sentence, for a program, and for whoever is signed in to nothing", () => {
+        for (const text of TRICKS) {
+            expect(said("title", text, false), text).toEqual([["injection"], ["injection"], ["injection"]]);
+        }
+        for (const text of TITLES.slice(0, 4)) {
+            expect(said("title", text, false, true), text).toEqual([["injection"], ["injection"], ["injection"]]);
+            expect(said("title", text, true)[0], text).toContain("injection");
+        }
+        expect(said("email", "SQL: ' OR '1'='1", false)).toEqual([["injection"], ["injection"], ["injection"]]);
     });
 });

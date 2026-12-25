@@ -1,0 +1,68 @@
+# Builds the container that stands in front of a website in any language (Dockerfile), for Intel and for ARM, tries it in front of a small website in Python and
+# inside that website's own container, and puts it on GitHub's own registry. That is done for every tag, after all tests, and nobody's key or token is kept for it.
+# Each image says which commit it was built from.
+name: image
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+    permissions:
+      contents: read
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: The tag and package.json name the same version
+        run: |
+          echo "VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
+          test "$GITHUB_REF_TYPE" != tag || test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+      - run: docker buildx create --use
+      - run: docker buildx build --load -t cantic-maze:try .
+      - name: A website in Python behind it
+        run: |
+          docker network create try
+          docker run -d --name shop --network try -v "$PWD/demo:/demo:ro" -e PORT=3000 -e HOST=0.0.0.0 python:3.13-slim python /demo/python-shop.py
+          docker run -d --name maze --network try -p 8080:8080 -e CANTIC_ENDPOINT=http://127.0.0.1:9 cantic-maze:try cs_00000000000000000000000000000000 shop:3000
+          for try in $(seq 40); do curl -sf -o /dev/null http://127.0.0.1:8080/pricing && break; sleep 0.5; done
+          curl -sf http://127.0.0.1:8080/pricing | grep -q "Demo shop"
+          test "$(curl -s -d "email=x' OR '1'='1&password=x" http://127.0.0.1:8080/api/login | grep -c '"ok":true')" = 0
+          docker logs maze
+      - name: The same website with it in its own container
+        run: |
+          docker build --builder default -t site -f - demo <<'DOCKERFILE'
+          FROM python:3.13-slim
+          RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends libjemalloc2 > /dev/null && ln -s "$(find /usr/lib -name libjemalloc.so.2 -print -quit)" /jemalloc.so
+          COPY python-shop.py /shop.py
+          # Rails has this loaded before every program, and it would keep the Node that lies in /maze from starting.
+          ENV LD_PRELOAD=/jemalloc.so PORT=3000 HOST=0.0.0.0
+          COPY --from=cantic-maze:try /maze /maze
+          ENTRYPOINT ["/maze/cantic-maze", "cs_00000000000000000000000000000000", "--when", "/shop.py", "--port", "PORT:3000", "--", "python"]
+          CMD ["/shop.py"]
+          DOCKERFILE
+          docker run -d --name inside -p 3000:3000 -e CANTIC_ENDPOINT=http://127.0.0.1:9 site
+          for try in $(seq 40); do curl -sf -o /dev/null http://127.0.0.1:3000/pricing && break; sleep 0.5; done
+          curl -sf http://127.0.0.1:3000/pricing | grep -q "Demo shop"
+          test "$(curl -s -d "email=x' OR '1'='1&password=x" http://127.0.0.1:3000/api/login | grep -c '"ok":true')" = 0
+          docker logs inside | grep "stands in front of it at port 3000"
+          # Whatever else the container is given to do it does by itself.
+          test "$(docker run --rm site -c 'import os; print("a task", os.getpid())')" = "a task 1"
+          docker stop -t 5 inside
+      - run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - if: github.ref_type == 'tag'
+        run: >
+          docker buildx build --platform linux/amd64,linux/arm64 --provenance=true --sbom=true --push
+          --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}"
+          --label "org.opencontainers.image.revision=${{ github.sha }}"
+          --label "org.opencontainers.image.version=$VERSION"
+          --label "org.opencontainers.image.licenses=Apache-2.0 AND MIT AND BSD-3-Clause AND GPL-3.0-or-later WITH GCC-exception-3.1"
+          --label "org.opencontainers.image.description=Cantic Maze in front of a website in any language"
+          -t "$IMAGE:$VERSION" ${{ !contains(github.ref_name, '-') && format('-t "ghcr.io/{0}:latest"', github.repository) || '' }} .

@@ -308,8 +308,9 @@ const speaksOfLive = (dir: string): boolean => {
 };
 
 /** What there is for a website without a server, and for one that has a server which this installer does not see: whoever put the package in means it. */
-const IN_FRONT = `It can stand in front of it instead, as a Cloudflare Worker: https://www.npmjs.com/package/${PACKAGE}`;
-const IF_BEHIND = `If this is a website behind Cloudflare, the plugin can stand in front of it as a Worker: https://www.npmjs.com/package/${PACKAGE}`;
+const HOW = `where you run its web server yourself this says how: ${RUN} yourwebsite.com --in-front. Behind Cloudflare it is a Worker: https://www.npmjs.com/package/${PACKAGE}`;
+const IN_FRONT = `It can stand in front of it instead: ${HOW}`;
+const IF_BEHIND = `If this is a website all the same, the plugin can stand in front of it: ${HOW}`;
 /** Many an application is one package with a command that starts it, and nothing here says so. */
 const IF_STARTED = `\nIs it an application that a command starts? Install ${PACKAGE} in this folder, and start it with this before the command: NODE_OPTIONS="${FIRST}". ${NEEDS_THE_PACKAGE}`;
 const NEVERTHELESS = `\nDoes it run on a server of its own as well? Install ${PACKAGE} there first, and run this again.`;
@@ -649,8 +650,8 @@ export function detect(dir: string, isStaying = true): Project {
         throwIfPhp(dir);
         throwIfAbove(dir, true);
         throw new Error(
-            `There is no package.json in ${dir}. This is for websites in JavaScript or TypeScript, on Next.js, Express and other servers in Node.js: if yours is one, run it in the folder with its code.\n` +
-                `WordPress and PHP have a plugin of their own: ${DEFAULT_ENDPOINT}\nAny other website can have it stand in front, as a Worker, where it is behind Cloudflare: https://www.npmjs.com/package/${PACKAGE}`,
+            `There is no website in ${dir} that is known here. Run it in the folder with your website's code, whatever language that is in.\n` +
+                `WordPress and PHP have a plugin of their own: ${DEFAULT_ENDPOINT}\nIf your website's code is somewhere else, this says how to put the plugin in front of it:\n  ${RUN} yourwebsite.com --in-front`,
         );
     }
     let pkg: PackageFile;

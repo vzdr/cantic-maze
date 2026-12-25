@@ -134,6 +134,7 @@
 //      an address asks for none, one that a tool shows counts only if the website goes by it elsewhere, or if
 //      the tool is a server of the website's own that asks on behalf of many. Whoever shows one is never held for this.
 
+import { isPublicAddress } from "./address.js";
 import { A_MONTH_MS, createGiven, type Handed, type Loot } from "./given.js";
 import {
     carriesSignIn,
@@ -160,7 +161,6 @@ import {
     isOpenedLink,
     isPartOfAPage,
     isPlainlyNamed,
-    isPublicAddress,
     isSignedInBy,
     isShownToAll,
     isSignIn,
@@ -201,7 +201,7 @@ import { type Asking, busy, createView, dropped, isBetween, isFixed, isTheWebsit
 import { createScales, ROAMING, ROAMING_IN_A_BROWSER } from "./weigh.js";
 import { createWorth, type Passing } from "./worth.js";
 
-export const VERSION = "0.10.1";
+export const VERSION = "0.11.0";
 export const DEFAULT_ENDPOINT = "https://maze.cantic.ai";
 /** The maze service's address as it was set, or ours. */
 export const endpointFrom = (set: string | undefined): string => (unquoted(set) || DEFAULT_ENDPOINT).replace(/(?<!\/)\/+$/, "");
@@ -380,6 +380,11 @@ export interface MazeOptions {
     siteKey: string;
     /** The website's number at the maze service, as the installer left it in its code. It is no secret: with it a website that is live gets its key by itself (keys.ts). */
     site?: string;
+    /**
+     * Set by the plugin itself for as long as a website is still to get its key (keys.ts): it guards with a key that it made up, and asks the maze service nothing. It is as
+     * if that could not be reached: there is no maze, and what hunts is shut out all the same.
+     */
+    isAlone?: boolean;
     /** Address of the maze service. */
     endpoint?: string;
     /** How long to wait for the maze service before letting the request through. */
@@ -1203,6 +1208,9 @@ export function createMaze(options: MazeOptions): Maze {
 
     /** Sends the service something, and gives its whole answer: one that stops halfway is none. */
     async function call(path: string, init: RequestInit, withinMs = timeoutMs): Promise<Response | null> {
+        if (options.isAlone === true) {
+            return null;
+        }
         if (options.log === true) {
             const along = Object.entries({ "x-decoy-client": client, ...(init.headers as Record<string, string> | undefined) }).map(([name, value]) => `, ${name}: ${value}`);
             warn(`Cantic Maze sends ${init.method ?? "GET"} ${endpoint}${path} (with your site key${along.join("")})${typeof init.body === "string" ? ` ${init.body}` : ""}`);
@@ -1276,6 +1284,10 @@ export function createMaze(options: MazeOptions): Maze {
 
     async function fetchPack(): Promise<LoadedPack | null> {
         askedAt = now();
+        if (options.isAlone === true) {
+            [isSilent, retryAt] = [true, Number.POSITIVE_INFINITY];
+            return (pack ??= withoutMaze());
+        }
         tellUnguarded();
         const said = { ...(unguarded.size > 0 ? { [UNSEEN_HEADER]: [...unguarded].join(",") } : {}), ...(huntSet === true ? {} : { [SET_HEADER]: huntSet === "watch" ? "watch" : "off" }) };
         const response = await call("/v1/pack", { method: "GET", headers: said });

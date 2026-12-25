@@ -86,7 +86,7 @@ final class Rules
         }
         foreach (['signs', 'addresses', 'visitors', 'leaks'] as $part) {
             if (!is_array($written[$part] ?? null)) {
-                throw new \RuntimeException("they have no $part");
+                throw new \RuntimeException("they have no $part"); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- caught here, and shown to nobody
             }
         }
         [$this->number, $this->written, $this->areTried] = [$written['number'], self::filledIn($written), $areTried];
@@ -117,7 +117,7 @@ final class Rules
             case 'off':
                 return $this->off = $written === [] ? [] : $this->set($written);
         }
-        throw new \LogicException("rules have no $part");
+        throw new \LogicException("rules have no $part"); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- caught here, and shown to nobody
     }
 
     private function signsOf(array $signs): array

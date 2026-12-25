@@ -19,6 +19,9 @@
 
 namespace Cantic\Maze;
 
+// phpcs:disable WordPress.Security.ValidatedSanitizedInput, WordPress.Security.NonceVerification -- what came with a request is looked at here letter by letter, as it came, for
+// tricks in it. Put right first, there would be nothing left to see. None of it is printed, stored or acted upon as somebody's wish.
+
 /** One request, as the web server handed it over. */
 final class Request
 {
@@ -221,7 +224,7 @@ final class Who
 
 final class Maze
 {
-    public const VERSION = '0.10.1';
+    public const VERSION = '0.11.0';
     public const ENDPOINT = 'https://maze.cantic.ai';
 
     /** How long a visitor is held after the last sign it showed. */

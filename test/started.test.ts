@@ -143,6 +143,55 @@ server.listen(0, "127.0.0.1", async () => {
     }, 30_000);
 });
 
+describe("a website that runs in several processes, before it has its key", () => {
+    it("asks itself nothing: whichever of them took the question would take it for a visitor's", async () => {
+        fs.writeFileSync(
+            path.join(shop, "several.mjs"),
+            `import cluster from "node:cluster";
+import http from "node:http";
+import { mazeNode } from "@cantic/maze/node";
+if (cluster.isPrimary) {
+    const given = [];
+    const workers = process.argv[2] === "alone" ? [] : [cluster.fork(), cluster.fork()];
+    workers.forEach((one) => one.on("message", (url) => given.push(url)));
+    const port = workers.length === 0 ? await serve((url) => given.push(url)) : await new Promise((resolve) => cluster.on("listening", (_one, { port }) => resolve(port)));
+    const ask = (path, from) => new Promise((resolve) => http.get({ port, path, agent: false, headers: { "user-agent": "python-requests/2.32", "x-forwarded-for": from } }, (res) => res.resume().on("end", resolve)));
+    for (let turn = 0; turn < 6; turn++) {
+        await ask("/orders-of-last-year-" + turn, "203.0.113." + turn);
+        await ask("/pricing?ref=..%2F..%2F..%2Fetc%2Fpasswd", "203.0.113." + turn);
+        await ask("/pricing", "203.0.113." + turn);
+    }
+    console.log(JSON.stringify(given));
+    process.exit();
+} else {
+    await serve((url) => process.send(url));
+}
+function serve(note) {
+    const plugin = mazeNode({ site: "cs_" + "ab".repeat(16), trustProxy: true, warn() {} });
+    const server = http.createServer((req, res) => plugin(req, res, () => {
+        note(req.url);
+        res.writeHead(req.url === "/pricing" ? 200 : 404).end("its own");
+    }));
+    return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server.address().port)));
+}
+`,
+        );
+        const given = (how: string): string[] => {
+            const { stdout, stderr } = spawnSync(process.execPath, ["several.mjs", how], { cwd: shop, encoding: "utf8", env: { PATH: process.env.PATH, TMPDIR: top, CANTIC_ENDPOINT: "http://127.0.0.1:9" }, timeout: 20_000 });
+            expect(stderr).toBe("");
+            return JSON.parse(stdout) as string[];
+        };
+        const [alone, several] = [given("alone"), given("several")];
+        const asked = (address: string, all: string[]) => all.filter((one) => one === address).length;
+        // One process by itself shows a held visitor what the website shows a stranger, and has to ask it for that. Six were held.
+        expect(alone.length).toBeGreaterThan(several.length);
+        expect([...several, ...alone].filter((address) => address.includes("passwd"))).toEqual([]);
+        expect(several.filter((address) => address.startsWith("/orders"))).toHaveLength(6);
+        expect(asked("/pricing", several)).toBeLessThanOrEqual(6);
+        expect(new Set(several.map((address) => address.replace(/-\d$/, "")))).toEqual(new Set([...(asked("/pricing", several) > 0 ? ["/pricing"] : []), "/orders-of-last-year"]));
+    }, 60_000);
+});
+
 describe("the files of a website", () => {
     it("are read with plain line ends, and written down as they were", () => {
         for (const [bytes, text] of [

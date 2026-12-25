@@ -36,6 +36,7 @@ final class Later
     /** Whether the website itself is over, and only what was registered for its end still runs: nobody in its own code has called that. */
     public static function isNow(): bool
     {
+        // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_debug_backtrace -- tells whether WordPress has ended this request itself, and says nothing
         $calls = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS);
         return !isset(end($calls)['file']);
     }

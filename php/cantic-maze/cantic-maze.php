@@ -3,7 +3,7 @@
  * Plugin Name:       Cantic Maze
  * Plugin URI:        https://maze.cantic.ai
  * Description:       Whatever hunts your website for a way in is shut out of it, without being told. Your visitors never notice. It works from the moment you activate it, with nothing to set up.
- * Version:           0.10.1
+ * Version:           0.11.0
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Author:            Cantic

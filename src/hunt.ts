@@ -14,6 +14,7 @@
 // What the signs look like is in rules.json (rules.ts). The maze service can switch the hunt off; it
 // cannot add a sign of its own.
 
+import { bare } from "./address.js";
 import type { Shows } from "./given.js";
 import { ORDINARY, type Rules, rules, type Steps, toTheEnd } from "./rules.js";
 import { fieldsIn, IS_UTF8 } from "./small.js";
@@ -317,6 +318,27 @@ export function signsInWords(text: string, goBy: Rules): Sign[] {
     return signsInText(said, goBy, false).filter((sign) => goBy.sent.inTexts.has(sign) || (sign === "traversal" && isAWayOut(said)));
 }
 
+/** What begins a trick, and what it may be over with. */
+const A_SIGN = /['"`;|&$(){}<>\\=]/;
+/** So many words after it are somebody's own. */
+const WORDS_AFTER = 3;
+/** Something that is looked for word by word, as search engines have it. No quote is left open in it that a trick could go on after. */
+const A_PHRASE = /^\s*"\p{L}[^"]*"\s*$/u;
+
+/**
+ * Whether somebody tells of a trick in a few words of their own, such as "Login: ' OR 1=1 gets in". They stand before it with a space in between, or after the end of
+ * it. What is meant to work begins at once, or ends the word that stands before it. This is only asked of what a person writes who is signed in: whoever makes a
+ * website's programs writes titles like that every day, and nobody may lose what they wrote. The same is so of a phrase that they look for.
+ */
+export function tellsOfIt(text: string): boolean {
+    // The apostrophe in a word ends nothing.
+    const plain = text.replace(/(\p{L})['\u2019](?=\p{L})/gu, "$1");
+    const wordsIn = (part: string) => part.split(/[^\p{L}]+/u).filter((word) => word.length > 1).length;
+    const [before] = plain.split(A_SIGN, 1);
+    const after = plain.split(/--|>/).pop() ?? "";
+    return A_PHRASE.test(text) || (before.length < plain.length && /\s$/.test(before) && wordsIn(before) > 0) || (after.length < plain.length && !A_SIGN.test(after) && wordsIn(after) >= WORDS_AFTER);
+}
+
 /** The names of what opens a door, or says who somebody is, where that stands in an address. Not "nonce": the maze asks for a number under that name, which is worth nothing. */
 const NAMES_A_SECRET = /token|secret|passw|pwd|oobcode|(?:^|[_.-])(?:code|otp|key|sig|sid|state|ticket|t)$|api_?key|signature|hash|session|auth|jwt|wpnonce|mail|phone|telefono/i;
 /** What stands before a secret in an address that has no names in it: "/reset-password/9f8e…". */
@@ -498,7 +520,8 @@ export function signsOf(asked: Asked, goBy: Rules = rules()): Found[] {
                 // People write and look for whatever they like. A program that nobody is signed in to, and that looks for nothing but a trick, looks for a way in.
                 const value = said.slice(said.indexOf("=") + 1);
                 const isByHand = searches.has(called) && from.isBare && from.isTool && isAllItSays(value, goBy);
-                const counts = isByHand ? inWords.filter((sign) => inSearches.has(sign)) : signsInWords(value, goBy);
+                const isTold = !from.isBare && !from.isTool && tellsOfIt(value);
+                const counts = isByHand ? inWords.filter((sign) => inSearches.has(sign)) : signsInWords(value, goBy).filter((sign) => sign !== "injection" || !isTold);
                 counts.forEach((sign) => found.push({ sign, about: said.slice(0, 200), isPassedOn: true }));
                 if (counts.length === 0) {
                     probing.push(said);
@@ -1095,45 +1118,6 @@ export function keysIn(headers: Headers, url: URL, longest: number): string[] {
 }
 
 // ---- Who a request is from.
-
-/** Whether an address is one of the open internet's: not this machine, and not a private network. */
-export function isPublicAddress(address: string): boolean {
-    const ip = bare(address);
-    if (ip === "") {
-        return false;
-    }
-    const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
-    if (parts !== null) {
-        const [a, b] = [Number(parts[1]), Number(parts[2])];
-        if ([a, b, Number(parts[3]), Number(parts[4])].some((part) => part > 255)) {
-            return false;
-        }
-        return !(
-            a === 0 ||
-            a === 10 ||
-            a === 127 ||
-            (a === 100 && b >= 64 && b <= 127) ||
-            (a === 169 && b === 254) ||
-            (a === 172 && b >= 16 && b <= 31) ||
-            (a === 192 && b === 168) ||
-            a >= 224
-        );
-    }
-    if (!/^[0-9a-f:]+$/.test(ip) || !ip.includes(":")) {
-        return false;
-    }
-    // This machine, link-local, and the private ranges.
-    return !(ip === "::1" || ip === "::" || /^fe[89ab]/.test(ip) || /^f[cd]/.test(ip));
-}
-
-/** An address as it is compared: lower-cased, without brackets, and an IPv4 address written as IPv6 as the IPv4 address it is. */
-function bare(address: string): string {
-    return address
-        .trim()
-        .toLowerCase()
-        .replace(/^\[|\]$/g, "")
-        .replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/, "");
-}
 
 /** An address as a number, to tell whether it lies in a range. Null for what is no address. */
 export function addressBits(address: string): { six: boolean; bits: bigint } | null {

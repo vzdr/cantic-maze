@@ -11,6 +11,8 @@ import { mazeNode } from "../src/node.js";
 import { inProgram } from "../src/small.js";
 
 export const SITE_KEY = "cd_test-key";
+/** The parts of the plugin that only ever read the files of whoever installs it, and nothing of a visitor's. */
+export const READS_ITS_OWNERS_FILES = /^(?:changes|cli|code|compose|dockerfile|folders|manifest|other|ports|project|scripts|starts|wiring|yaml)\.ts$/;
 export const ENDPOINT = "https://maze.test";
 /** Two more tricks that have nothing to do with each other, nor with one that climbs out of a folder. The same one three times may be one link. */
 export const OTHER_TRICKS = ["/pricing?ref=1+union+select+1,2,3--", "/pricing?ref=%24%7Bjndi:ldap://x.example/a%7D"];

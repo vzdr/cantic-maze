@@ -17,6 +17,9 @@
 
 namespace Cantic\Maze;
 
+// phpcs:disable WordPress.Security.ValidatedSanitizedInput, WordPress.Security.NonceVerification -- what came with a request is looked at here letter by letter, as it came, for
+// tricks in it. Put right first, there would be nothing left to see. None of it is printed, stored or acted upon as somebody's wish.
+
 class Site
 {
     /** What the website says of its own answer, and no longer holds where something else is said in its place. */
@@ -187,6 +190,7 @@ class Site
             // As the host had it before: it goes with the buffers.
             header_remove('Vary');
             // phpcs:ignore WordPress.PHP.IniSet -- as the host had it before
+            // phpcs:ignore Squiz.PHP.DiscouragedFunctions.Discouraged -- for this one answer, so that it is not compressed twice
             function_exists('ini_set') && @ini_set('zlib.output_compression', $squeezes);
         } elseif ($this->maze->view()->squeezes() && !headers_sent() && function_exists('gzencode') && $this->takesSqueezed()) {
             // The website compresses its own answers, and this one is to look like them.
@@ -864,6 +868,7 @@ class Site
     protected function keepOutOfCaches(): void
     {
         if (!defined('DONOTCACHEPAGE')) {
+            // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- the name that plugins which keep pages go by
             define('DONOTCACHEPAGE', true);
         }
     }

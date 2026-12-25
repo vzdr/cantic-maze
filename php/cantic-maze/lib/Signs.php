@@ -347,6 +347,32 @@ final class Signs
         return self::inText($said, $rules, false, $rules->sent['inTexts'] + ($isAWayOut ? ['traversal' => true] : []));
     }
 
+    /** What begins a trick, and what it may be over with. */
+    private const A_SIGN = '~[\'"`;|&$(){}<>\\\\=]~';
+    /** So many words after it are somebody's own. */
+    private const WORDS_AFTER = 3;
+    /** Something that is looked for word by word, as search engines have it. No quote is left open in it that a trick could go on after. */
+    private const A_PHRASE = '/^\s*"\p{L}[^"]*"\s*$/uD';
+
+    /**
+     * Whether somebody tells of a trick in a few words of their own, such as "Login: ' OR 1=1 gets in". They stand before it with a space in between, or after the end of
+     * it. What is meant to work begins at once, or ends the word that stands before it. This is only asked of what a person writes who is signed in: whoever makes a
+     * website's programs writes titles like that every day, and nobody may lose what they wrote. The same is so of a phrase that they look for.
+     */
+    public static function tellsOfIt(string $text): bool
+    {
+        // The apostrophe in a word ends nothing.
+        $plain = preg_replace('/(\p{L})[\'\x{2019}](?=\p{L})/u', '$1', $text) ?? $text;
+        $wordsIn = static function (string $part): int {
+            return preg_match_all('/\p{L}{2,}|(?=\p{L})[\x{10000}-\x{10ffff}]/u', $part) ?: 0;
+        };
+        $before = (preg_split(self::A_SIGN, $plain, 2) ?: [$plain])[0];
+        $parts = preg_split('/--|>/', $plain) ?: [$plain];
+        $after = $parts[count($parts) - 1];
+        return preg_match(self::A_PHRASE, $text) === 1 || ($before !== $plain && preg_match('/\s$/D', self::withPlainSpaces($before)) === 1 && $wordsIn($before) > 0)
+            || (count($parts) > 1 && preg_match(self::A_SIGN, $after) !== 1 && $wordsIn($after) >= self::WORDS_AFTER);
+    }
+
     /** The names of what opens a door, or says who somebody is, where that stands in an address. Not "nonce": the maze asks for a number under that name, which is worth nothing. */
     private const NAMES_A_SECRET = '/token|secret|passw|pwd|oobcode|(?:^|[_.-])(?:code|otp|key|sig|sid|state|ticket|t)$|api_?key|signature|hash|session|auth|jwt|wpnonce|mail|phone|telefono/iD';
 
@@ -544,7 +570,8 @@ final class Signs
                     // People write and look for whatever they like. A program that nobody is signed in to, and that looks for nothing but a trick, looks for a way in.
                     $value = (string) substr((string) strstr($said, '='), 1);
                     $isByHand = isset($rules->sent['searches'][$called]) && $isBare && $isTool && self::isAllItSays($value, $rules);
-                    $counts = $isByHand ? array_intersect($inWords, array_keys($rules->sent['inSearches'])) : self::inWords($value, $rules);
+                    $isTold = !$isBare && !$isTool && self::tellsOfIt($value);
+                    $counts = $isByHand ? array_intersect($inWords, array_keys($rules->sent['inSearches'])) : array_diff(self::inWords($value, $rules), $isTold ? ['injection'] : []);
                     foreach ($counts as $sign) {
                         $passedOn[] = ['sign' => $sign, 'about' => self::beginningOf($said, 200), 'isPassedOn' => true];
                     }

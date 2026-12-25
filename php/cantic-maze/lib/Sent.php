@@ -439,7 +439,9 @@ final class Sent
             if ($list === 'inWords') {
                 $too = $isTheirs && Signs::isNothingElse($value, $this->rules) ? $countsToo($value) : [];
                 $more = $too === [] ? [] : $this->withoutEmbedded(Signs::inValue($value, $this->rules, $this->isBare, $this->isTool, $too, (string) $name, true), $value, []);
-                foreach (array_merge(Signs::inWords($value, $this->rules), $more) as $sign) {
+                $isTold = !$this->isBare && !$this->isTool && Signs::tellsOfIt($value);
+                $shown = $isTold ? array_diff(Signs::inWords($value, $this->rules), ['injection']) : Signs::inWords($value, $this->rules);
+                foreach (array_merge($shown, $more) as $sign) {
                     $this->add($sign, "$name=" . Signs::beginningOf($value, 200));
                 }
                 continue;

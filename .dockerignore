@@ -1,0 +1,8 @@
+node_modules
+dist
+test
+demo
+.next-shop
+.worker-shop
+.readers
+*.tgz

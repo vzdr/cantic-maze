@@ -1,6 +1,6 @@
 {
     "about": "What the plugin goes by when it tells a hunt from a visit. Every pattern is a regular expression that JavaScript and PHP read alike; (?i) at its start means that capitals do not matter. src/rules.ts says what they can do and what they cannot.",
-    "number": 7,
+    "number": 8,
     "made": "2026-12-24T19:41:00Z",
     "urgent": true,
     "signs": {
@@ -393,11 +393,15 @@
         {
             "hole": "React's server functions (CVE-2025-55182)",
             "sent": "\\$[0-9a-f]{0,8}:(?:[\\w$]{1,60}:){0,10}(?:__proto__|constructor|prototype)\\b"
+        },
+        {
+            "hole": "Java builds things from what it is sent, and these are the ones that run a program (CVE-2015-4852 and its like)",
+            "sent": "JlYW51dGlscy5CZWFuQ29tcGFyYXRvc|NvbW1vbnMuY29sbGVjdGlvbn|RlbXBsYXRlc0ltcG|UZW1wbGF0ZXNJbXBs|VGVtcGxhdGVzSW1wb|Y29tbW9ucy5jb2xsZWN0aW9uc|YmVhbnV0aWxzLkJlYW5Db21wYXJhdG9y|iZWFudXRpbHMuQmVhbkNvbXBhcmF0b3|jb21tb25zLmNvbGxlY3Rpb25z"
         }
     ],
     "sent": {
         "read": "(?i)^(?!application/reports\\+json)(?:application/(?:json|x-www-form-urlencoded|xml|graphql|[a-z0-9.+-]{1,60}\\+(?:json|xml))|multipart/form-data|text/(?:plain|xml|json))\\b",
-        "secret": "pass|pwd|secret|token|otp|cvv|cvc|captcha|signature|credential|contrase|^clave|senha|kennwort|mot_?de|(?:^|_)pin$",
+        "secret": "pass|pwd|secret|token|otp|cvv|cvc|captcha|signature|credential|contrase|^clave|senha|kennwort|mot_?de|(?:^|_)pin$|^view_?state$",
         "signIn": "(?:password|passwd|passphrase|passcode|passwort|kennwort|contrase[a-zñ]{0,6}|senha|mot_?de_?pass[a-z]{0,2}|pwd)(?:$|_|\\d)|(?:^|_)(?:pass|pw|clave|pin)(?:$|\\d|_(?:\\d|word|phrase|code|confirm|again|repeat|check|new|old|current|hash))",
         "signInBy": "(?:^|_)(?:e_?mails?|mails?|correos?|correus?|courriels?|user(?:_?names?)?|users|usuari[oa]?s?|utilisateurs?|utentes?|benutzer(?:_?name)?|logins?|accounts?|cuentas?|konto|phones?|phone_number|mobile|telephone|telefono|telefone|telefon|tel|movil|celular|names?|nombres?|nick(?:_?name)?|handle|uid|ids?|identifiers?|identity|members?|customers?|clientes?|tokens?|codes?|codigos?|otps?|keys?|secrets?|answers?|pass[a-z]{0,8}|pwd|pw|clave|pin|contrase[a-zñ]{0,6}|senha|kennwort)(?:$|_|\\d)",
         "everyTime": "^(?:_+(?:token)?|_*(?:(?:(?:client|device|local|login|sign_?in|request|req|sent|send|current|system|server|unix|utc|app|event|created|issued|start)_?)?(?:t|ts|time|timestamp|date|date_?time|now|at)|(?:[a-z0-9]{1,30}_)?(?:c?nonce|rand|rnd|random|seq|sequence|counter|attempts?|retry|retries|tries)|(?:(?:request|req|trace|message|msg|event|transaction)_)?(?:uuid|guid)|(?:[a-z0-9]{1,30}_)?(?:request|req|trace|span|correlation|transaction|message|msg|operation|event|attempt)_?id|idempotency_?key|[a-z_]{0,30}(?:csrf|xsrf)[a-z_]{0,30}|authenticity_token|request_verification_token|logintoken|form_build_id|execution|lt|viewstate|eventvalidation|[a-z_]{0,20}(?:captcha|turnstile)[a-z_]{0,20}|state|cb))$",

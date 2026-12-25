@@ -14,7 +14,7 @@
 // Which fields are which is in rules.json. How a form is read, whichever way it is written, is in reading.ts. The same
 // is in php/cantic-maze/lib/Sent.php.
 
-import { asRuled, type Asked, type Found, goesThroughKnownHole, isAllItSays, isASentence, isNothingElse, oneOf, type Sender, type Sign, signsInName, signsInValue, signsInWords } from "./hunt.js";
+import { asRuled, type Asked, type Found, goesThroughKnownHole, isAllItSays, isASentence, isNothingElse, oneOf, type Sender, type Sign, signsInName, signsInValue, signsInWords, tellsOfIt } from "./hunt.js";
 import { createReading, type Taken } from "./reading.js";
 import { ORDINARY, type Rules, rules, type Steps, toTheEnd } from "./rules.js";
 import { fieldsIn } from "./small.js";
@@ -169,7 +169,8 @@ function signsInFields({ fields }: Taken, from: Sender & { isForm: boolean }, go
         if (counts.isWords === true) {
             const those = counts;
             const more = isTheirs && isNothingElse(value, goBy) ? signsInValue(value, goBy, from, name, true).filter((sign) => countsToo(sign, those, value)) : [];
-            [...signsInWords(value, goBy), ...more].forEach((sign) => add(sign, `${name}=${value.slice(0, 200)}`));
+            const isTold = !from.isBare && !from.isTool && tellsOfIt(value);
+            [...signsInWords(value, goBy).filter((sign) => sign !== "injection" || !isTold), ...more].forEach((sign) => add(sign, `${name}=${value.slice(0, 200)}`));
             continue;
         }
         if (counts.isAll ? !isAllItSays(value, goBy) || (!from.isBare && IS_A_STATEMENT.test(value)) : !from.isBare && isTheirText(value, counts.isIt, goBy)) {

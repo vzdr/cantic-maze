@@ -12,10 +12,8 @@ import { nextsAddress, proofCookies } from "../src/held.js";
 import { lootIn } from "../src/leaks.js";
 import { signsInSent } from "../src/sent.js";
 import { withoutPlaces } from "../src/whose.js";
-import { quickest, within } from "./helpers.js";
+import { quickest, READS_ITS_OWNERS_FILES, within } from "./helpers.js";
 
-/** These only ever read the files of whoever installs the plugin. */
-const READS_ITS_OWNERS_FILES = /^(?:cli|code|folders|manifest|project|scripts|wiring)\.ts$/;
 const SOURCE = new URL("../src/", import.meta.url);
 
 function patternsInTheCode(): Map<string, string> {

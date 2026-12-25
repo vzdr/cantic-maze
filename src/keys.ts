@@ -5,7 +5,8 @@
 // answers at that address has it, and gets the key for it. So nobody gets one who does not answer at the website's own address. The service goes
 // there over https alone, whoever rings and whatever they say, and a ticket is good for the one website it was left at.
 //
-// Until the key is there the plugin lets everything through, as it does where it was never given one. A key that is set where the website runs comes first.
+// Until the key is there the plugin guards by itself, as it does when the maze service cannot be reached: there is no maze, and what hunts is shut out all the same. A key
+// that is set where the website runs comes first.
 
 import { sha256Hex, unquoted } from "./small.js";
 
@@ -14,11 +15,16 @@ export const CHECK_PREFIX = "/.well-known/cantic-decoy-check-";
 const TICKET_HEADER = "x-maze-ticket";
 const [NO_KEY, GOT_KEY] = ["cantic-maze: no key", "cantic-maze: got its key"];
 const NUMBER = /^cs_[0-9a-f]{32}$/;
+/** Whether a word is what a website goes by at the maze service (numberOf). */
+export const isNumber = (word: string): boolean => NUMBER.test(word);
 
 /** How long after one ring the next one comes: a website that has just gone live is soon there, and one that never is should cost nobody anything. */
 const RINGS_AFTER_MS = [3_000, 5_000, 10_000, 30_000, 60_000];
 const THEN_EVERY_MS = 5 * 60_000;
 const ANSWERS_WITHIN_MS = 5_000;
+/** A key as nobody has it. */
+const madeUp = (): string => `cd_${Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+
 /** So many tickets are tried at the same time. Anybody can send one, and a made-up one must not keep the real one out. */
 const TRIED_AT_ONCE = 50;
 
@@ -36,6 +42,13 @@ export interface Keys {
     now(): string;
     /** Whether there can be one at all: the website's code says which website it is. */
     isToCome: boolean;
+    /**
+     * What the plugin guards with until then, in this process alone: made up at its start, and known to nobody. "" where it is not to guard: on somebody's own computer, where
+     * it is switched off, and where the website's code does not say which one it is.
+     */
+    meanwhile: string;
+    /** Whether the website's other processes or copies have others until then, and so take a question of this one's for a visitor's. */
+    isOneOfMany: boolean;
     /** Looks once whether the key lies on this machine from before. That is a matter of a moment, so the first visitor after a start is no stranger to the plugin either. */
     look(): Promise<void>;
     /** What is answered while there is none: the service, and nobody else. */
@@ -60,6 +73,8 @@ export interface KeysOptions {
     warn?: (message: string) => void;
     /** On somebody's own computer nobody has to be told that a website is live. */
     isAtHome?: boolean;
+    /** Whether this is one of several processes that answer at the same port. */
+    isInCluster?: boolean;
     /** Whether many copies of the website come and go where it runs. Each would have to be met by itself, and be no guard until then: there the key is set once, for all of them. */
     isInCopies?: boolean;
     now?: () => number;
@@ -74,7 +89,7 @@ function handed(): Map<string, string> {
 /** The key of the only website in this program, where whoever asks does not know which one it is. */
 export const onlyKey = (): string => (handed().size === 1 ? ([...handed().values()][0] ?? "") : "");
 
-export function createKeys({ siteKey, site = "", endpoint, fetch: doFetch, shelf, log = false, warn = console.warn, isAtHome = false, isInCopies = false, now = Date.now }: KeysOptions): Keys {
+export function createKeys({ siteKey, site = "", endpoint, fetch: doFetch, shelf, log = false, warn = console.warn, isAtHome = false, isInCluster = false, isInCopies = false, now = Date.now }: KeysOptions): Keys {
     const number = NUMBER.test(site) ? site : "";
     let [rings, nextRing, tried] = [0, 0, 0];
     let looked: Promise<void> | undefined;
@@ -99,6 +114,8 @@ export function createKeys({ siteKey, site = "", endpoint, fetch: doFetch, shelf
     return {
         now: key,
         isToCome: number !== "" || isOff(siteKey()),
+        meanwhile: number === "" || isAtHome || isOff(siteKey()) ? "" : madeUp(),
+        isOneOfMany: isInCopies || isInCluster,
         look: () => (looked ??= number === "" ? Promise.resolve() : take(shelf?.read(number)).then(() => undefined, () => undefined)),
         async answer(pathname, ticket) {
             if (!pathname.startsWith(CHECK_PREFIX) || isOff(siteKey())) {
@@ -132,7 +149,7 @@ export function createKeys({ siteKey, site = "", endpoint, fetch: doFetch, shelf
                     const heard = await post("/v1/live", { site: number });
                     if (heard.status === 404 && !isUnknown) {
                         isUnknown = true;
-                        warn("Cantic Maze guards nothing here: the maze service does not know this website's number any more. Set the website up again: npx @cantic/maze@latest");
+                        warn("Cantic Maze only shuts out what hunts, and has no maze: the maze service does not know this website's number any more. Set it up again: npx @cantic/maze@latest");
                     }
                     await heard.body?.cancel();
                 }
