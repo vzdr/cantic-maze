@@ -71,7 +71,7 @@ Your site and our service recognise each other by a key. You never have to copy 
 
 So only the site that really answers at your address can get your key.
 
-This usually takes a few seconds. Until then attackers are already locked out, but there is no maze yet and your page stays empty.
+This usually takes a few seconds. Until then the plugin only watches, because it can't know yet whether you want it to lock anyone out. With `CANTIC_HUNT=on` it does so from the first request on.
 
 **When you need to set the key yourself.** Set `CANTIC_SITE_KEY` where your site runs if:
 
