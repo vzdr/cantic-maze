@@ -111,7 +111,7 @@ final class Scales
     public function givenWith(string $together, string $path, int $status, string $type, bool $isTool, bool $showsNothing, bool $isOneOfMany): ?array
     {
         [$isGiven, $isNothing] = [($status >= 200 && $status < 300) || $status === 304, in_array($status, [404, 410], true)];
-        if (!$isGiven && !$isNothing && $status !== 401 && $status !== 403) {
+        if ((!$isGiven && !$isNothing && $status !== 401 && $status !== 403) || Signs::isGuessedAtNothing($path, $status)) {
             return null;
         }
         [$thing, [$shape, $record]] = [Signs::shelfOf($path, $this->folders), Signs::shapeOf($path)];
@@ -216,6 +216,12 @@ final class Scales
         return array_map('strval', array_keys($this->lately($visitor, 'refusedWith')));
     }
 
+    /** @return string[] What else they showed with it (Logins.php). */
+    public function besideOf(string $visitor): array
+    {
+        return array_map('strval', array_keys($this->lately($visitor, 'beside')));
+    }
+
     /** What is counted of a visitor under one name, without what is older than ten minutes: what it was given may be known for longer. */
     private function lately(string $visitor, string $kind): array
     {
@@ -277,8 +283,8 @@ final class Scales
 
     private static function pruned(array $tally, int $at): array
     {
-        $tally += ['missing' => [], 'missingPages' => [], 'refused' => [], 'rejected' => [], 'signIns' => [], 'unknown' => [], 'records' => [], 'lookedUp' => [], 'served' => [], 'given' => [], 'signedIn' => [], 'shows' => [], 'refusedWith' => [], 'ranOut' => []];
-        foreach (['missing', 'missingPages', 'rejected', 'served', 'unknown', 'signIns', 'signedIn', 'refusedWith', 'ranOut'] as $kind) {
+        $tally += ['missing' => [], 'missingPages' => [], 'refused' => [], 'rejected' => [], 'signIns' => [], 'unknown' => [], 'records' => [], 'lookedUp' => [], 'served' => [], 'given' => [], 'handed' => [], 'signedIn' => [], 'shows' => [], 'refusedWith' => [], 'beside' => [], 'ranOut' => [], 'triedFor' => []];
+        foreach (['missing', 'missingPages', 'rejected', 'served', 'unknown', 'signIns', 'signedIn', 'refusedWith', 'beside', 'ranOut'] as $kind) {
             $tally[$kind] = array_filter($tally[$kind], static function ($when) use ($at) {
                 return !self::old($at, (int) $when);
             });
@@ -288,7 +294,7 @@ final class Scales
                 return !self::old($at, (int) $entry[0]);
             });
         }
-        foreach (['records', 'lookedUp', 'given'] as $kind) {
+        foreach (['records', 'lookedUp', 'given', 'handed', 'triedFor'] as $kind) {
             foreach ($tally[$kind] as $address => $records) {
                 $tally[$kind][$address] = array_filter($records, static function ($when) use ($at) {
                     return !self::old($at, (int) $when);
@@ -364,7 +370,7 @@ final class Scales
         $isWrong = isset($asked['signingIn']) ? $asked['signingIn'] === 'wrong' : $status >= 400 && $status < 500;
         $gone = $asked['part'] ? [$shape => 1] : [$asked['path'] => 1, $shape => 1];
         $at = ($this->now)();
-        return $isWrong && $this->stillOdd($gone, $whose, 'missing', $at) === $gone && $this->stillOdd([$shape => 1], $whose, 'refused', $at) !== [];
+        return $isWrong && !Signs::isGuessedAtNothing($asked['path'], $status) && $this->stillOdd($gone, $whose, 'missing', $at) === $gone && $this->stillOdd([$shape => 1], $whose, 'refused', $at) !== [];
     }
 
     /**
@@ -398,10 +404,12 @@ final class Scales
     /**
      * What a tally comes to: a sign, or null. isHarvest is whether what was given now is one record more than anybody has of their own. because is given what the
      * sign goes by, where that may turn out to be ordinary later: what somebody was told, how much of it is enough, and whether it says something that others are given it.
+     * ones is whose this is, where it is one visitor's own: whether a program's, and whether an app's or a browser's.
      *
      * @param array{0: string[], 1: int, 2: bool}|null $because
+     * @param array{isProgram: bool, isAnApps: bool}|null $ones
      */
-    private static function verdict(array $tally, array $usual, bool $suspect, bool $hasKey, bool $isHarvest, ?array &$because = null): ?string
+    private static function verdict(array $tally, array $usual, bool $suspect, bool $hasKey, bool $isHarvest, ?array $ones, ?array &$because = null): ?string
     {
         $because = null;
         $enough = static function (string $of) use ($usual, $suspect): int {
@@ -430,6 +438,21 @@ final class Scales
         };
         if ((count($tally['signIns']) + count($tally['unknown']) >= $enough('signIns') || count($tally['ranOut']) >= self::RUN_OUT_AT_ONCE) && $tally['signedIn'] === [] && $served <= 1) {
             return 'sign-in';
+        }
+        // Whatever else somebody is given, they guess all the same. Only a front end on a server of the website's own passes on what its visitors type, and one that guesses may be among
+        // them: that is a program that is given data here, and never a page.
+        if ($ones !== null && !($ones['isProgram'] && $served > 1 && !isset($tally['page']))) {
+            $passwords = array_map('count', $tally['triedFor']);
+            // So many for one name are nobody's who knows theirs. That another sign-in was right says nothing: whoever guesses may have a name of their own here.
+            foreach ($passwords as $name => $count) {
+                if ((string) $name !== '' && $count >= $enough('signIns')) {
+                    return 'sign-in';
+                }
+            }
+            // One for each of many names: that goes for what somebody runs by hand. Where a website knows nobody for a while, a whole office of people is told that all of theirs are wrong.
+            if (!$ones['isAnApps'] && $tally['signedIn'] === [] && array_sum($passwords) >= $enough('signIns')) {
+                return 'sign-in';
+            }
         }
         // What works every time is a walk all the same, where every record is another person's.
         if ($isHarvest) {
@@ -511,6 +534,9 @@ final class Scales
         if ($signingIn && $wrong) {
             $unknown = $asked['wrong'] ?? '';
             $counts = $unknown === '' ? 'signIns' : 'unknown';
+        } elseif (Signs::isGuessedAtNothing($path, $status)) {
+            // Whoever sends the layers of a program, or keeps what was built, asks whether each is there already. Nobody guesses such a name, and nobody gains anything by having it wrong.
+            $counts = '';
         } elseif (($status === 404 || $status === 410) && ($asked['isProven'] || ($record === '' ? $asked['isOnAShelf'] || $this->isBesideItsOwn($visitor, $path, $at) : $asked['bare'] && !$reads))) {
             // A front end on a server of its own, say: it asks for whatever its visitors ask it for, dead links and all, and every scanner is one of them. And an article
             // that is gone is no address that somebody tries. What is only sent to a thing that is not there tells its sender nothing: a box of machines sends what each of them
@@ -542,13 +568,19 @@ final class Scales
         }
 
         $isCounted = $counts !== '' && $counts !== 'ranOut';
-        $tally = $this->store->change("t-$visitor", static function (array $tally) use ($at, $counts, $isCounted, $shape, $record, $address, $asked, $status, $signingIn, $unknown): array {
+        $beside = $isCounted && isset($asked['beside']) ? ($asked['beside'])() : [];
+        $tally = $this->store->change("t-$visitor", static function (array $tally) use ($at, $counts, $isCounted, $shape, $record, $address, $asked, $status, $signingIn, $wrong, $unknown, $beside): array {
             $tally = self::weighed(self::pruned($tally, $at), $asked['gives'], $at);
             $noteRecord = static function (string $kind) use (&$tally, $shape, $record, $at): void {
                 $records = $tally[$kind][$shape] ?? [];
                 self::remember($records, $record, $at);
                 self::remember($tally[$kind], $shape, $records);
             };
+            if ($signingIn && $wrong && ($asked['wrong'] ?? '') !== '' && isset($asked['named'])) {
+                $passwords = $tally['triedFor'][$asked['named']] ?? [];
+                self::remember($passwords, $asked['wrong'], $at);
+                self::remember($tally['triedFor'], $asked['named'], $passwords);
+            }
             if (!$asked['bare'] && ($tally['refused'][$shape][1] ?? false)) {
                 // It came back with a sign-in, as it was told to.
                 unset($tally['refused'][$shape], $tally['records'][$shape]);
@@ -590,6 +622,8 @@ final class Scales
                             self::remember($tally['served'], $shape, $at);
                             if ($record !== '') {
                                 $noteRecord('given');
+                                // Where it is counted how many it may be given, only what it was handed counts: whoever has one already is told that nothing is new.
+                                isset($asked['mostGiven']) && $status < 300 && $noteRecord('handed');
                             }
                         }
                     }
@@ -600,6 +634,9 @@ final class Scales
                 self::remember($tally['shows'], $shows, [$at, $times + 1, $wasKnown || $isKnown, $answers + ($isAnswered ? 1 : 0), $first]);
             }
             $isCounted && $asked['mark'] !== '' && self::remember($tally['refusedWith'], $asked['mark'], $at);
+            foreach ($beside as $one) {
+                self::remember($tally['beside'], $one, $at);
+            }
             return array_filter($tally);
         }, self::keptFor(self::weighed($this->store->get("t-$visitor") ?? [], $asked['gives'], $at)));
 
@@ -613,16 +650,17 @@ final class Scales
         $tally['refused'] = array_filter($tally['refused'], static function (array $entry) use ($at): bool {
             return !($entry[2] ?? false) || $at - $entry[0] >= self::TO_COME_BACK;
         });
-        $isHarvest = isset($asked['mostGiven']) && $status >= 200 && $status < 300 && count($tally['given'][$shape] ?? []) >= $asked['mostGiven'];
+        $isHarvest = isset($asked['mostGiven']) && $status >= 200 && $status < 300 && count($tally['handed'][$shape] ?? []) >= $asked['mostGiven'];
+        $ones = ($asked['isOnes'] ?? false) ? ['isProgram' => $whose === 'enough', 'isAnApps' => $asked['isAnApps']] : null;
         unset($this->grounds[$visitor]);
-        if (self::verdict($tally, $usual, $asked['suspect'], $asked['hasKey'], $isHarvest) === null) {
+        if (self::verdict($tally, $usual, $asked['suspect'], $asked['hasKey'], $isHarvest, $ones) === null) {
             return null;
         }
         // It adds up. Once more, without every address that has since turned out to be how the website treats everybody.
         foreach (['missing' => 'missing', 'missingPages' => 'missing', 'refused' => 'refused'] as $kind => $as) {
             $tally[$kind] = $this->stillOdd($tally[$kind], $whose, $as, $at);
         }
-        $sign = self::verdict($tally, $usual, $asked['suspect'], $asked['hasKey'], $isHarvest, $because);
+        $sign = self::verdict($tally, $usual, $asked['suspect'], $asked['hasKey'], $isHarvest, $ones, $because);
         if ($because !== null) {
             [$told, $least, $mayBeThere] = $because;
             $this->grounds[$visitor] = ['of' => array_combine(array_map(static function (string $what) use ($whose): string {

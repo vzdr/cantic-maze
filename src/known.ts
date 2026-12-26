@@ -6,10 +6,11 @@
 //
 // What a visitor calls itself proves nothing, so its address is looked at. Google, Bing, Apple,
 // DuckDuckGo and others publish the ranges their crawlers ask from. The maze service hands them
-// on, once a version, and this file reads them. They can only ever make the plugin leave
-// somebody alone: a wrong list holds nobody.
+// on, once a version, and this file reads them. Where it hands out nothing, the plugin goes by the
+// lists that came with it. They can only ever make it leave somebody alone: a wrong list holds nobody.
 
 import { addressBits } from "./hunt.js";
+import { KNOWN_BUILT_IN } from "./known-built-in.js";
 
 /** The most ranges that are read, and the widest ones that are believed: a list that says more is broken. */
 const MOST_RANGES = 5000;
@@ -82,3 +83,7 @@ export function knownFrom(ranges: unknown): Known {
         },
     };
 }
+
+let builtIn: Known | null = null;
+/** The lists as they were when this version was made. They are read when they are first needed. */
+export const knownBuiltIn = (): Known => (builtIn ??= knownFrom(KNOWN_BUILT_IN.split(" ")));

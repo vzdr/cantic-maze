@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "dependencies": {
+    "@cantic/maze": "0.13.0",
+    "express": "^5.0.0"
+  }
+}

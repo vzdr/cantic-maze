@@ -15,6 +15,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { isKeeping } from "../src/cli.js";
 import { believesOnly, keepingFrom } from "../src/keep.js";
 import { portIn, portSet, settingsWith, withPort } from "../src/ports.js";
+import { inTime } from "./helpers.js";
 
 const NUMBER = `cs_${"ab".repeat(16)}`;
 
@@ -220,7 +221,7 @@ server.listen(how === "fixed" ? Number(process.argv[3]) : Number(process.env.POR
     async function start(words: string[], env: NodeJS.ProcessEnv = {}): Promise<Started> {
         const port = await free();
         let said = "";
-        const child = spawn(process.execPath, [cli, ...words.map((word) => word.replace("PORT", String(port)))], { cwd: top, env: { PATH: process.env.PATH, TMPDIR: top, PORT: String(port), CANTIC_ENDPOINT: "http://127.0.0.1:9", ...env } });
+        const child = spawn(process.execPath, [cli, ...words.map((word) => word.replace("PORT", String(port)))], { cwd: top, env: { PATH: process.env.PATH, TMPDIR: top, PORT: String(port), CANTIC_ENDPOINT: "http://127.0.0.1:9", CANTIC_HUNT: "on", ...env } });
         running.add(child);
         [child.stdout, child.stderr].forEach((stream) => stream.on("data", (text: Buffer) => (said += text.toString())));
         return { port, child, said: () => said, ended: new Promise((resolve) => child.on("exit", (code) => resolve(code))) };
@@ -243,9 +244,11 @@ server.listen(how === "fixed" ? Number(process.argv[3]) : Number(process.env.POR
         expect(shop.said()).toBe(`Your website answers at http://localhost:${its}, and Cantic Maze stands in front of it at port ${shop.port}.\n`);
         // The plugin is there from the first request on, before the website has its key.
         expect(await ask(shop.port, "/?file=..%2F..%2F..%2Fetc%2Fpasswd", { "user-agent": "curl/8", "x-forwarded-for": "203.0.113.9" })).toMatch(/^port \d+ 192\.0\.2\.1$/);
+        // One after the other: of two that are sent at the same moment nobody promises which one comes first.
         shop.child.kill("SIGHUP");
+        await inTime(() => expect(shop.said()).toContain("the shop reads its settings anew"));
         shop.child.kill("SIGWINCH");
-        await vi.waitFor(() => expect(shop.said()).toMatch(/the shop reads its settings anew[^]*the shop ends in its own time/));
+        await inTime(() => expect(shop.said()).toContain("the shop ends in its own time"));
     }, 20_000);
 
     it("finds what was set for it, though the container's first program had taken it aside", async () => {
@@ -341,7 +344,7 @@ process.on("SIGTERM", () => server.close(() => process.exit(4)));`);
         for (let turn = 0; turn < 2; turn++) {
             const now = worker(shop);
             process.kill(now, "SIGKILL");
-            await vi.waitFor(() => expect(worker(shop)).not.toBe(now));
+            await inTime(() => expect(worker(shop)).not.toBe(now));
             await isUp(shop.port);
         }
         expect(shop.said()).toContain("For a minute it passes everybody on without looking at them");

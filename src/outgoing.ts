@@ -62,7 +62,7 @@ const OPENS: Record<string, (pressed: Buffer, zlib: typeof Zlib) => Buffer> = {
 /** What a head says under a name. */
 const saidIn = (head: string, name: string): string => new RegExp(`\\r\\n${name}:[ \\t]*([^\\r\\n]*)`, "i").exec(head)?.[1].trim().toLowerCase() ?? "";
 /** Whether an answer with this head is one to look at. */
-const isToBeRead = (status: number, head: string): boolean => status >= 200 && status < 300 && isLookedThrough(saidIn(head, "content-type")) && OPENS[saidIn(head, "content-encoding")] !== undefined;
+const isToBeRead = (status: number, head: string, { ofPages }: Look): boolean => status >= 200 && status < 300 && isLookedThrough(saidIn(head, "content-type"), ofPages) && OPENS[saidIn(head, "content-encoding")] !== undefined;
 
 /** An answer that goes out in pieces says before each how long it is. This is what stands in them, as far as it goes. */
 function piecesOf(bytes: Buffer): Buffer {
@@ -128,7 +128,7 @@ export function watch(answer: ServerResponse, look: Look, zlib: typeof Zlib) {
     const own = res._writeRaw;
     const putBack = putInside(res, "_writeRaw", function (data, encoding, callback, length) {
         if (res._header !== null) {
-            if (seen.length === 0 && !isToBeRead(res.statusCode, res._header)) {
+            if (seen.length === 0 && !isToBeRead(res.statusCode, res._header, look)) {
                 putBack();
             } else {
                 // Whoever wrote it may use its memory for something else afterwards.
@@ -196,7 +196,7 @@ export function hold(req: IncomingMessage, answer: ServerResponse, look: Look, {
             return own.call(res, data, encoding, callback, length);
         }
         if (state === "open") {
-            if (!isToBeRead(res.statusCode, res._header)) {
+            if (!isToBeRead(res.statusCode, res._header, look)) {
                 letGo();
                 return own.call(res, data, encoding, callback, length);
             }

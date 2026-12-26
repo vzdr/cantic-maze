@@ -33,7 +33,7 @@ import { mazeFirst, mazeProxy, mazeTunnels, middleware, proxy, tunnels } from ".
 import { mazeNode } from "../src/node.js";
 import { leftBehind } from "../src/page.js";
 
-import { ADMIN, ALL_ENTRANCES, answer, AREA_MARK, BACKUP, BAIT, checkAddress, ENDPOINT, type FakeMaze, fakeMaze, HIDDEN, ITS_MARK, KEYS, MARK_A, mazeCalls, pack, quiet, settled, sha256, SITE_KEY, STAGING, visit, warmed, WEEK, WITH_ENTRANCES, within } from "./helpers.js";
+import { ADMIN, ALL_ENTRANCES, answer, AREA_MARK, BACKUP, BAIT, checkAddress, ENDPOINT, fakeMaze, type FakeMaze, HIDDEN, inTime, ITS_MARK, KEYS, MARK_A, mazeCalls, pack, quiet, settled, sha256, SITE_KEY, STAGING, visit, warmed, WEEK, WITH_ENTRANCES, within } from "./helpers.js";
 
 /** What a person's browser says when it goes somewhere. */
 const PERSONS = { "user-agent": "Mozilla/5.0 (Macintosh) Chrome/143", "sec-fetch-site": "none", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" };
@@ -247,7 +247,7 @@ describe("the plugin's core", () => {
         const warnings: string[] = [];
         let clock = 1_000_000;
         maze.packResponse = () => Response.json({ error: "Create a free account to keep this website protected." }, { status: 403 });
-        const plugin = createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, now: () => clock, warn: (message) => warnings.push(message) });
+        const plugin = createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, hunt: true, fetch: maze.fetch, now: () => clock, warn: (message) => warnings.push(message) });
 
         const hunter = { ...NOTHING_THERE, clientIp: "203.0.113.9" };
         // There is nothing of the maze's to say. Whoever asks for that is known by it all the same, and shut out from then on.
@@ -300,7 +300,7 @@ describe("the plugin's core", () => {
         // Right after a website's start the service has not seen the plugin there yet.
         const refused = () => (asked.push((clock - began) / 1000), Response.json({ error: "The plugin was not found on https://shop.example. Install it there, then try again." }, { status: 409 }));
         maze.packResponse = refused;
-        const plugin = createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, now: () => clock, warn: (message) => warnings.push(message) });
+        const plugin = createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, hunt: true, fetch: maze.fetch, now: () => clock, warn: (message) => warnings.push(message) });
         const until = async (second: number) => {
             for (; clock < began + second * 1000; clock += 500) {
                 await plugin.handle(visit("/pricing"), NOTHING_THERE);
@@ -328,7 +328,7 @@ describe("the plugin's core", () => {
         const warnings: string[] = [];
         let clock = Date.now();
         maze.packResponse = () => Response.json({ status: "building" }, { status: 202 });
-        const plugin = createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, now: () => clock, warn: (message) => warnings.push(message) });
+        const plugin = createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, hunt: true, fetch: maze.fetch, now: () => clock, warn: (message) => warnings.push(message) });
         expect((await plugin.handle(visit("/.env"), NOTHING_THERE))?.status).toBe(404);
         clock += 1_000;
         expect((await plugin.handle(visit("/.env"), NOTHING_THERE))?.status).toBe(404);
@@ -370,7 +370,7 @@ describe("the plugin's core", () => {
             const maze = fakeMaze();
             maze.fetch = ((_input: RequestInfo | URL, init?: RequestInit) =>
                 new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))))) as typeof fetch;
-            const plugin = createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, timeoutMs: 200, ...quiet });
+            const plugin = createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, hunt: true, fetch: maze.fetch, timeoutMs: 200, ...quiet });
             const pending = plugin.handle(visit("/.env"), NOTHING_THERE);
             // The plugin first works out its check address; the timer starts once it calls the service.
             while (vi.getTimerCount() === 0) {
@@ -391,7 +391,7 @@ describe("the plugin's core", () => {
     it("ignores a pack it cannot use, and an unusable part of a good one", async () => {
         const maze = fakeMaze();
         maze.packResponse = () => Response.json({ mode: "sideways", traps: ["/.env"] });
-        const broken = createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch });
+        const broken = createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, hunt: true, fetch: maze.fetch });
         expect((await broken.handle(visit("/.env"), NOTHING_THERE))?.status).toBe(404);
 
         maze.packResponse = () => Response.json({ version: "1", mode: "active", ttlSeconds: 300, traps: ["/.env", 7, null, "no-slash", "/has space"], prefixes: ["/", "", 7, HIDDEN] });
@@ -469,7 +469,7 @@ describe("the plugin's core", () => {
         isSilent = false;
         const other = createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch });
         expect(await other.tunnelsHtml()).toBe("");
-        await vi.waitFor(async () => expect(await other.tunnelsHtml()).toContain(KEYS));
+        await inTime(async () => expect(await other.tunnelsHtml()).toContain(KEYS));
     });
 
     it("cannot be made to break out of the page it is planted in", async () => {
@@ -518,11 +518,28 @@ describe("the plugin's core", () => {
         expect([reachedFrom("203.0.113.9", 2), reachedFrom(null, 1), reachedFrom("203.0.113.9", 0)]).toEqual(["", "", ""]);
         expect([true, 1, "1", "true", 2, " 3 "].map(proxiesInFront)).toEqual([1, 1, 1, 1, 2, 3]);
         expect([false, undefined, 0, -1, 1.5, "", "no", "0"].map(proxiesInFront)).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+        const logged: string[] = [];
+        const saidOf = (line: string) => void logged.push(line);
         // One setting switches the hunt off, and nothing else does.
-        expect(["off", "OFF", " false ", "0", "no"].map(huntSetting)).toEqual([false, false, false, false, false]);
-        expect([undefined, "", "on", "yes", "1", "anything"].map(huntSetting)).toEqual([true, true, true, true, true, true]);
-        // And one makes it only watch.
-        expect(["watch", " WATCH "].map(huntSetting)).toEqual(["watch", "watch"]);
+        expect(["off", "OFF", " false ", "0", "no"].map((said) => huntSetting(said, saidOf))).toEqual([false, false, false, false, false]);
+        expect(["on", "yes", "1", " TRUE "].map((said) => huntSetting(said, saidOf))).toEqual([true, true, true, true]);
+        // Where nothing is said it is on as well, as soon as it is known that the owner wants that (alone.test.ts).
+        expect([undefined, "", "  "].map((said) => huntSetting(said, saidOf))).toEqual([undefined, undefined, undefined]);
+        expect(["lock", "Enabled", "active", "block"].map((said) => huntSetting(said, saidOf))).toEqual([true, true, true, true]);
+        // And one makes it only watch. So does whatever this does not know: nobody is locked out on a guess, and the log says so.
+        expect(["watch", " WATCH "].map((said) => huntSetting(said, saidOf))).toEqual(["watch", "watch"]);
+        expect(logged).toEqual([]);
+        expect(["watching", "observe\nx"].map((said) => huntSetting(said, saidOf))).toEqual(["watch", "watch"]);
+        expect(logged[0]).toBe('Cantic Maze only watches, and locks out nobody: CANTIC_HUNT is set to "watching", which it does not know. Set it to on, watch or off.');
+        expect(logged[1]).not.toContain("\n");
+        // "docker run --env-file" and others hand on the quotation marks that stand in the file. An owner who asked for no lock gets none.
+        expect(['"watch"', "'off'", '"0"', '""'].map((said) => huntSetting(said, saidOf))).toEqual(["watch", false, false, undefined]);
+        expect(['"2"', "'true'", '"no"'].map(proxiesInFront)).toEqual([2, 1, 0]);
+        // A Worker's settings may be no text at all: in wrangler.toml somebody writes false, 1 or a list as such.
+        const asWritten = [false, 0, true, 1, null, ["/a", " /b"]] as never[];
+        expect(asWritten.slice(0, 5).map((said) => huntSetting(said, saidOf))).toEqual([false, false, true, true, undefined]);
+        expect(listed(asWritten[5])).toEqual(["/a", "/b"]);
+        expect(['"/a, /b"', "'/a','/b'", '"/a", "/b"', " /a ,, /b,", '""', undefined].map(listed)).toEqual([["/a", "/b"], ["/a", "/b"], ["/a", "/b"], ["/a", "/b"], [], []]);
         // What came through Cloudflare is Cloudflare's to say; from anywhere else that header is the sender's.
         expect(visitorBehind("203.0.113.9", new Headers({ "cf-connecting-ip": "198.51.100.50" }))).toEqual({ clientIp: "203.0.113.9", vouched: true });
         expect(visitorBehind("172.71.10.10", new Headers({ "cf-connecting-ip": "198.51.100.50" }))).toEqual({ clientIp: "198.51.100.50", vouched: true });
@@ -539,12 +556,12 @@ describe("a maze service that is not well, or is no maze service", () => {
         const endless = () => new Response(new ReadableStream<Uint8Array>({ pull: (to) => (sent++, to.enqueue(new Uint8Array(256 * 1024))), cancel: () => void (isDropped = true) }, { highWaterMark: 0 }));
         let clock = 1_800_000_000_000;
         const warnings: string[] = [];
-        const plugin = createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: (async () => endless()) as typeof fetch, now: () => clock, warn: (message) => warnings.push(message) });
+        const plugin = createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, hunt: true, fetch: (async () => endless()) as typeof fetch, now: () => clock, warn: (message) => warnings.push(message) });
         for (let again = 0; again < 3; again++) {
             sent = 0;
             isDropped = false;
             expect(await plugin.handle(visit("/pricing"), NOTHING_THERE)).toBeNull();
-            await vi.waitFor(() => expect(isDropped).toBe(true));
+            await inTime(() => expect(isDropped).toBe(true));
             expect(sent).toBe(17);
             clock += 60_000;
         }
@@ -555,7 +572,7 @@ describe("a maze service that is not well, or is no maze service", () => {
         let clock = 1_800_000_000_000;
         const warnings: string[] = [];
         // A company's own network shows a page of its own to whoever goes where it does not want them to.
-        const plugin = createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: (async () => new Response("<h1>Blocked by policy</h1>", { headers: { "content-type": "text/html" } })) as typeof fetch, now: () => clock, warn: (message) => warnings.push(message) });
+        const plugin = createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, hunt: true, fetch: (async () => new Response("<h1>Blocked by policy</h1>", { headers: { "content-type": "text/html" } })) as typeof fetch, now: () => clock, warn: (message) => warnings.push(message) });
         for (let again = 0; again < 4; again++) {
             expect(await plugin.handle(visit("/pricing"), NOTHING_THERE)).toBeNull();
             await settled();
@@ -1717,17 +1734,13 @@ describe("Cloudflare Worker", () => {
         const maze = fakeMaze();
         let arrives: (list: Response) => void = () => undefined;
         maze.packResponse = () => new Promise<Response>((resolve) => (arrives = resolve));
-        (globalThis as { HTMLRewriter?: unknown }).HTMLRewriter = class {
-            on = () => this;
-            transform = (page: Response) => new Response("a page with the ways in", { headers: page.headers });
-        };
         const worker = withMaze({ endpoint: ENDPOINT, fetch: maze.fetch, origin: async () => sitePage() });
-        const page = async () => (await worker.fetch(visit("/"), { CANTIC_SITE_KEY: SITE_KEY })).text();
-        expect(await page()).toContain("Shop");
+        const page = async (address: string) => (await worker.fetch(visit(address), { CANTIC_SITE_KEY: SITE_KEY })).text();
+        expect(await page("/")).toContain("Shop");
         arrives(Response.json(pack()));
         await settled();
         await settled();
-        expect(await page()).toBe("a page with the ways in");
+        expect(await page("/.env")).toBe("SECRET=fake_123");
     });
 
     it("answers entrances itself and passes pages to the site", async () => {
@@ -1857,28 +1870,20 @@ describe("Cloudflare Worker", () => {
         expect(await supplied.text()).toBe(`User-agent: *\nDisallow: ${ADMIN}\nDisallow: ${BACKUP}\n`);
     });
 
-    it("plants the hidden links in pages when the platform can rewrite them", async () => {
-        const appended: string[] = [];
-        class FakeRewriter {
-            private handler: { element(element: { append(content: string, options: { html: boolean }): void }): void } | null = null;
-            on(_selector: string, handler: { element(element: { append(content: string, options: { html: boolean }): void }): void }) {
-                this.handler = handler;
-                return this;
-            }
-            transform(response: Response) {
-                this.handler?.element({ append: (content) => void appended.push(content) });
-                return response;
-            }
-        }
-        (globalThis as { HTMLRewriter?: unknown }).HTMLRewriter = FakeRewriter;
+    it("hands on every page of the site just as it is, whatever Cloudflare could do to it on the way", async () => {
+        const rewriter = vi.fn();
+        (globalThis as { HTMLRewriter?: unknown }).HTMLRewriter = rewriter;
         const maze = fakeMaze();
         const worker = withMaze({ endpoint: ENDPOINT, fetch: maze.fetch, origin: async () => sitePage() });
-
-        await worker.fetch(visit("/"), { CANTIC_SITE_KEY: SITE_KEY });
-        expect(appended).toHaveLength(1);
-        expect(appended[0]).toContain(`"${KEYS}"`);
-        await worker.fetch(visit("/", {}, "POST"), { CANTIC_SITE_KEY: SITE_KEY });
-        expect(appended).toHaveLength(1);
+        for (const headers of [{}, { "user-agent": "curl/8.7" }] as Record<string, string>[]) {
+            const page = await worker.fetch(visit("/", { "cf-connecting-ip": "203.0.113.9", ...headers }), { CANTIC_SITE_KEY: SITE_KEY });
+            expect(await page.text()).toBe("<html><body><h1>Shop</h1></body></html>");
+        }
+        // Somebody who is locked out is shown what a stranger gets, and that is the site's own page as well.
+        await worker.fetch(visit(`/pricing?x=1%27+OR+%271%27%3D%271`, { "cf-connecting-ip": "203.0.113.9", "user-agent": "curl/8.7" }), { CANTIC_SITE_KEY: SITE_KEY });
+        const held = await worker.fetch(visit("/", { "cf-connecting-ip": "203.0.113.9", "user-agent": "curl/8.7", cookie: "session=1" }), { CANTIC_SITE_KEY: SITE_KEY });
+        expect(await held.text()).toBe("<html><body><h1>Shop</h1></body></html>");
+        expect(rewriter).not.toHaveBeenCalled();
     });
 
     it("passes the request to the site when anything inside goes wrong", async () => {
@@ -1891,7 +1896,58 @@ describe("Cloudflare Worker", () => {
             ...quiet,
         });
         expect(await (await worker.fetch(visit("/"), { CANTIC_SITE_KEY: SITE_KEY })).text()).toContain("Shop");
-        expect(await (await worker.fetch(visit("/.env"), { CANTIC_SITE_KEY: SITE_KEY })).text()).toBe("Not Found");
+        expect(await (await worker.fetch(visit("/.env"), { CANTIC_SITE_KEY: SITE_KEY })).text()).toContain("Shop");
+    });
+
+    it("works with settings that are no text in wrangler.toml", async () => {
+        for (const [name, value] of [["CANTIC_FOLLOW", false], ["CANTIC_FOLLOW", 0], ["CANTIC_LOG", true], ["CANTIC_LOG", 1], ["CANTIC_HUNT", true], ["CANTIC_NEVER", ["/api/"]], ["CANTIC_TRIPWIRES", ["/old/"]]] as [string, unknown][]) {
+            const worker = withMaze({ endpoint: ENDPOINT, fetch: fakeMaze().fetch, origin: async () => sitePage(), ...quiet });
+            const shown = await worker.fetch(visit("/", { "content-type": "text/plain" }, "POST", "hello"), { CANTIC_SITE_KEY: SITE_KEY, [name]: value } as never);
+            expect(await shown.text(), `${name} = ${JSON.stringify(value)}`).toContain("Shop");
+        }
+    });
+
+    it("keeps near it what the owner chose, for the next copy of the Worker that starts while the service is away", async () => {
+        const kept = new Map<string, Response>();
+        const opened: string[] = [];
+        const place = { match: async (address: string) => kept.get(address)?.clone(), put: async (address: string, answer: Response) => void kept.set(address, answer) };
+        vi.stubGlobal("caches", { open: async (name: string) => (opened.push(name), place) });
+        try {
+            const maze = fakeMaze(pack({ watch: false }));
+            const copy = (doFetch: typeof fetch, env = {}) => {
+                const worker = withMaze({ endpoint: ENDPOINT, fetch: doFetch, origin: async (request) => new Response(request.headers.has("cookie") ? "Ben's page" : "Sign in first."), ...quiet });
+                return async (address: string) => {
+                    const tasks: Promise<unknown>[] = [];
+                    const shown = await worker.fetch(visit(address, { "user-agent": "curl/8", "cf-connecting-ip": "203.0.113.9", cookie: "session=ben" }), { CANTIC_SITE_KEY: SITE_KEY, ...env }, { waitUntil: (task: Promise<unknown>) => void tasks.push(task) });
+                    await Promise.all(tasks);
+                    return shown.text();
+                };
+            };
+            const caught = async (ask: (address: string) => Promise<string>) => {
+                await ask("/.env");
+                await ask("/pricing?ref=..%2F..%2F..%2Fetc%2Fpasswd");
+                return (await ask("/")) === "Sign in first.";
+            };
+            const DOWN = (async () => Promise.reject(new Error("connect refused"))) as typeof fetch;
+            expect(await caught(copy(DOWN)), "nobody has said anything yet").toBe(false);
+            await copy(maze.fetch)("/");
+            // It lies in a cache of its own, which no visitor is given anything from, under a name that says nothing of the key.
+            expect([...new Set(opened)]).toEqual(["cantic-maze"]);
+            expect([...kept.keys()]).toEqual([expect.stringMatching(/^https:\/\/maze\.cantic\.ai\/cs_[0-9a-f]{32}\/chosen$/)]);
+            // Whichever of the website's names a copy's first visitor comes by, it is one website, and the owner chose once.
+            await copy(maze.fetch)("https://www.shop.example.org/");
+            expect(kept.size).toBe(1);
+            expect(kept.values().next().value?.headers.get("cache-control")).toBe("max-age=2592000");
+            maze.packResponse = () => Response.json(pack({ watch: true }));
+            await copy(maze.fetch)("/");
+            expect(await caught(copy(DOWN)), "watch").toBe(false);
+            maze.packResponse = () => Response.json(pack({ watch: false }));
+            await copy(maze.fetch)("/");
+            expect(await Promise.all([...kept.values()].map((answer) => answer.clone().text()))).toEqual(["lock"]);
+            expect(await caught(copy(DOWN)), "lock").toBe(true);
+        } finally {
+            vi.unstubAllGlobals();
+        }
     });
 });
 

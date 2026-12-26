@@ -1,0 +1,513 @@
+<?php
+// What somebody is signed in with, in PHP: every request is a process of its own there, so what is known of it is written down. How it is held, and for whom it is not,
+// is played in both languages (vectors.mjs). This is what is PHP's own: what is written and what never is, WordPress, which knows by itself since when somebody is signed in,
+// the sessions of PHP, and the mark. And the people who would pay for somebody else if more were followed than what is certain to be one person's.
+
+namespace Cantic\Maze;
+
+$clock = 1810000000;
+$told = [];
+$pack = [];
+$aService = static function (string $method, string $address, array $headers, ?string $body) use (&$told, &$pack) {
+    if (substr($address, -8) === '/v1/pack') {
+        return ['status' => 200, 'body' => json_encode($pack + ['version' => '1', 'mode' => 'active', 'ttlSeconds' => 60, 'traps' => [], 'prefixes' => [], 'headers' => new \stdClass(), 'advertise' => new \stdClass(), 'hunt' => true, 'watch' => false, 'held' => [], 'logins' => [], 'marks' => [], 'lets' => true, 'doors' => ['knows' => true]])];
+    }
+    $told[] = json_decode((string) $body, true);
+    return ['status' => 200, 'body' => '{"pass":true}'];
+};
+/** A website: what it answers is said with each request. It returns who answered, "website" or "plugin", and what the plugin has the visitor marked with. */
+$at = static function (Store $store, string $from, string $target, array $headers, array $says = [], array $more = []) use ($now, $aService): array {
+    $says += ['status' => 200, 'cookies' => [], 'type' => 'application/json', 'text' => '{}', 'sent' => null, 'signingIn' => null];
+    $maze = new Maze($store, $more + ['key' => 'cd_logins', 'connected' => true, 'send' => $aService, 'freshRules' => false, 'warn' => 'strlen'], $now);
+    $maze->isStale() && $maze->refresh();
+    $request = new Request($says['sent'] === null ? 'GET' : 'POST', $target, $headers + ['host' => 'shop.example.com'] + ($says['sent'] === null ? [] : ['content-type' => 'application/json']), $from);
+    $request->sent = $says['sent'];
+    $outcome = $maze->handle($request);
+    $mark = '';
+    if ($outcome === null) {
+        $maze->isDue($request) && $maze->keepsBack($request, $says['type'], $says['text'], 'shop.example.com', $maze->isSample($request));
+        $maze->answered($request, $says['status'], $says['cookies'], $says['signingIn'], '', false, false, $says['type'], $says['to'] ?? '');
+    } else {
+        // What it is shown is a page that nobody else gets.
+        $mark = $maze->mark($request, $outcome);
+    }
+    $maze->finish(false, 2, true);
+    return [$outcome === null ? 'website' : 'plugin', $mark];
+};
+$drawn = static function (string $what): string {
+    return substr(rtrim(strtr(base64_encode(hash('sha256', $what, true)), '+/', '-_'), '='), 0, 32);
+};
+$CHROME = ['user-agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36', 'accept-language' => 'en', 'sec-fetch-site' => 'same-origin', 'sec-fetch-mode' => 'cors', 'sec-fetch-dest' => 'empty'];
+$PYTHON = ['user-agent' => 'python-requests/2.32'];
+$APP = ['user-agent' => 'ShopApp/4.2 (iOS)'];
+$signsIn = static function (Store $store, string $from, array $headers, string $who, string $session, array $says = [], array $more = []) use ($at): string {
+    return $at($store, $from, '/api/login', $headers, $says + ['sent' => json_encode(['email' => "$who@mail.net", 'password' => "Secret-of-$who"]), 'cookies' => ["sid=$session; Path=/; HttpOnly"]], $more)[0];
+};
+$CLIMBS = ['/x?file=..%2F..%2F..%2Fetc%2Fpasswd', '/x?id=1+union+select+1,2,3--', '/x?u=%24%7Bjndi:ldap://x.example/a%7D'];
+$hunts = static function (Store $store, string $from, array $headers, array $says = [], array $more = []) use ($at, $CLIMBS): void {
+    foreach ($CLIMBS as $climbs) {
+        $at($store, $from, $climbs, $headers, $says, $more);
+    }
+};
+$opened = static function () use ($now, $at, $CHROME, $signsIn, $drawn): Memory {
+    $store = new Memory($now);
+    $at($store, '198.51.100.9', '/api/orders', $CHROME, ['status' => 401]);
+    foreach (['ben', 'cleo', 'dora'] as $number => $who) {
+        $signsIn($store, "198.51.101.$number", $CHROME, $who, $drawn($who));
+    }
+    return $store;
+};
+$written = static function (Memory $store): string {
+    return json_encode([array_keys($store->kept), $store->kept], JSON_UNESCAPED_SLASHES);
+};
+
+// ---- what is written down, and what never is
+
+$store = $opened();
+$ana = ['cookie' => 'sid=' . $drawn('ana') . '; theme=dark'] + $CHROME;
+check('Ana signs in', $signsIn($store, '203.0.113.5', $CHROME, 'ana', $drawn('ana')), 'website');
+$before = $store->writes;
+for ($visit = 0; $visit < 40; $visit++) {
+    $clock++;
+    $at($store, '203.0.113.5', ['/', '/pricing', '/about'][$visit % 3], $ana, ['type' => 'text/html']);
+}
+check('and nothing more is written while she looks around', $store->writes, $before);
+$signsIn($store, '203.0.113.6', $PYTHON, 'eve', $drawn('eve'));
+foreach (['ana@', 'eve@', 'Secret-of', $drawn('ana'), $drawn('eve')] as $secret) {
+    check("nobody finds in what is kept: $secret", strpos($written($store), $secret), false);
+}
+$records = array_filter($store->kept, static function (string $name): bool {
+    return strncmp($name, 'l-in-', 5) === 0;
+}, ARRAY_FILTER_USE_KEY);
+check('nobody is named in it, only that they said a name', array_unique(array_map(static function (array $entry): string {
+    return implode(' ', array_keys($entry[1])) . ' ' . json_encode($entry[1]['isNamed']);
+}, array_values($records))), ['id called isNamed isSure cookies since at chain latest true']);
+
+// A website that hands out another one with every page.
+$store = $opened();
+$signsIn($store, '203.0.113.5', $CHROME, 'ana', $drawn('ana 0'));
+$before = $store->writes;
+for ($visit = 0; $visit < 200; $visit++) {
+    $clock++;
+    $at($store, '203.0.113.5', '/account', ['cookie' => 'sid=' . $drawn("ana $visit")] + $CHROME, ['type' => 'text/html', 'cookies' => ['sid=' . $drawn('ana ' . ($visit + 1)) . '; HttpOnly']]);
+}
+check('a website that hands out another one with every page has hardly anything written for a person', $store->writes - $before < 40, true);
+$signsIn($store, '203.0.113.6', $PYTHON, 'eve', $drawn('eve 0'));
+for ($visit = 0; $visit < 5; $visit++) {
+    $at($store, '203.0.113.6', '/account', ['cookie' => 'sid=' . $drawn("eve $visit")] + $PYTHON, ['type' => 'text/html', 'cookies' => ['sid=' . $drawn('eve ' . ($visit + 1)) . '; HttpOnly']]);
+}
+$hunts($store, '203.0.113.6', ['cookie' => 'sid=' . $drawn('eve 5')] + $PYTHON);
+check('a program is followed from one to the next, and back', [$at($store, '192.0.2.1', '/account', ['cookie' => 'sid=' . $drawn('eve 5')] + $PYTHON)[0], $at($store, '192.0.2.2', '/account', ['cookie' => 'sid=' . $drawn('eve 2')] + $PYTHON)[0]], ['plugin', 'plugin']);
+
+$store = new Memory($now);
+for ($visit = 0; $visit < 300; $visit++) {
+    $at($store, '203.0.113.7', '/', $CHROME, ['type' => 'text/html', 'cookies' => ["visit_$visit=" . $drawn("visit $visit") . '; HttpOnly']]);
+}
+check('names that a website makes up for every visitor are only so many', count($store->get('cookies')) <= 60, true);
+
+// A server that signs in itself, and asks for each of its customers.
+$store = $opened();
+$signsIn($store, '203.0.113.50', $PYTHON, 'a-server', '', ['cookies' => ['service=' . $drawn('service') . '; HttpOnly']]);
+foreach (['ana', 'luis'] as $who) {
+    $signsIn($store, '203.0.113.50', $PYTHON, $who, $drawn($who));
+    $at($store, '203.0.113.50', '/account', ['cookie' => 'service=' . $drawn('service') . '; sid=' . $drawn($who)] + $PYTHON, ['cookies' => ['sid=' . $drawn("$who next") . '; HttpOnly']]);
+}
+$hunts($store, '203.0.113.51', ['cookie' => 'sid=' . $drawn('ana next')] + $CHROME);
+check('what one of them did costs the others nothing', [$at($store, '192.0.2.50', '/account', ['cookie' => 'sid=' . $drawn('ana next')] + $APP)[0], $at($store, '192.0.2.51', '/account', ['cookie' => 'sid=' . $drawn('luis next')] + $APP)[0], $at($store, '192.0.2.52', '/account', ['cookie' => 'service=' . $drawn('service')] + $APP)[0]], ['plugin', 'website', 'website']);
+
+// ---- people who did nothing, beside somebody who did
+
+/** Whether each of some people is answered by the website, wherever they are. */
+$areIn = static function (Memory $store, array $all, array $more = []) use ($at): array {
+    static $from = 0;
+    return array_map(static function (array $headers) use ($at, $store, $more, &$from): bool {
+        $from++;
+        return $at($store, '192.0.' . (100 + intdiv($from, 250)) . '.' . (1 + $from % 250), '/account', $headers, [], $more)[0] === 'website';
+    }, $all);
+};
+$session = static function (string $who, string $more = '') use ($drawn): string {
+    return 'sid=' . $drawn($who) . ($more === '' ? '' : "; $more");
+};
+
+// A company's cookie comes with the session. Ana had hers before this was written down.
+$company = static function (string $which) use ($drawn): string {
+    return 'company=' . $drawn("company $which");
+};
+foreach ([false, true] as $isKnown) {
+    $store = $opened();
+    foreach (['f', 'g', 'h'] as $number => $which) {
+        $signsIn($store, "198.51.105.$number", $CHROME, "somebody-$which", '', ['cookies' => [$session("of $which") . '; HttpOnly', $company($which) . '; HttpOnly']]);
+    }
+    // One of them signs in once more: the session is another one then, and the company is not.
+    $isKnown && $signsIn($store, '198.51.105.0', ['cookie' => $session('of f', $company('f'))] + $CHROME, 'somebody-f', '', ['cookies' => [$session('of f again') . '; HttpOnly', $company('f') . '; HttpOnly']]);
+    $signsIn($store, '203.0.113.60', $PYTHON, 'carl', '', ['cookies' => [$session('carl') . '; HttpOnly', $company('acme') . '; HttpOnly']]);
+    [$clock, $told] = [$clock + 5, []];
+    $hunts($store, '203.0.113.60', ['cookie' => $session('carl', $company('acme'))] + $PYTHON);
+    check('other copies hear of him by his session, once it is known which of the two that is', array_values(array_unique(array_column($told, 'login'))), $isKnown ? [substr(hash('sha256', 'cantic-decoy-login:cd_logins:' . $drawn('carl')), 0, 16)] : []);
+    check('whoever has the same company as Carl is not him, signed in or not', $areIn($store, [['cookie' => $session('ana', $company('acme'))] + $CHROME, ['cookie' => $company('acme')] + $CHROME, ['cookie' => $session('carl', $company('acme'))] + $APP]), [true, true, false]);
+    $isKnown && check('and a company that he makes up helps him nothing', $areIn($store, [['cookie' => $session('carl', 'company=' . $drawn('made up'))] + $APP]), [false]);
+}
+
+// A website of which nobody sees by what it goes, that shows every second visitor another kind of its page.
+$store = $opened();
+foreach (['one', 'other', 'one'] as $number => $kind) {
+    $at($store, "198.51.106.$number", '/', $CHROME, ['type' => 'text/html', 'cookies' => $number === 2 ? [] : ['kind=' . $drawn("the $kind kind") . '; HttpOnly']]);
+}
+$kind = ['cookie' => 'kind=' . $drawn('the one kind')];
+$signsIn($store, '203.0.113.65', $kind + $PYTHON, 'eve', '', ['cookies' => []]);
+$hunts($store, '203.0.113.65', $kind + $PYTHON);
+check('nobody is held who is shown the same kind of a page', $areIn($store, [$kind + $CHROME, $kind + $APP]), [true, true]);
+
+// A cookie for the device stays when she signs in anew, after somebody had stolen what she showed. And her child has the same computer.
+$store = $opened();
+$device = 'device=' . $drawn('her computer');
+$signsIn($store, '203.0.113.61', $CHROME, 'ana', '', ['cookies' => [$session('ana 1') . '; HttpOnly', "$device; HttpOnly"]]);
+$clock += 5;
+$hunts($store, '192.0.2.61', ['cookie' => $session('ana 1', $device)] + $PYTHON);
+check('nobody can tell whose doing that was', $areIn($store, [['cookie' => $session('ana 1', $device)] + $CHROME]), [false]);
+$signsIn($store, '203.0.113.61', ['cookie' => $session('ana 1', $device)] + $CHROME, 'ana', '', ['cookies' => [$session('ana 2') . '; HttpOnly']]);
+check('she signs in anew, and the thief does not', $areIn($store, [['cookie' => $session('ana 2', $device)] + $CHROME, ['cookie' => $session('child', $device)] + $CHROME, ['cookie' => $session('ana 1', $device)] + $PYTHON]), [true, true, false]);
+
+// A token that is made from the name and the password: whoever has the account has the same, and it was written down when the first of them signed in.
+$store = $opened();
+$same = ['type' => 'application/json', 'text' => json_encode(['token' => $drawn('of the demo')]), 'cookies' => []];
+$isIt = ['authorization' => 'Bearer ' . $drawn('of the demo')];
+$signsIn($store, '203.0.113.62', $CHROME, 'demo', '', $same);
+$clock += 60;
+$signsIn($store, '203.0.113.63', $PYTHON, 'demo', '', $same);
+$hunts($store, '203.0.113.63', $isIt + $PYTHON);
+check('a demo that everybody may sign in to is nobody\'s own', $areIn($store, [$isIt + $CHROME, $isIt + $APP]), [true, true]);
+
+// An office with one browser, where the page shows a key of the shop's, and everybody has agreed to its cookies.
+$store = $opened();
+$beside = '_choices=' . $drawn('everybody agreed');
+$key = ['x-api-key' => $drawn('the key of the page')];
+foreach (['ana', 'luis'] as $who) {
+    $signsIn($store, '203.0.113.64', ['cookie' => $beside] + $key + $CHROME, $who, $drawn("$who there"));
+}
+$clock += 60;
+$signsIn($store, '203.0.113.64', ['cookie' => $beside] + $key + $CHROME, 'eve', $drawn('eve there'));
+$hunts($store, '203.0.113.64', ['cookie' => $session('eve there', $beside)] + $key + $CHROME);
+check('nobody pays for a colleague there', array_map(static function (string $who) use ($at, $store, $session, $beside, $key, $CHROME): string {
+    return $at($store, '203.0.113.64', '/account', ['cookie' => $session("$who there", $beside)] + $key + $CHROME)[0];
+}, ['ana', 'luis', 'eve']), ['website', 'website', 'plugin']);
+
+// Four tills of one shop with one account, in .NET, which says no name, and a front end with one customer who works through their orders.
+foreach (['' => 4, 'axios/1.7' => 1, 'Java/21' => 2] as $name => $tills) {
+    $store = $opened();
+    foreach (range(1, $tills) as $till) {
+        $signsIn($store, "203.0.114.$till", ['user-agent' => (string) $name], 'shop', $drawn("till $till"));
+    }
+    $got = [];
+    foreach (range(1, 32) as $order) {
+        $clock += 5;
+        $till = 1 + $order % $tills;
+        $got[] = $at($store, "203.0.114.$till", "/api/invoices/$order", ['cookie' => $session("till $till"), 'user-agent' => (string) $name])[0];
+    }
+    check("whoever works through their orders with \"$name\" is not stopped", array_unique($got), ['website']);
+}
+
+// ---- PHP's own sessions: nothing is handed out when somebody signs in, because they have it since they came
+
+$store = $opened();
+$isPhps = static function (Store $store) use ($now): void {
+    (new Maze($store, ['key' => 'cd_logins'], $now))->hasSessionsAs('PHPSESSID');
+};
+$isPhps($store);
+$before = $store->writes;
+$isPhps($store);
+check('that a website has PHP\'s sessions is written down once', $store->writes, $before);
+$hers = ['cookie' => 'PHPSESSID=' . $drawn('hers')] + $CHROME;
+$his = ['cookie' => 'PHPSESSID=' . $drawn('his')] + $CHROME;
+$signsIn($store, '203.0.113.8', $hers, 'ana', '', ['cookies' => []]);
+$signsIn($store, '203.0.113.8', $his, 'eve', '', ['cookies' => []]);
+$clock += 5;
+$hunts($store, '203.0.113.8', $his);
+check('whoever signed in with one and hunts is held by it from anywhere', [$at($store, '203.0.113.8', '/account', $his)[0], $at($store, '192.0.2.3', '/account', $his)[0]], ['plugin', 'plugin']);
+check('and whoever signed in beside them before is not', [$at($store, '203.0.113.8', '/account', $hers)[0], $at($store, '192.0.2.4', '/account', $hers)[0]], ['website', 'website']);
+check('nobody knows who that is who has only come now', $at($store, '203.0.113.8', '/account', ['cookie' => 'PHPSESSID=' . $drawn('new')] + $CHROME)[0], 'plugin');
+$guest = ['cookie' => 'PHPSESSID=' . $drawn('a guest')] + $CHROME;
+$hunts($store, '203.0.113.12', $guest);
+check('one that a guest has may have come to many, out of something that keeps pages: nobody is held by it', $at($store, '192.0.2.6', '/account', $guest)[0], 'website');
+$signsIn($store, '192.0.2.3', $his, 'eve', '', ['cookies' => []]);
+check('whoever signs in anew goes on with the same number: then nobody is known by it any more', [$at($store, '192.0.2.3', '/account', $his)[0], $at($store, '203.0.113.8', '/account', $his)[0]], ['website', 'plugin']);
+
+// ---- WordPress says itself since when somebody is signed in
+
+$store = $opened();
+$NAME = 'wordpress_logged_in_0a1b2c';
+$inWordPress = static function (string $who) use ($NAME, $drawn, $CHROME): array {
+    return ['cookie' => "$NAME=" . rawurlencode("$who|1811000000|" . $drawn("$who's token") . '|' . hash('sha256', $who))] + $CHROME;
+};
+$since = static function (?int $since) use ($NAME): array {
+    return ['kind' => 'wordpress', 'signIns' => [$NAME], 'signedInSince' => static function () use ($since): ?int {
+        return $since;
+    }];
+};
+$before = $store->writes;
+$signsIn($store, '203.0.113.9', $CHROME, 'ana', $drawn('any'), ['signingIn' => 'right'], $since(null));
+check('nothing is written of a person there', $store->writes, $before);
+$signsIn($store, '203.0.113.10', $PYTHON, 'max', $drawn('any'), ['signingIn' => 'right'], $since(null));
+check('and of a tool not what it is signed in with', preg_grep('/^(?:l-|cookies|fields)/', array_keys(array_diff_key($store->kept, $opened()->kept))), []);
+$clock += 10;
+$hunts($store, '203.0.113.9', $inWordPress('eve'), [], $since($clock - 100));
+$clock += 10;
+check('whoever hunted is held by it from anywhere', $at($store, '192.0.2.5', '/account', $inWordPress('eve'), [], $since($clock - 100))[0], 'plugin');
+check('Ana was signed in before that', $at($store, '203.0.113.9', '/account', $inWordPress('ana'), [], $since($clock - 100))[0], 'website');
+check('and Ben is since', $at($store, '203.0.113.9', '/account', $inWordPress('ben'), [], $since($clock - 1))[0], 'website');
+check('whoever is not signed in there may be the one who did it', $at($store, '203.0.113.9', '/', $CHROME, [], $since(null))[0], 'plugin');
+$clock += 20;
+$hunts($store, '203.0.113.9', $inWordPress('eve again'), [], $since($clock - 10));
+check('once somebody goes on who signed in there since, nobody more is let off for that', array_map(static function (string $who, int $at_) use ($at, $store, $inWordPress, $since): string {
+    return $at($store, '203.0.113.9', '/account', $inWordPress($who), [], $since($at_))[0];
+}, ['eve again', 'ben', 'dora', 'cleo'], [$clock - 10, $clock - 21, $clock, $clock + 1]), ['plugin', 'website', 'website', 'plugin']);
+check('and of one that is made up WordPress knows nothing', $at($store, '203.0.113.9', '/account', $inWordPress('made up'), [], $since(null))[0], 'plugin');
+$awaits = static function (array $headers, string $method = 'GET', string $from = '203.0.113.9') use ($store, $now, $aService, $since): bool {
+    $maze = new Maze($store, $since(null) + ['key' => 'cd_logins', 'connected' => true, 'send' => $aService, 'freshRules' => false], $now);
+    return $maze->awaitsWhose(new Request($method, '/account', $headers + ['host' => 'shop.example.com'], $from));
+};
+check('it is asked before the request is handled, where it matters', [$awaits($inWordPress('ana')), $awaits($inWordPress('ana'), 'POST'), $awaits($inWordPress('eve')), $awaits($CHROME)], [true, true, false, false]);
+// What a tool reads with one sign-in is counted together, wherever it comes from.
+$got = array_map(static function (int $time) use ($at, $store, $inWordPress, $PYTHON, $since, $clock): string {
+    return $at($store, "192.0.3.$time", "/api/invoices/$time", ['cookie' => $inWordPress('max')['cookie']] + $PYTHON, [], $since($clock))[0];
+}, range(0, 11));
+check('records are counted by the sign-in', array_count_values($got), ['website' => 10, 'plugin' => 2]);
+check('and not held against her browser', $at($store, '192.0.4.1', '/account', $inWordPress('max'), [], $since($clock))[0], 'website');
+// Whoever has signed in since is not known by a mark: that may be the next one at the same computer. WordPress says so once it is asked.
+$marked = $inWordPress('the next one');
+$marked['cookie'] .= '; ' . ($marks = new Marks('cd_logins'))->names()[0] . '=' . $marks->made($clock - 50, 'somebody');
+check('a mark says nothing of whoever signed in later', [$awaits($marked, 'GET', '192.0.4.9'), $awaits($inWordPress('the next one'), 'GET', '192.0.4.9'), $at($store, '192.0.4.2', '/', $marked, [], $since($clock - 20))[0], $at($store, '192.0.4.3', '/', $marked, [], $since($clock - 80))[0], $at($store, '192.0.4.4', '/', $marked, [], $since(null))[0]], [true, false, 'website', 'plugin', 'plugin']);
+// The rules know no address like wp-login.php, and WordPress has every browser show a cookie there before it takes a password.
+$there = $since(null) + ['isSignIn' => static function (Request $request): bool {
+    return $request->path === '/wp-login.php';
+}];
+$types = ['sent' => '{"log":"ana","pwd":"x"}', 'status' => 302];
+$tried = ['cookie' => 'wordpress_test_cookie=WP+Cookie+check'] + $CHROME;
+$hunts($store, '203.0.113.13', $CHROME, [], $there);
+check('where somebody with the same browser was caught, a sign-in gets through, and nothing else', [
+    $at($store, '203.0.113.13', '/wp-login.php', $tried, [], $there)[0], $at($store, '203.0.113.13', '/wp-comments-post.php', $tried, $types, $there)[0], $at($store, '203.0.113.13', '/wp-login.php', $tried, $types, $there)[0],
+], ['plugin', 'plugin', 'website']);
+check('with a mark as well', [$at($store, '192.0.4.4', '/', $marked, [], $there)[0], $at($store, '192.0.4.4', '/wp-comments-post.php', $marked, $types, $there)[0], $at($store, '192.0.4.4', '/wp-login.php', $marked, $types, $there)[0]], ['plugin', 'plugin', 'website']);
+// Whoever follows a list of pages that are gone is held for it, though they were signed in before.
+foreach (range(1, 45) as $page) {
+    $at($store, '203.0.113.11', "/list/page-$page-gone", $inWordPress('luis'), ['status' => 404, 'type' => 'text/html'], $since($clock - 1000));
+}
+check('nobody is let off for what was done with their own sign-in', [$at($store, '203.0.113.11', '/', $inWordPress('luis'), [], $since($clock - 1000))[0], $at($store, '203.0.113.11', '/', $inWordPress('eva'), [], $since($clock - 1000))[0]], ['plugin', 'website']);
+
+$store = $opened();
+$signsIn($store, '203.0.113.27', $PYTHON, 'max', $drawn('max there'));
+[$told, $got] = [[], []];
+foreach (range(1, 12) as $record) {
+    $got[] = $at($store, "192.0.5.$record", "/api/invoices/$record", ['cookie' => 'sid=' . $drawn('max there')] + $PYTHON)[0];
+}
+check('no other copy hears of what a tool only read: there it would be held against her browser', [array_count_values($got), array_column($told, 'login')], [['website' => 10, 'plugin' => 2], []]);
+
+// ---- the mark, and whom it is given to
+
+$isOurs = static function (string $line) use ($marks): bool {
+    return $line !== '' && $marks->read(explode('=', explode(';', $line)[0])[1]) !== null;
+};
+$visited = static function (Memory $store) use ($at, $CHROME, $drawn): void {
+    foreach (range(1, 5) as $number) {
+        $at($store, "198.51.102.$number", '/', $CHROME, ['type' => 'text/html', 'cookies' => ['visit=' . $drawn("visit of $number") . '; HttpOnly']]);
+    }
+};
+$store = $opened();
+$visited($store);
+$at($store, '203.0.113.20', $CLIMBS[0], ['cookie' => $its = 'visit=' . $drawn('visit its')] + $PYTHON);
+$line = $at($store, '203.0.113.20', '/', ['cookie' => $its] + $PYTHON)[1];
+check('it is one of ours', $isOurs($line), true);
+$mark = explode(';', $line)[0];
+check('and by that it is known from anywhere, by any name', $areIn($store, [['cookie' => $mark] + $APP, ['cookie' => "$its; $mark"] + $CHROME]), [false, false]);
+check('a cookie of the website\'s says nothing: something on the way may have handed it to many', $areIn($store, [['cookie' => $its] + $APP, ['cookie' => $its] + $CHROME]), [true, true]);
+check('no other copy hears of either', array_filter($told, static function (array $one) use ($mark): bool {
+    return isset($one['mark']) || strpos((string) json_encode($one), explode('=', $mark)[1]) !== false;
+}), []);
+
+// In an office with one browser it is given to whoever did it.
+$store = $opened();
+$visited($store);
+[$hers, $his] = [['cookie' => 'visit=' . $drawn('visit hers')] + $CHROME, ['cookie' => 'visit=' . $drawn('visit his')] + $CHROME];
+$hunts($store, '203.0.113.21', $his);
+check('guests beside them are given none', [$at($store, '203.0.113.21', '/', $hers), $at($store, '203.0.113.21', '/', $CHROME)], [['plugin', ''], ['plugin', '']]);
+check('whoever shows what only they have is', $isOurs($at($store, '203.0.113.21', '/', $his)[1]), true);
+foreach (['kind' => 'which every second visitor has', 'company' => 'who works for the same company, and is signed out'] as $called => $who) {
+    $store = $opened();
+    foreach (range(1, 4) as $number) {
+        $called === 'kind' ? $number < 3 && $at($store, "198.51.107.$number", '/', $CHROME, ['type' => 'text/html', 'cookies' => ["kind={$drawn("kind $number")}; HttpOnly"]])
+            : $signsIn($store, "198.51.107.$number", $CHROME, "somebody-$number", '', ['cookies' => [$session("of $number") . '; HttpOnly', "company={$drawn("company $number")}; HttpOnly"]]);
+    }
+    $theirs = "$called={$drawn("$called 1")}";
+    $hunts($store, '203.0.113.26', ['cookie' => ($called === 'kind' ? '' : $session('of 1') . '; ') . $theirs] + $CHROME);
+    check("somebody beside them is given none $who", $at($store, '203.0.113.26', '/', ['cookie' => $theirs] + $CHROME), ['plugin', '']);
+}
+$store = $opened();
+$hunts($store, '203.0.113.22', $CHROME);
+check('and whoever shows nothing is with the answer to what they do', [$at($store, '203.0.113.22', '/', $CHROME)[1], $isOurs($at($store, '203.0.113.22', '/x?file=..%2F..%2F..%2Fetc%2Fshadow', $CHROME)[1])], ['', true]);
+
+$store = $opened();
+$at($store, '203.0.113.23', $CLIMBS[0], $PYTHON);
+$mark = explode(';', $at($store, '203.0.113.23', '/', $PYTHON)[1])[0];
+$shut = '';
+foreach (range(1, 8) as $number) {
+    $clock += 1800;
+    $shut .= $at($store, "198.51.103.$number", '/', ['cookie' => $mark, 'user-agent' => "{$CHROME['user-agent']} v$number"] + $CHROME)[0] === 'plugin' ? 'x' : '.';
+}
+check('once it comes to many, though one by one, it is worth nothing, and everybody is let go', [$shut, $at($store, '198.51.103.1', '/', ['cookie' => $mark, 'user-agent' => "{$CHROME['user-agent']} v1"] + $CHROME)[0]], ['xxx.....', 'website']);
+$at($store, '203.0.113.24', $CLIMBS[0], $PYTHON);
+check('and for a day there is no other', $at($store, '203.0.113.24', '/', $PYTHON)[1], '');
+$pack = ['logins' => null];
+$store = $opened();
+$signsIn($store, '203.0.113.25', $PYTHON, 'eve', $drawn('eve'));
+$told = [];
+$hunts($store, '203.0.113.25', ['cookie' => $session('eve')] + $PYTHON);
+check('an older service is told nothing that it does not know', [count($told) > 0, array_filter($told, static function (array $one): bool {
+    return isset($one['login']);
+})], [true, []]);
+$pack = [];
+
+// ---- letting go, and what other copies of the plugin know
+
+$eve = ['cookie' => 'sid=' . $drawn('eve')] + $PYTHON;
+$caught = static function () use ($opened, $signsIn, $hunts, $PYTHON, $drawn, $eve): Memory {
+    $store = $opened();
+    $signsIn($store, '203.0.113.30', $PYTHON, 'eve', $drawn('eve'));
+    $hunts($store, '203.0.113.30', $eve);
+    return $store;
+};
+$told = [];
+$store = $caught();
+check('a sign-in is told by a name of the plugin\'s own', array_values(array_unique(array_column($told, 'login'))), [substr(hash('sha256', 'cantic-decoy-login:cd_logins:' . $drawn('eve')), 0, 16)]);
+check('and never what it is', strpos((string) json_encode($told), $drawn('eve')), false);
+$at($store, '192.0.2.30', '/', $eve);
+check('of whoever is known by nothing else no address is named', [end($told)['visitor'], end($told)['address'], end($told)['tripped']], ['', '', ['marked']]);
+check('the owner lets everybody go on the website itself', $at($store, '192.0.2.31', '/', $eve, [], ['pardonedAt' => $clock + 1])[0], 'website');
+$pack = ['letGo' => $clock + 1];
+$clock += 61;
+$at($store, '198.51.100.9', '/', $CHROME);
+check('or on their private page', $at($store, '192.0.2.32', '/', $eve)[0], 'website');
+$pack = [];
+$store = $caught();
+$pack = ['watch' => true];
+$clock += 61;
+$at($store, '198.51.100.9', '/', $CHROME);
+check('and nobody is held while it only watches', $at($store, '192.0.2.33', '/', $eve)[0], 'website');
+$pack = ['logins' => [substr(hash('sha256', 'cantic-decoy-login:cd_logins:' . $drawn('max')), 0, 16), substr(hash('sha256', 'cantic-decoy-login:cd_logins:' . $drawn('number')), 0, 16)]];
+$store = $opened();
+check('whom another copy holds is held here by what they show', $areIn($store, [['cookie' => $session('max')] + $CHROME, ['cookie' => $session('ana')] + $CHROME, ['cookie' => $session('number')] + $CHROME]), [false, true, false]);
+$clock += 5;
+$signsIn($store, '192.0.2.35', ['cookie' => $session('number')] + $CHROME, 'ana', '', ['cookies' => []]);
+check('until they have signed in anew here, and go on with the same number', $areIn($store, [['cookie' => $session('number')] + $CHROME]), [true]);
+$pack = [];
+$clock += 61;
+$at($store, '198.51.100.9', '/', $CHROME);
+check('or until it is let go there', $at($store, '192.0.2.37', '/', ['cookie' => 'sid=' . $drawn('max')] + $CHROME)[0], 'website');
+
+// ---- everything within one second
+
+$store = $opened();
+$signsIn($store, '203.0.113.47', $CHROME, 'eve', $drawn('eve there'));
+$hunts($store, '203.0.113.47', ['cookie' => 'sid=' . $drawn('eve there')] + $CHROME);
+foreach (['ben there', 'eve once more'] as $who) {
+    $signsIn($store, '203.0.113.47', $CHROME, explode(' ', $who)[0], $drawn($who));
+}
+$hunts($store, '203.0.113.47', ['cookie' => 'sid=' . $drawn('eve once more')] + $CHROME);
+$clock++;
+$signsIn($store, '192.0.2.47', $APP, 'cleo', $drawn('cleo at home'));
+check('whoever signed in within the second when nobody more was let off stays in, and nobody after it', array_map(static function (string $who) use ($at, $store, $drawn, $CHROME): string {
+    return $at($store, '203.0.113.47', '/', ['cookie' => 'sid=' . $drawn($who)] + $CHROME)[0];
+}, ['eve there', 'eve once more', 'ben there', 'cleo at home']), ['plugin', 'plugin', 'website', 'plugin']);
+
+// ---- guessing, where the website says with a page that a password was wrong, or sends whoever typed it back (Signed.php)
+
+$FORM = '<form method="post"><input name="email"><input name="password" type="password"></form>';
+/** How three websites answer: an address, a wrong password and a right one. */
+$SITES = [
+    'the page again' => ['/login.php', ['type' => 'text/html', 'text' => "<p>Wrong</p>$FORM"], ['type' => 'text/html', 'text' => '<h1>Hello</h1>']],
+    'the way back' => ['/session', ['status' => 302, 'to' => '/session/new'], ['status' => 302, 'to' => '/']],
+    'in words' => ['/api/login', ['text' => '{"success":false}'], ['text' => '{"success":true}']],
+];
+foreach ($SITES as $what => [$address, $wrong, $right]) {
+    $store = $opened();
+    $who = [];
+    foreach (range(1, 14) as $guess) {
+        $who[] = $at($store, '203.0.113.70', $address, $PYTHON, $wrong + ['sent' => "email=ana&password=guess-$guess"])[0];
+    }
+    check("$what: a script is stopped after ten wrong passwords", array_count_values($who), ['website' => 10, 'plugin' => 4]);
+    $store = $opened();
+    $who = [];
+    foreach (range(1, 40) as $person) {
+        // A front end signs in a whole company, and one in four mistypes their password first.
+        foreach ($person % 4 === 0 ? [$wrong, $right] : [$right] as $says) {
+            $who[] = $at($store, '203.0.113.71', $address, ['user-agent' => 'axios/1.7.9'], $says + ['sent' => "email=person-$person&password=" . ($says === $wrong ? 'mistyped' : 'right') . "-$person"])[0];
+        }
+    }
+    check("$what: a company behind one front end signs in as ever", array_count_values($who), ['website' => 50]);
+    $store = $opened();
+    $who = [];
+    foreach (range(1, 40) as $time) {
+        $who[] = $at($store, '203.0.113.72', $address, $PYTHON, $wrong + ['sent' => "email=ana&password=of-last-year&_token=$time"])[0];
+    }
+    check("$what: an old password that is tried again and again is one", array_count_values($who), ['website' => 40]);
+    $PAGE = ['type' => 'text/html', 'text' => '<h1>About us</h1>'];
+    $store = $opened();
+    $who = [];
+    foreach (range(1, 14) as $guess) {
+        // They look around, and have a name of their own here.
+        foreach (["/about-$guess", '/help'] as $page) {
+            $at($store, '203.0.113.73', $page, $PYTHON, $PAGE);
+        }
+        $guess % 5 === 0 && $at($store, '203.0.113.73', $address, $PYTHON, $right + ['sent' => 'email=mallory&password=right']);
+        $who[] = $at($store, '203.0.113.73', $address, $PYTHON, $wrong + ['sent' => "email=ana&password=guess-$guess"])[0];
+    }
+    check("$what: a script that looks around, and signs in with a name of its own in between, is stopped after ten as well", array_count_values($who), ['website' => 10, 'plugin' => 4]);
+}
+// Whoever guesses may do it through the website's own front end. That one asks for data, and never for a page.
+$store = $opened();
+foreach (['products', 'categories', 'banner'] as $what) {
+    $at($store, '203.0.113.74', "/api/$what", ['user-agent' => 'axios/1.7.9']);
+}
+$who = [];
+foreach (range(1, 60) as $guess) {
+    $who[] = $at($store, '203.0.113.74', '/api/login', ['user-agent' => 'axios/1.7.9'], ['status' => 401, 'sent' => "email=ana&password=guess-$guess"])[0];
+}
+check('a front end that somebody guesses through is never locked out', array_count_values($who), ['website' => 60]);
+// A school's website knows nobody for a while: everybody in class has the same browser, and is told that they are wrong.
+$store = $opened();
+$who = [];
+foreach (range(1, 60) as $try) {
+    $at($store, '203.0.113.75', '/news', $CHROME, ['type' => 'text/html', 'text' => '<h1>News</h1>']);
+    $at($store, '203.0.113.75', '/timetable', $CHROME, ['type' => 'text/html', 'text' => '<h1>Monday</h1>']);
+    $who[] = $at($store, '203.0.113.75', '/login', $CHROME, ['status' => 401, 'sent' => 'user=pupil-' . $try % 34 . "&password=theirs-$try"])[0];
+}
+check('a class whose website knows nobody for a while is not locked out', array_count_values($who), ['website' => 60]);
+
+// ---- a browser that another copy holds for more than this one does
+
+$store = $opened();
+foreach (range(1, 45) as $page) {
+    $at($store, '203.0.113.48', "/list/page-$page-gone", $CHROME, ['status' => 404, 'type' => 'text/html']);
+}
+$name = substr(hash('sha256', "cantic-decoy-visitor:cd_logins:203.0.113.48\n{$CHROME['user-agent']}\nbrowser"), 0, 16);
+$may = [];
+foreach ([[], [$name]] as $light) {
+    $pack = ['held' => [$name], 'light' => $light];
+    $clock += 61;
+    $at($store, '198.51.100.9', '/', $CHROME);
+    $may[] = $signsIn($store, '203.0.113.48', $CHROME, 'luis', $drawn('luis there'));
+}
+$pack = [];
+check('nobody here knows what was shown to the other copy: a colleague may sign in only where that one holds it for no more', $may, ['plugin', 'website']);
+
+// ---- what an older version of the plugin wrote down
+
+$store = $opened();
+$signsIn($store, '203.0.113.40', $CHROME, 'ana', $drawn('ana'));
+$clock += 5;
+$name = substr(hash('sha256', "cantic-decoy-visitor:cd_logins:203.0.113.40\n{$CHROME['user-agent']}\nbrowser"), 0, 16);
+$store->put("h-$name", ['to' => $clock + 3600, 'since' => $clock, 'began' => $clock, 'light' => false, 'shown' => []], 3600);
+$clock += 5;
+check('of whom an older version held nobody knows what they showed: whoever is beside them is held as before', $at($store, '203.0.113.40', '/', ['cookie' => 'sid=' . $drawn('ana')] + $CHROME)[0], 'plugin');
+$hunts($store, '203.0.113.40', $CHROME);
+check('also once it goes on', $at($store, '203.0.113.40', '/', ['cookie' => 'sid=' . $drawn('ana')] + $CHROME)[0], 'plugin');
+$clock = 0;

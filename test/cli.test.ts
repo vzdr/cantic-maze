@@ -10,7 +10,7 @@ import { asOneLine, copyAt, main, parse, setEnv, specAt, type Surroundings, USAG
 import { inStyle } from "../src/code.js";
 import { DEFAULT_ENDPOINT, VERSION } from "../src/core.js";
 import { ignores } from "../src/folders.js";
-import { numberOf } from "../src/keys.js";
+import { keysOfMany, numberOf } from "../src/keys.js";
 import { detect } from "../src/project.js";
 import { patternOf, whereOf } from "../src/where.js";
 import * as wiring from "../src/wiring.js";
@@ -89,6 +89,7 @@ function surroundings(cwd: string, endpoint = DEFAULT_ENDPOINT): Fake {
         node: "24.1.0",
         waited: [],
         wait: async (ms) => void fake.waited.push(ms),
+        stay: async () => undefined,
         calls: [],
         ran: [],
         connected: false,
@@ -185,7 +186,7 @@ describe("reading the command line", () => {
     it("says so when it is given something it does not know", () => {
         expect(() => parse(["init", "--force"])).toThrow("unknown option --force");
         expect(() => parse(["init", "--key"])).toThrow("--key needs a value");
-        expect(() => parse(["init", "a.com", "b.com"])).toThrow('unexpected "b.com"');
+        expect(() => parse(["check", "a.com", "b.com"])).toThrow('unexpected "b.com"');
     });
 });
 
@@ -208,7 +209,7 @@ describe("working out what kind of website a folder holds", () => {
         expect(() => detect(project({}))).toThrow("There is no website in ");
         // It is the right folder for all it knows: what this is for, and what there is for any other website.
         expect(() => detect(project({ "manage.py": "", "shop/settings.py": "" }))).toThrow(
-            /^There is no website in \S+ that is known here\. Run it in the folder with your website's code, whatever language that is in\.\nWordPress and PHP have a plugin of their own: https:\/\/maze\.cantic\.ai\nIf your website's code is somewhere else, this says how to put the plugin in front of it:\n  npx @cantic\/maze@latest yourwebsite\.com --in-front$/,
+            /^There is no website in \S+ that is known here\. Run it in the folder with your website's code, whatever language that is in\.\nTo see it at work on this computer first, with nothing to set up:\n  npx @cantic\/maze@latest demo\nWordPress and PHP have a plugin of their own: https:\/\/maze\.cantic\.ai\nIf your website's code is somewhere else, this says how to put the plugin in front of it:\n  npx @cantic\/maze@latest yourwebsite\.com --in-front$/,
         );
         // Many a website in another language has the part that visitors see beside it.
         for (const files of [{ "manage.py": "" }, { "package.json": JSON.stringify({ private: true }), Gemfile: "" }] as Record<string, string>[]) {
@@ -1051,7 +1052,9 @@ describe("a website on any other server in Node.js", () => {
         const said = around.lines.join("\n");
         expect(said).toContain(`Added the plugin to ${path.join("src", "main.ts")}.`);
         // The line goes wherever the code goes: how the website is started stays as it is, in its scripts and at its host.
-        expect([file(dir, "package.json"), file(dir, "Dockerfile")]).toEqual([files["package.json"], files.Dockerfile]);
+        expect([file(dir, "package.json"), file(dir, "Dockerfile")]).toEqual([files["package.json"].replace(/\n\}$/, `,\n  "cantic": { "site": "${NUMBER}" }\n}`), files.Dockerfile]);
+        // By that number it gets its key by itself: there is none to set.
+        expect(said).not.toContain("CANTIC_SITE_KEY");
         expect(said).not.toContain("--import");
         expect(said).not.toContain("Dockerfile");
         expect(around.calls.at(-1)).toMatchObject({ method: "GET", isInstalled: true });
@@ -1157,8 +1160,22 @@ describe("a website on any other server in Node.js", () => {
         expect(await said({ astro: "7", "@astrojs/node": "11" }, { "astro.config.mjs": "export default { adapter: node() };\n" })).toContain(`Have Node load the plugin before your code. ${NEEDS}\n       node --import @cantic/maze/start dist/server/entry.mjs\n`);
         const worker = await said({ hono: "5", wrangler: "4" });
         expect(worker).toContain("  1. Because this is not a kind of website the installer sets up by itself yet, nothing was edited. Where your Worker is the website itself, put the plugin around its answers, in place of export default app:\n       import { withMaze } from \"@cantic/maze/cloudflare\";\n");
-        expect(worker).toContain("npx wrangler secret put CANTIC_SITE_KEY");
         expect(worker).not.toContain("--import");
+    });
+
+    it("is shown its key where it is a Cloudflare Worker, which nobody can hand one to, and what Cloudflare's free plan does to a website", async () => {
+        for (const files of [{}, { "wrangler.toml": "" }, { "wrangler.jsonc": "{}" }] as Record<string, string>[]) {
+            const dir = project({ "package.json": manifest({ dev: "wrangler dev" }, { hono: "5" }, { devDependencies: { wrangler: "4" } }), ...files });
+            const around = surroundings(dir);
+            expect(await main(["shop.acme-store.com"], around)).toBe(0);
+            const all = around.lines.join("\n");
+            expect(all).toContain(`npx wrangler secret put CANTIC_SITE_KEY\n     and paste this when it asks:\n       ${KEY}\n`);
+            expect(all).not.toContain("there is no key to set");
+            expect(all).toContain("100,000 requests a day");
+            expect(all).toContain("Fail open");
+            // A number says nothing to a Worker, and there is none in its code.
+            expect(file(dir, "package.json")).not.toContain("cantic");
+        }
     });
 
     it("is told the lines of Express where it is one, and its file cannot be picked out", async () => {
@@ -1182,9 +1199,11 @@ describe("a website on any other server in Node.js", () => {
         const around = surroundings(dir);
         await main(["shop.acme-store.com"], around);
         const command = (bin: string) => `node --import=@cantic/maze/start ./node_modules/@react-router/serve/${bin} ./build/server/index.js`;
-        const now = (bin: string) => files["package.json"].replace(start, command(bin));
+        const now = (bin: string) => files["package.json"].replace(start, command(bin)).replace(/ \}\n$/, `, "cantic": { "site": "${NUMBER}" } }\n`);
         expect(file(dir, "package.json")).toBe(now("bin.js"));
         expect(around.lines.join("\n")).toContain('Changed package.json: "start" loads the plugin before the server.');
+        // It gets its key by itself, like any server.
+        expect(around.lines.join("\n")).not.toContain("CANTIC_SITE_KEY");
         expect(around.lines.join("\n")).toContain(`  1. Have your website started by "start" of your package.json, or like this. ${NEEDS}\n       ${command("bin.js")}\n`);
         fs.writeFileSync(path.join(dir, "node_modules/@react-router/serve/package.json"), serve("bin.cjs"));
         await main(["update"], surroundings(dir));
@@ -2901,6 +2920,158 @@ describe("a website whose code says which one it is", () => {
     });
 });
 
+describe("a website where the plugin is to guard by itself", () => {
+    const EXPRESS = { "package.json": pkg({ express: "5" }), "server.js": 'const express = require("express");\nconst app = express();\napp.listen(80);\n' };
+    const NEXT = { "package.json": pkg({ next: "16.5.3" }), "app/layout.js": "export default function Root({ children }) {\n    return (\n        <html>\n            <body>{children}</body>\n        </html>\n    );\n}\n" };
+
+    it("is set up with one word: nobody is signed up, no key is kept, and the maze service is asked nothing", async () => {
+        const dir = project(EXPRESS);
+        const around = surroundings(dir);
+        expect(await main(["alone"], around)).toBe(0);
+        expect(JSON.parse(file(dir, "package.json"))).toMatchObject({ cantic: { site: "cs_alone" } });
+        expect(file(dir, "server.js")).toContain("app.use(mazeNode());");
+        expect([around.calls, around.opened, fs.existsSync(path.join(dir, ".env")), fs.existsSync(around.home)]).toEqual([[], [], false, false]);
+        const said = around.lines.join("\n");
+        expect(said).toContain("Nobody was signed up, and nothing is ever sent to us or to anybody else.");
+        expect(said).toContain("stands in your website's own log");
+        expect(said).toContain("CANTIC_TRUST_PROXY=1");
+        expect(said).not.toMatch(/Signed up|private page says|key/);
+    });
+
+    it("gets nothing on Next.js that only a maze needs", async () => {
+        const dir = project(NEXT);
+        const around = surroundings(dir);
+        expect(await main(["alone"], around)).toBe(0);
+        expect(file(dir, "proxy.js")).toContain('mazeProxy({ site: "cs_alone" })');
+        expect(file(dir, "app/layout.js")).toBe(NEXT["app/layout.js"]);
+        expect(fs.readdirSync(path.join(dir, "app"))).toEqual(["layout.js"]);
+        expect(around.calls).toEqual([]);
+    });
+
+    const WORKER = { "package.json": pkg({ hono: "4" }, { devDependencies: { wrangler: "4" } }) };
+
+    it("is told what to set where many copies of it run, with a text that nobody can guess and that is another one every time", async () => {
+        const texts = new Set<string>();
+        for (const files of [{ ...NEXT, "vercel.json": "{}" }, WORKER, WORKER]) {
+            const around = surroundings(project(files as Record<string, string>));
+            expect(await main(["alone"], around)).toBe(0);
+            const said = around.lines.join("\n");
+            texts.add(/CANTIC_SITE_KEY[=\s][^]*?\b(alone:[0-9a-f]{32})\n/.exec(`${said}\n`)?.[1] ?? "none");
+            expect(said).toContain("Keep it to yourself, like a password");
+        }
+        expect(texts.size).toBe(3);
+        expect(texts.has("none")).toBe(false);
+    });
+
+    it("is told to say it where it runs, when the plugin was put in by hand and nothing here says it", async () => {
+        const own = 'import { mazeFirst } from "@cantic/maze/next";\n\nexport default mazeFirst(async () => undefined);\nexport const config = { matcher: ["/:path*"] };\n';
+        const dir = project({ ...NEXT, "proxy.js": own });
+        const around = surroundings(dir);
+        expect(await main(["alone"], around)).toBe(0);
+        expect(file(dir, "proxy.js")).toBe(own);
+        expect(around.lines.join("\n")).toMatch(/set this\. Without it nothing changes[^\n]*\n\s+CANTIC_SITE_KEY=alone\n/);
+        // Where it does say it, nobody has to.
+        const plain = surroundings(project(NEXT));
+        await main(["alone"], plain);
+        expect(plain.lines.join("\n")).not.toContain("CANTIC_SITE_KEY=alone\n");
+    });
+
+    it("whose key is still set somewhere is no website that guards by itself, and is told so", async () => {
+        const dir = project({ ...EXPRESS, ".env": `CANTIC_SITE_KEY=${KEY}\n` });
+        const around = surroundings(dir);
+        await main(["alone"], around);
+        expect(around.lines.join("\n")).toContain("a key that is set comes first");
+        const again = surroundings(dir);
+        await main(["update"], again);
+        expect(again.lines.join("\n")).toContain("a key that is set comes first");
+        const asked = surroundings(dir);
+        await main(["check"], asked);
+        expect(asked.lines[0]).toContain("a key is set in .env all the same. What is set comes first.");
+        expect(asked.calls.length).toBeGreaterThan(0);
+    });
+
+    it("keeps its owner's own text behind the word when it is brought up to date", async () => {
+        const dir = project({ ...EXPRESS, "package.json": pkg({ express: "5" }, { cantic: { site: "cs_alone:a-text-of-theirs" } }) });
+        for (const argv of [["alone"], ["update"]]) {
+            await main(argv, surroundings(dir));
+            expect(JSON.parse(file(dir, "package.json"))).toMatchObject({ cantic: { site: "cs_alone:a-text-of-theirs" } });
+        }
+        await main(["remove"], surroundings(dir));
+        expect(file(dir, "package.json")).not.toContain("cantic");
+    });
+
+    it("as a Worker is told no more that it guards by itself once it was signed up", async () => {
+        const dir = project(WORKER as Record<string, string>);
+        await main(["alone"], surroundings(dir));
+        expect(file(dir, "package.json")).toContain("cs_alone");
+        const around = surroundings(dir);
+        await main(["shop.acme-store.com"], around);
+        expect(file(dir, "package.json")).not.toContain("cs_alone");
+        expect(around.lines.join("\n")).toContain("If you set CANTIC_SITE_KEY=alone where your website runs, take it out there.");
+    });
+
+    it("goes on guarding by itself when it is brought up to date, by either command", async () => {
+        const dir = project(EXPRESS);
+        await main(["alone"], surroundings(dir));
+        const before = file(dir, "package.json");
+        for (const argv of [["update"], []]) {
+            const around = surroundings(dir);
+            expect(await main(argv, around)).toBe(0);
+            expect([file(dir, "package.json"), around.calls]).toEqual([before, []]);
+            expect(around.lines.join("\n")).toContain("It goes on guarding by itself, as before.");
+        }
+    });
+
+    it("has nothing to say when it is asked how it is, and says where to look", async () => {
+        const dir = project(EXPRESS);
+        await main(["alone"], surroundings(dir));
+        const around = surroundings(dir);
+        expect(await main(["check"], around)).toBe(0);
+        expect([around.calls, around.lines]).toEqual([[], [expect.stringContaining("This website guards by itself.")]]);
+    });
+
+    it("can be signed up later, and the other way round", async () => {
+        const dir = project(EXPRESS);
+        await main(["alone"], surroundings(dir));
+        expect(await main(["shop.acme-store.com"], surroundings(dir))).toBe(0);
+        expect(JSON.parse(file(dir, "package.json"))).toMatchObject({ cantic: { site: NUMBER } });
+        const around = surroundings(dir);
+        expect(await main(["alone"], around)).toBe(0);
+        expect(JSON.parse(file(dir, "package.json"))).toMatchObject({ cantic: { site: "cs_alone" } });
+        expect(around.lines.join("\n")).toContain("Take CANTIC_SITE_KEY out where it runs");
+        expect(around.calls).toEqual([]);
+    });
+
+    it("is taken out to the letter, with no word of a private page", async () => {
+        for (const files of [EXPRESS, NEXT]) {
+            const dir = project(files);
+            await main(["alone", "--no-install"], surroundings(dir));
+            const around = surroundings(dir);
+            expect(await main(["remove"], around)).toBe(0);
+            for (const [name, content] of Object.entries(files)) {
+                expect(file(dir, name), name).toBe(content);
+            }
+            expect(around.lines.join("\n")).not.toContain("private page");
+        }
+    });
+
+    it("shows what it would do, and does nothing", async () => {
+        const dir = project(EXPRESS);
+        const around = surroundings(dir);
+        expect(await main(["alone", "--dry-run"], around)).toBe(0);
+        expect([file(dir, "package.json"), file(dir, "server.js"), around.calls, around.ran]).toEqual([EXPRESS["package.json"], EXPRESS["server.js"], [], []]);
+        expect(around.lines.join("\n")).toContain("cs_alone");
+    });
+
+    it("takes no key, no service and no address with it: each of them would mean something else", () => {
+        for (const argv of [["alone", "--key", KEY], ["alone", "--endpoint", "https://maze.test"], ["--key", KEY, "alone"], ["alone", "shop.acme-store.com"]]) {
+            expect(() => parse(argv), argv.join(" ")).toThrow();
+        }
+        expect(parse(["alone"])).toMatchObject({ command: "init", isAlone: true, site: "" });
+        expect(parse(["shop.acme-store.com"])).toMatchObject({ isAlone: false });
+    });
+});
+
 describe("the private pages that were kept on this computer", () => {
     it("are still opened from where they were kept when the plugin had another name, and go along with the next one", async () => {
         const dir = project({ "package.json": pkg({ next: "16.0.0" }), "app/layout.tsx": LAYOUT });
@@ -3167,5 +3338,109 @@ describe("a website that has the plugin by its earlier name", () => {
         for (const part of ["Change proxy.", "Change app/layout.tsx", "Rename app/decoy-tunnels.", "npm uninstall @cantic/decoy", "Nothing was changed."]) {
             expect(said).toContain(part);
         }
+    });
+});
+
+describe("one Cloudflare Worker in front of several websites", () => {
+    const [ANA, BEN, UAT] = ["www.ana.example", "shop.ben.example", "uat.ben.example"];
+    const manifest = (scripts: Record<string, string>, dependencies: Record<string, string>, more = {}) => JSON.stringify({ name: "shop", scripts, dependencies, ...more }, null, 2);
+    /** A service that gives each website its own key and page, and a folder with a Worker in it. */
+    function worker(dir = project({ "package.json": manifest({ dev: "wrangler dev" }, {}, { devDependencies: { wrangler: "4" } }), "wrangler.jsonc": "{}" })) {
+        const around = surroundings(dir);
+        const theirs = around.fetch;
+        const [asked, state] = [[] as string[], { most: 99, connected: true }];
+        around.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+            const url = String(input);
+            if (url.endsWith("/v1/sites")) {
+                const { site } = JSON.parse(String(init?.body)) as { site: string };
+                asked.push(site);
+                const name = site.replace(/^https?:\/\//, "");
+                return asked.length > state.most
+                    ? Response.json({ error: "Too many websites were added from your address. Try again in an hour." }, { status: 429 })
+                    : Response.json({ site: `https://${name}`, siteKey: `cd_${name.replace(/\W/g, "")}`, ownerUrl: `${DEFAULT_ENDPOINT}/s/co_${name.replace(/\W/g, "")}`, endpoint: DEFAULT_ENDPOINT, package: "@cantic/maze" });
+            }
+            if (url.endsWith("/v1/check")) {
+                const key = new Headers(init?.headers).get("authorization")?.replace("Bearer ", "");
+                return Response.json({ connected: state.connected || key !== "cd_shopbenexample", building: false, entrances: 9, mode: "active", unguarded: [] });
+            }
+            return theirs(input, init);
+        }) as typeof fetch;
+        return { dir, around, asked, state, said: () => around.lines.join("\n") };
+    }
+
+    it("is set up with one line, and is given all keys at once", async () => {
+        const { dir, around, asked, said } = worker();
+        expect(await main([ANA, BEN, `https://${UAT}/`, ANA], around)).toBe(0);
+        expect(asked, "each once").toEqual([ANA, BEN, `https://${UAT}/`]);
+        expect(said()).toContain(`npx wrangler secret put CANTIC_SITE_KEY\n     and paste this one line when it asks:\n       ${ANA}=cd_wwwanaexample,${BEN}=cd_shopbenexample,${UAT}=cd_uatbenexample\n`);
+        expect(said()).toContain(`${ANA}/*, ${BEN}/*, ${UAT}/*`);
+        expect(said()).toContain("Fail open");
+        expect(said()).toContain(`  ${ANA}   ${DEFAULT_ENDPOINT}/s/co_wwwanaexample\n  ${BEN}  ${DEFAULT_ENDPOINT}/s/co_shopbenexample`);
+        expect(around.ran.map(({ args }) => args.join(" ")).join()).toContain(`@cantic/maze@${VERSION}`);
+        // No key goes into a file of the Worker's: folders are copied, and shared.
+        expect(fs.existsSync(path.join(dir, ".env"))).toBe(false);
+        expect(file(dir, "package.json")).not.toContain("cd_");
+        // What the Worker is given is what it can read.
+        const line = /asks:\n {7}(\S+)/.exec(said())?.[1] ?? "";
+        expect([...(keysOfMany(line)?.entries() ?? [])]).toEqual([
+            [ANA, "cd_wwwanaexample"],
+            [BEN, "cd_shopbenexample"],
+            [UAT, "cd_uatbenexample"],
+        ]);
+    });
+
+    it("keeps the keys there are when one more website is added, and says of each how it is", async () => {
+        const { around, asked, state, said } = worker();
+        await main([ANA, BEN], around);
+        around.lines.length = 0;
+        expect(await main([ANA, BEN, UAT], around)).toBe(0);
+        expect(asked).toEqual([ANA, BEN, UAT]);
+        expect(said()).toContain(`${ANA} is signed up already, and keeps its key.`);
+        expect(said()).toContain(`${ANA}=cd_wwwanaexample,${BEN}=cd_shopbenexample,${UAT}=cd_uatbenexample`);
+
+        around.lines.length = 0;
+        expect(await main(["check"], around)).toBe(0);
+        expect(around.lines.filter((line) => line.startsWith("\n"))).toEqual([ANA, BEN, UAT].map((name) => `\n${name}`));
+        around.lines.length = 0;
+        state.connected = false;
+        expect(await main(["check"], around), "one of them is not").toBe(2);
+        expect(said()).toContain(`${BEN}\nNot connected yet.`);
+
+        // All pages are opened once, and that browser knows them from then on.
+        expect(await main(["open"], around)).toBe(0);
+        expect(around.opened).toEqual([ANA, BEN, UAT].map((name) => `${DEFAULT_ENDPOINT}/s/co_${name.replace(/\W/g, "")}`));
+    });
+
+    it("loses nothing when the service takes no more of them", async () => {
+        const { around, asked, state, said } = worker();
+        state.most = 2;
+        expect(await main([ANA, BEN, UAT], around)).toBe(1);
+        expect(said()).toContain("These are signed up, and keep their keys when you run the same line again:");
+        expect(around.lines.at(-1)).toBe("Stopped: Too many websites were added from your address. Try again in an hour.");
+        expect(around.ran).toEqual([]);
+        state.most = 99;
+        around.lines.length = 0;
+        expect(await main([ANA, BEN, UAT], around)).toBe(0);
+        expect(asked).toEqual([ANA, BEN, UAT, UAT]);
+        expect(said()).toContain(`${ANA}=cd_wwwanaexample,${BEN}=cd_shopbenexample,${UAT}=cd_uatbenexample`);
+    });
+
+    it("shows all that and does none of it with --dry-run", async () => {
+        const { dir, around, asked, said } = worker();
+        expect(await main([ANA, BEN, "--dry-run"], around)).toBe(0);
+        expect([asked, around.ran]).toEqual([[], []]);
+        expect(said()).toContain(`${ANA}=<your website's key>,${BEN}=<your website's key>`);
+        expect(fs.readdirSync(dir).sort()).toEqual(["package.json", "wrangler.jsonc"]);
+    });
+
+    it("is for a Worker alone, and for addresses alone", async () => {
+        const around = surroundings(project({ "package.json": manifest({ start: "node app.js" }, { express: "5" }), "app.js": "" }));
+        expect(await main([ANA, BEN], around)).toBe(1);
+        expect(around.lines.at(-1)).toContain("Several addresses at once are for one Cloudflare Worker");
+        expect(around.calls).toEqual([]);
+        expect(() => parse([ANA, "nonsense"])).toThrow('"nonsense" is no website\'s address');
+        expect(() => parse([ANA, BEN, "--key", "cd_1"])).toThrow(`unexpected "${BEN}"`);
+        expect(() => parse(["check", ANA, BEN])).toThrow(`unexpected "${BEN}"`);
+        expect(() => parse(Array.from({ length: 51 }, (_, at) => `a${at}.example`))).toThrow("more than 50 websites at once");
     });
 });

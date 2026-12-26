@@ -13,7 +13,7 @@ import { mazeNode } from "../src/node.js";
 import { numberHere, shelfHere } from "../src/shelf.js";
 import { sha256Hex } from "../src/small.js";
 
-import { ENDPOINT, pack } from "./helpers.js";
+import { ENDPOINT, inTime, pack } from "./helpers.js";
 
 const KEY = `cd_${"5a".repeat(32)}`;
 const OTHERS_KEY = `cd_${"77".repeat(32)}`;
@@ -206,6 +206,24 @@ describe("where a website's middleware runs apart from Node", () => {
 });
 
 describe("on this machine a key", () => {
+    it("is one for all the processes that the same one started: whoever is first makes it, and it is nobody else's to read", () => {
+        const [one, other] = [shelfHere(), shelfHere()];
+        const first = one?.share?.(KEY);
+        expect(first).toBe(KEY);
+        expect(other?.share?.(`cd_${"9".repeat(64)}`)).toBe(KEY);
+        const own = path.join(folder, fs.readdirSync(folder)[0] ?? "");
+        const [there] = fs.readdirSync(own).filter((name) => name.startsWith("by-itself-"));
+        expect(there).toBe(`by-itself-${process.ppid}`);
+        if (process.getuid !== undefined) {
+            expect(fs.statSync(path.join(own, there)).mode & 0o077).toBe(0);
+            // Somebody else may look into the folder: nothing of it is believed.
+            fs.chmodSync(own, 0o755);
+            expect(one?.share?.(KEY)).toBeNull();
+            fs.chmodSync(own, 0o700);
+        }
+        fs.rmSync(path.join(own, there));
+    });
+
     it.skipIf(process.getuid === undefined)("is not waited for where somebody else put something in its place", () => {
         const here = shelfHere();
         here?.write(NUMBER, KEY);
@@ -273,11 +291,11 @@ describe("a website that goes live with nothing but its number", () => {
         const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
         try {
             expect(await (await fetch(`${at}/`)).text()).toBe("the website's own");
-            await vi.waitFor(() => expect(maze.count("/v1/live")).toBe(1));
+            await inTime(() => expect(maze.count("/v1/live")).toBe(1));
             expect(await (await fetch(at + HANDOVER)).text()).toBe(`cantic-maze: no key ${NUMBER}`);
             expect(await (await fetch(at + HANDOVER, { headers: { "x-maze-ticket": TICKET } })).text()).toBe("cantic-maze: got its key");
             await fetch(`${at}/`);
-            await vi.waitFor(() => expect(maze.calls.find((call) => call.path === "/v1/pack")?.auth).toBe(`Bearer ${KEY}`));
+            await inTime(() => expect(maze.calls.find((call) => call.path === "/v1/pack")?.auth).toBe(`Bearer ${KEY}`));
             // The address where a ticket is left is an address like any other from now on.
             const after = await fetch(at + HANDOVER, { headers: { "x-maze-ticket": TICKET } });
             expect([after.status, await after.text()]).toEqual([404, "the website's own"]);
@@ -298,7 +316,7 @@ describe("a website that goes live with nothing but its number", () => {
         expect(maze.count("/v1/live")).toBe(1);
         expect(await (await proxy(asked(HANDOVER, { "x-maze-ticket": TICKET }), event as never))?.text()).toBe("cantic-maze: got its key");
         await proxy(asked("/"), event as never);
-        await vi.waitFor(() => expect(maze.count("/v1/pack")).toBe(1));
+        await inTime(() => expect(maze.count("/v1/pack")).toBe(1));
     });
 });
 
@@ -322,8 +340,8 @@ describe("a website that is still to get its key", () => {
         }
     }
 
-    it("is guarded from its very first request, also where the service cannot be reached at all", async () => {
-        await onNode({ fetch: DEAD }, async (ask, given) => {
+    it("is guarded from its very first request where its owner says so, also where the service cannot be reached at all", async () => {
+        await onNode({ fetch: DEAD, hunt: true }, async (ask, given) => {
             await ask(TRICK, TOOL);
             await ask("/.env", TOOL);
             expect(given.filter((address) => address.includes("passwd")), "the trick never gets to the website").toEqual([]);
@@ -340,7 +358,7 @@ describe("a website that is still to get its key", () => {
             expect(maze.count("/v1/pack"), "nobody is asked for a list with a key that was made up").toBe(0);
             expect(await ask(HANDOVER, { "x-maze-ticket": TICKET })).toBe("cantic-maze: got its key");
             await ask("/", PERSON);
-            await vi.waitFor(() => expect(maze.calls.find((call) => call.path === "/v1/pack")?.auth).toBe(`Bearer ${KEY}`));
+            await inTime(() => expect(maze.calls.find((call) => call.path === "/v1/pack")?.auth).toBe(`Bearer ${KEY}`));
             // Not one of the calls was made with the other one.
             expect(maze.calls.map(({ auth }) => auth).filter((auth) => auth !== null && auth !== `Bearer ${KEY}`)).toEqual([]);
         });
@@ -349,7 +367,7 @@ describe("a website that is still to get its key", () => {
     it("asks itself nothing where its other processes would take that for a visitor", async () => {
         for (const [name, value, asks] of [["VERCEL", "1", false], ["PORT", "3000", true]] as [string, string, boolean][]) {
             vi.stubEnv(name, value);
-            await onNode({ fetch: DEAD }, async (ask, given) => {
+            await onNode({ fetch: DEAD, hunt: true }, async (ask, given) => {
                 await ask("/orders-of-last-year", TOOL);
                 await ask(TRICK, { ...TOOL, "x-forwarded-for": "203.0.113.77" });
                 await ask("/pricing", { ...TOOL, "x-forwarded-for": "203.0.113.77" });
@@ -368,11 +386,66 @@ describe("a website that is still to get its key", () => {
             if (copies) {
                 vi.stubEnv("VERCEL", "1");
             }
-            const proxy = mazeProxy({ site: NUMBER, endpoint: ENDPOINT, fetch: DEAD, warn: () => undefined, trustProxy: true });
+            const proxy = mazeProxy({ site: NUMBER, endpoint: ENDPOINT, fetch: DEAD, hunt: true, warn: () => undefined, trustProxy: true });
             const asked = (address: string, headers: Record<string, string>) => new Request(`https://shop.example.com${address}`, { headers: { ...headers, "x-vercel-forwarded-for": headers["x-forwarded-for"] ?? "", "x-real-ip": headers["x-forwarded-for"] ?? "" } });
             expect(await proxy(asked("/", PERSON)), `copies: ${copies}`).toBeUndefined();
             expect(await proxy(asked(TRICK, TOOL)), `copies: ${copies}`).toBeInstanceOf(Response);
         }
+    });
+
+    it("locks out nobody until it is known that its owner wants that: they may have chosen to watch first", async () => {
+        await onNode({ fetch: DEAD }, async (ask, given) => {
+            for (const address of [TRICK, "/.env", "/pricing?page=1", TRICK]) {
+                expect(await ask(address, TOOL)).toBe("the website's own");
+            }
+            expect(given).toEqual([TRICK, "/.env", "/pricing?page=1", TRICK]);
+        });
+    });
+
+    it("knows from the last start on that machine what its owner chose, while the service is away", async () => {
+        const [saysWatch, saysLock] = [true, false].map((watch) => (async (input: RequestInfo | URL) => (String(input).endsWith("/v1/pack") ? Response.json(pack({ watch })) : Response.json({}))) as typeof fetch);
+        const kept = () => fs.readdirSync(folder, { recursive: true }).map(String).filter((file) => file.endsWith(".chosen")).map((file) => [path.basename(file), fs.readFileSync(path.join(folder, file), "utf8")]);
+        // Whether a trick gets to the website.
+        const onNodeWith = async (doFetch: typeof fetch) => {
+            let isLetThrough = true;
+            await onNode({ siteKey: KEY, fetch: doFetch }, async (ask, given) => {
+                await ask("/", PERSON);
+                await ask(TRICK, TOOL);
+                isLetThrough = given.includes(TRICK);
+            });
+            return isLetThrough;
+        };
+        const onNextWith = async (doFetch: typeof fetch) => {
+            const later: Promise<unknown>[] = [];
+            const proxy = mazeProxy({ siteKey: KEY, endpoint: ENDPOINT, fetch: doFetch, warn: () => undefined, trustProxy: true });
+            const headers = { ...TOOL, "x-real-ip": "203.0.113.9" };
+            const isLetThrough = (await proxy(new Request(`https://shop.example.com${TRICK}`, { headers }), { waitUntil: (task: Promise<unknown>) => void later.push(task) } as never)) === undefined;
+            await Promise.all(later);
+            return isLetThrough;
+        };
+        for (const starts of [onNodeWith, onNextWith]) {
+            expect(await starts(DEAD), "nobody ever said anything").toBe(true);
+            await starts(saysLock);
+            await inTime(() => expect(kept()).toEqual([[`${NUMBER}.chosen`, "lock"]]));
+            expect(await starts(DEAD), "lock").toBe(false);
+            await starts(saysWatch);
+            await inTime(() => expect(kept()).toEqual([[`${NUMBER}.chosen`, "watch"]]));
+            expect(await starts(DEAD), "watch").toBe(true);
+            fs.readdirSync(folder, { recursive: true }).map(String).filter((file) => file.endsWith(".chosen")).forEach((file) => fs.rmSync(path.join(folder, file)));
+        }
+    });
+
+    it("keeps something in the folder also where an earlier start left half of it behind", () => {
+        const place = shelfHere() as Shelf;
+        place.write("a-word", "lock");
+        const at = path.join(folder, fs.readdirSync(folder)[0] ?? "");
+        // The disk was full, or the machine stopped in that moment. In a container the website has the same number after each start.
+        fs.writeFileSync(path.join(at, `a-word.${process.pid}`), "wat");
+        place.write("a-word", "watch");
+        expect(place.read("a-word")).toBe("watch");
+        fs.writeFileSync(path.join(at, `by-itself-${process.ppid}.${process.pid}`), "ha");
+        expect(place.share?.("own_key")).toBe("own_key");
+        expect(fs.readdirSync(at).sort()).toEqual(["a-word", `by-itself-${process.ppid}`]);
     });
 
     it("does nothing on somebody's own computer, nor where it was switched off", async () => {

@@ -399,11 +399,11 @@ final class Signs
     private const BEFORE_A_SECRET = '/reset|passw|recover|verif|confirm|activat|invit|magic|token|unsubscri|one-?time|share/i';
 
     /** Whether there is something in a part of an address that nobody made up to be read: a long row of letters and numbers. */
-    private static function hasLongRow(string $part): bool
+    private static function hasLongRow(string $part, int $least = 16): bool
     {
         preg_match_all('/[A-Za-z0-9]{16,}/', $part, $rows);
         foreach ($rows[0] ?? [] as $row) {
-            if (preg_match('/[A-Za-z]/', $row) === 1 && preg_match('/[0-9]/', $row) === 1) {
+            if (strlen($row) >= $least && preg_match('/[A-Za-z]/', $row) === 1 && preg_match('/[0-9]/', $row) === 1) {
                 return true;
             }
         }
@@ -913,11 +913,31 @@ final class Signs
     }
 
     /** @return array<int, array{0: string, 1: string}> The fields of a query, each with its name and its value as they are read. */
-    private static function fieldsIn(string $query): array
+    public static function fieldsIn(string $query): array
     {
         return array_map(static function (string $field): array {
             return array_map('urldecode', explode('=', $field, 2) + [1 => '']);
         }, $query === '' ? [] : explode('&', $query));
+    }
+
+    /**
+     * Whether nothing is there under a name that nobody comes by but whoever has the thing already, or was told of it: a digest, alone, with its kind in front ("sha256:9f86...") or with an ending
+     * behind it ("....narinfo"), or a number that was drawn (UUID). That is the ordinary answer of whatever keeps things by their digest: it is asked for each before that is made or sent. A shorter
+     * one may count up, and a name with a year in it was thought up by somebody.
+     */
+    public static function isGuessedAtNothing(string $path, int $status): bool
+    {
+        return in_array($status, [404, 410], true) && self::isNamedByDigest($path);
+    }
+
+    public static function isNamedByDigest(string $path): bool
+    {
+        foreach ([substr((string) strrchr("/$path", '/'), 1), self::shapeOf($path)[1]] as $name) {
+            if (self::hasLongRow($name, 32) || preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?:\.\w{1,16})?$/iD', $name) === 1) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Whether whoever asks for an address was told of it, as with a link to one's own bill: it names something that nobody can guess. */
@@ -1125,11 +1145,35 @@ final class Signs
         return false;
     }
 
+    /**
+     * Whether the website took a sign-in, as surely as its answer says so. To a wrong one many a website shows the page again that it was typed on, or sends its visitor back there, and says
+     * in no other way that it was wrong. type is what kind of answer it is, and to where it leads.
+     */
+    public static function tookSignIn(string $path, int $status, string $type, string $to): bool
+    {
+        if ($status >= 200 && $status < 300) {
+            return stripos($type, 'html') === false;
+        }
+        preg_match('~^((?:https?:)?//[^/?#]*)?([^?#]*)~i', $to, $parts);
+        [$host, $there] = [$parts[1] ?? '', $parts[2] ?? ''];
+        $isBack = $there === '' ? $host === '' : self::isSignInAddress($there) || $path === $there || substr($path, -strlen("/$there")) === "/$there";
+        return $status >= 300 && $status < 400 && !$isBack;
+    }
+
     /** Whether a request is a program's that somebody runs by hand, by the name it gives itself, or gives itself none. */
     public static function isTool(array $headers): bool
     {
         $agent = trim($headers['user-agent'] ?? '');
         return $agent === '' || preg_match(Rules::current()->visitors['byHand'], $agent) === 1;
+    }
+
+    /**
+     * Whether it is one of those that a person runs by hand and hardly any website is made with. What asks an API in the name of a website's visitors, or of a shop's tills, goes by the names of
+     * the others, or by none: a person who works through their own orders is behind it as often as somebody's script.
+     */
+    public static function isOnesOwnTool(array $headers): bool
+    {
+        return self::isTool($headers) && preg_match('/^(?:curl|wget|httpie|powershell|python)/i', trim($headers['user-agent'] ?? '')) === 1;
     }
 
     /** What a program run by hand looks like, whatever address it comes from. Empty for a browser, an app, and whatever carries a sign-in. */

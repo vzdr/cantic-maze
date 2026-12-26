@@ -9,7 +9,7 @@ This is everything our service is told:
 | A normal visitor opens a page | Nothing |
 | Your site has just gone live and has no key yet | Your site's number, which isn't a secret |
 | Someone asks for a maze address | The method, the address, their network address, the browser's name, and what kind of answer they want |
-| A locked-out visitor asks for something, also one locked out by mistake | The same, plus what's behind the `?` in the address. Tokens, codes and email addresses in it are removed first, as far as the plugin recognises them |
+| A locked-out visitor asks for something, also one locked out by mistake | The same, plus what's behind the `?` in the address. Tokens, codes and email addresses in it are removed first, as far as the plugin recognises them. If their login is locked out, a code for it too, so that every copy of your site knows it. Nobody can turn that back into the login |
 | Someone is inside the maze, where nothing is real | The whole request |
 | Your site gives customer data or a key to someone who isn't signed in | Which address it was, whether it was customer data or a key, and the first word of the tool's name, such as "curl". Not who asked, and not what your site answered |
 | One of your own servers asks for many visitors | A made-up name for that server. Nothing about the visitors |
@@ -17,6 +17,8 @@ This is everything our service is told:
 Cookies and your visitors' logins are never sent.
 
 **Where it goes:** to servers in the United States. What an attacker did is deleted thirty days after we last saw them. You can delete everything yourself, on your page.
+
+**Don't want any of that?** [Run it without our server](alone.md). Then nothing is ever sent.
 
 ## Check it yourself
 

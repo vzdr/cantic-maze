@@ -2,10 +2,13 @@
 // use to something that hunts. If the plugin ever holds a visitor of yours that belongs in this
 // file, add it here.
 
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
 import { describe, expect, it } from "vitest";
 
 import { createMaze, type MazeContext, type Pack, VERSION } from "../src/core.js";
-import { knownFrom } from "../src/known.js";
+import { knownBuiltIn, knownFrom } from "../src/known.js";
 import { mazeProxy } from "../src/next.js";
 import { ENDPOINT, fakeMaze, mazeCalls, OTHER_TRICKS, pack, settled, sha256, SITE_KEY, visit, warmed } from "./helpers.js";
 
@@ -575,6 +578,21 @@ describe("a list of ranges", () => {
         for (const nothing of [undefined, null, "192.0.2.0/24", {}, []]) {
             expect(knownFrom(nothing).size).toBe(0);
         }
+    });
+
+    it("comes with the plugin: the search engines and the scanners that companies order, as they were when it was made, and up to date", () => {
+        const known = knownBuiltIn();
+        expect(known.size).toBeGreaterThan(700);
+        expect(knownBuiltIn()).toBe(known);
+        for (const [who, address] of [["Google", "66.249.66.1"], ["Google", "2001:4860:4801:10::1"], ["Bing", "157.55.39.77"], ["Apple", "17.166.21.9"], ["Qualys", "64.39.97.3"], ["Censys", "66.132.159.8"]]) {
+            expect(known.includes(address), who).toBe(true);
+        }
+        // Where people sit, and where anybody can rent a machine, is none of them.
+        for (const address of ["203.0.113.9", "8.8.8.8", "1.1.1.1", "127.0.0.1", "192.168.1.5", "2a02:4780:9:1::5"]) {
+            expect(known.includes(address), address).toBe(false);
+        }
+        const { status, stderr } = spawnSync("node", [fileURLToPath(new URL("../scripts/rules.mjs", import.meta.url)), "--check"], { encoding: "utf8" });
+        expect([status, stderr]).toEqual([0, ""]);
     });
 
     it("is searched no slower for being long", () => {

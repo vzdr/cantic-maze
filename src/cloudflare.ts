@@ -6,19 +6,23 @@
 //
 //   export default withMaze({ origin: (request, env, ctx) => site.fetch(request, env, ctx) });
 
-import { createMaze, type Maze, type MazeContext, type MazeOptions, type Follow, huntSetting, KEPT_BACK_MS, listed } from "./core.js";
-import { createKeys, isOff } from "./keys.js";
+import { createMaze, DEFAULT_ENDPOINT, type Maze, type MazeContext, type MazeOptions, type Follow, huntSetting, KEPT_BACK_MS, listed } from "./core.js";
+import { aloneWith, createKeys, isOff, keyOfItsOwn, keysOfMany, type Memory, numberOf, SAY_SO_IN_COPIES } from "./keys.js";
+import { leadsTo } from "./hunt.js";
 import { INNER_HEADER, ownAddress, sentAnswer, strangersHeaders } from "./inner.js";
 import { lookedAt } from "./leaks.js";
-import { piecesFrom, withoutKey } from "./small.js";
+import { isNo, isOne, piecesFrom, unquoted, withoutKey } from "./small.js";
 import { dropped } from "./view.js";
 
 export interface WorkerEnv {
+    /** The website's key. Where one Worker stands in front of several, one for each: "www.yoursite.com=cd_..., app.yoursite.com=cd_...". */
     CANTIC_SITE_KEY?: string;
     CANTIC_ENDPOINT?: string;
     /** Addresses that are never handed over, separated by commas: "/api/,/account". */
     CANTIC_NEVER?: string;
     CANTIC_SCANNERS?: string;
+    /** Addresses that nobody has any business at, separated by commas: "/old-admin/,/export.csv". Whoever asks for one is caught. */
+    CANTIC_TRIPWIRES?: string;
     /** Names of cookies whose requests are never handed over, separated by commas. */
     CANTIC_SESSION_COOKIES?: string;
     /** "off" leaves the website's own addresses alone: nobody is held. */
@@ -33,12 +37,6 @@ export interface WorkerMazeOptions extends Partial<MazeOptions> {
     origin?: (request: Request, env: any, ctx: any) => Response | Promise<Response>;
     /** Whether the rest of what is sent is looked at as well where it is longer than 128 KB (the CANTIC_FOLLOW setting does the same). */
     follow?: boolean;
-}
-
-/** The part of Cloudflare's HTMLRewriter this file uses. */
-interface Rewriter {
-    on(selector: string, handlers: { element(element: { append(content: string, options: { html: boolean }): void }): void }): Rewriter;
-    transform(response: Response): Response;
 }
 
 export interface WorkerContext {
@@ -116,40 +114,108 @@ function followedBy(request: Request, { known, look }: Follow): { request: Reque
     return { request: new Request(request, { body: readable, signal, duplex: "half" } as RequestInit), wasEnded: () => isEnded };
 }
 
+/** What a Worker is given to keep something in, where it runs. */
+interface Caches {
+    open(name: string): Promise<{ match(address: string): Promise<Response | undefined>; put(address: string, answer: Response): Promise<void> }>;
+}
+const KEPT_FOR_S = 30 * 86_400;
+
+/**
+ * A place for what the owner chose (createMaze), for the Worker's next copy in the same city: a cache by itself, that no visitor is given anything from. It goes by the
+ * key alone. A website has several names, and whoever comes first by one of them must not find another word than the rest. The address is only a name: nobody asks there.
+ */
+function memoryNear(siteKey: string): Memory | undefined {
+    const caches = Reflect.get(globalThis, "caches") as Caches | undefined;
+    if (typeof caches?.open !== "function") {
+        return undefined;
+    }
+    const cache = () => caches.open("cantic-maze");
+    const address = async () => `${DEFAULT_ENDPOINT}/${await numberOf(siteKey)}/chosen`;
+    return {
+        read: async () => (await (await cache()).match(await address()))?.text() ?? null,
+        write: async (word) => (await cache()).put(await address(), new Response(word, { headers: { "cache-control": `max-age=${KEPT_FOR_S}` } })),
+    };
+}
+
+/** So many websites at the most it is said of that they have no key. Whoever comes by a name that somebody made up is not to fill a log. */
+const SAID_OF = 20;
+
 export function withMaze(options: WorkerMazeOptions = {}) {
+    const [itself, leftAlone] = [inFrontOf(options), inFrontOf({ ...options, siteKey: "off" })];
+    /** One for each website, where their keys are set together. What it knows of a visitor to one it does not know at another. */
+    const each = new Map<string, ReturnType<typeof inFrontOf>>();
+    const said = new Set<string>();
+    let [read, keys]: [string, Map<string, string> | null] = ["", null];
+    return {
+        async fetch(request: Request, env: WorkerEnv = {}, ctx?: WorkerContext): Promise<Response> {
+            const set = unquoted(options.siteKey ?? env.CANTIC_SITE_KEY);
+            if (set !== read) {
+                [read, keys] = [set, keysOfMany(set)];
+                each.clear();
+            }
+            if (keys === null) {
+                return itself.fetch(request, env, ctx);
+            }
+            const { hostname } = new URL(request.url);
+            const siteKey = keys.get(hostname.toLowerCase());
+            if (siteKey === undefined && !said.has(hostname) && said.size < SAID_OF) {
+                said.add(hostname);
+                (options.warn ?? console.warn)(`Cantic Maze does nothing for ${hostname}: CANTIC_SITE_KEY has keys for ${[...keys.keys()].join(", ")}, and none for this one.`);
+            }
+            if (siteKey !== undefined && !each.has(hostname)) {
+                each.set(hostname, inFrontOf({ ...options, siteKey }));
+            }
+            return (each.get(hostname) ?? leftAlone).fetch(request, env, ctx);
+        },
+    };
+}
+
+/** The plugin in front of one website. */
+function inFrontOf(options: WorkerMazeOptions) {
     let plugin: Maze | null = null;
     const sayWithoutKey = withoutKey(options.warn);
+    /** What the plugin guards with here where it does so by itself, as long as this copy of the Worker runs. */
+    let ownKey = "";
+    /** What is set for this Worker, as the last request brought it along. */
+    let set = "";
+    const keys = createKeys({ siteKey: () => set, endpoint: "", fetch, warn: options.warn });
     return {
         async fetch(request: Request, env: WorkerEnv = {}, ctx?: WorkerContext): Promise<Response> {
             const origin = async (incoming: Request): Promise<Response> => (options.origin === undefined ? fetch(incoming) : options.origin(incoming, env, ctx));
-            const siteKey = (options.siteKey ?? env.CANTIC_SITE_KEY ?? "").trim();
-            if (isOff(siteKey)) {
+            set = unquoted(options.siteKey ?? env.CANTIC_SITE_KEY);
+            if (isOff(set)) {
                 return origin(request);
             }
-            if (siteKey === "") {
+            /** Set where the plugin is to guard by itself, and talk to nobody. */
+            const text = aloneWith(set === "" ? options.site : set);
+            const siteKey = keys.now();
+            if (text === null && siteKey === "") {
                 sayWithoutKey();
                 // A Worker runs in many places at once, and in each only for a while: it has to be given its key.
-                return (await createKeys({ siteKey: () => "", endpoint: "", fetch }).answer(new URL(request.url).pathname, null)) ?? origin(request);
+                return (await keys.answer(new URL(request.url).pathname, null)) ?? origin(request);
             }
-            /** A page with the ways into the maze in it, as everybody is shown it. */
-            const withTunnels = async (page: Response): Promise<Response> => {
-                const RewriterClass = (globalThis as { HTMLRewriter?: new () => Rewriter }).HTMLRewriter;
-                const tunnels = plugin !== null && RewriterClass !== undefined && (page.headers.get("content-type") ?? "").includes("text/html") ? await plugin.tunnelsHtml() : "";
-                return tunnels === "" || RewriterClass === undefined ? page : new RewriterClass().on("body", { element: (body) => body.append(tunnels, { html: true }) }).transform(page);
-            };
+            if (text !== null && ownKey === "") {
+                ownKey = keyOfItsOwn(text);
+                if (text === "") {
+                    (options.warn ?? console.warn)(SAY_SO_IN_COPIES);
+                }
+            }
             let mazeResponse: Response | null = null;
             let context: MazeContext = {};
             try {
                 plugin ??= createMaze({
                     kind: "cloudflare",
                     ...options,
-                    siteKey,
+                    siteKey: text === null ? siteKey : ownKey,
+                    isByItself: text !== null,
+                    memory: text === null ? memoryNear(siteKey) : undefined,
                     endpoint: options.endpoint ?? env.CANTIC_ENDPOINT,
                     never: options.never ?? listed(env.CANTIC_NEVER),
                     sessionCookies: options.sessionCookies ?? listed(env.CANTIC_SESSION_COOKIES),
                     scanners: options.scanners ?? listed(env.CANTIC_SCANNERS),
-                    hunt: options.hunt ?? huntSetting(env.CANTIC_HUNT),
-                    log: options.log ?? env.CANTIC_LOG === "1",
+                    tripwires: options.tripwires ?? listed(env.CANTIC_TRIPWIRES),
+                    hunt: options.hunt ?? huntSetting(env.CANTIC_HUNT, options.warn),
+                    log: options.log ?? isOne(env.CANTIC_LOG),
                 });
                 const waitUntil = typeof ctx?.waitUntil === "function" ? (task: Promise<unknown>) => ctx.waitUntil?.(task) : undefined;
                 // The website is behind this Worker: it is asked directly.
@@ -173,9 +239,7 @@ export function withMaze(options: WorkerMazeOptions = {}) {
                         if (address === null) {
                             return null;
                         }
-                        const shown = await origin(new Request(address, { method, headers: strangersHeaders(request.headers, as), redirect: "manual" }));
-                        // A stranger's page has the ways into the maze in it.
-                        return method === "GET" ? await withTunnels(shown) : shown;
+                        return await origin(new Request(address, { method, headers: strangersHeaders(request.headers, as), redirect: "manual" }));
                     } catch {
                         return null;
                     }
@@ -204,7 +268,7 @@ export function withMaze(options: WorkerMazeOptions = {}) {
             // "It is as it was when you last asked" is said of the website's own file, and not of what is added to it.
             const plain = new Headers(request.headers);
             ["if-none-match", "if-modified-since", "range"].forEach((name) => plain.delete(name));
-            const follow = (options.follow ?? env.CANTIC_FOLLOW !== "off") ? plugin.follow(context) : null;
+            const follow = (options.follow ?? !isNo(env.CANTIC_FOLLOW)) ? plugin.follow(context) : null;
             const followed = follow === null || request.body === null ? null : followedBy(request, follow);
             const response = await origin(isRobots ? new Request(request, { headers: plain }) : (followed?.request ?? request)).catch((error: unknown) => {
                 if (followed?.wasEnded() === true) {
@@ -230,7 +294,7 @@ export function withMaze(options: WorkerMazeOptions = {}) {
                 return other;
             }
             // How the website answered is told to the plugin, which counts it for a program.
-            const told = plugin.answered(request, context, response.status, response.headers.getSetCookie(), response.headers.has("www-authenticate"), response.headers.get("content-type") ?? "");
+            const told = plugin.answered(request, context, response.status, response.headers.getSetCookie(), response.headers.has("www-authenticate"), response.headers.get("content-type") ?? "", leadsTo((name) => response.headers.get(name)));
             ctx?.waitUntil?.(told);
             // Whatever else the website says of it, that it moved or that it cannot be had, is said as it is.
             if (isRobots && (response.status === 200 || response.status === 404 || response.status === 410)) {
@@ -246,7 +310,7 @@ export function withMaze(options: WorkerMazeOptions = {}) {
                 return new Response(merged, { status: 200, headers: { "content-type": "text/plain; charset=utf-8" } });
             }
 
-            return request.method === "GET" ? withTunnels(response) : response;
+            return response;
         },
     };
 }

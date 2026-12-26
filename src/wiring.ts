@@ -7,6 +7,7 @@
 import * as path from "node:path";
 
 import { closedAt, codeOf, cutOut, inStyle, isUsed, laidOut, loadsIn, sameCode, skeletonOf, styleOf, valueAt, withImport, withoutLoads } from "./code.js";
+import { withWord } from "./keys.js";
 import { whereOf } from "./where.js";
 
 /** The package's name, as a website's code imports it. */
@@ -87,7 +88,7 @@ const ALL_MATCHERS: Matchers[] = [FOR_ALL, BUT_LIVE, { usual: MATCHER_BEFORE, ev
 const told = (number: string): string => `{ site: "${number}" }`;
 /** Every website has a number of its own. A file is known without it. */
 const ANY_NUMBER = `cs_${"0".repeat(32)}`;
-const withoutNumber = (content: string): string => content.replace(/\bcs_[0-9a-f]{32}\b/g, ANY_NUMBER);
+const withoutNumber = (content: string): string => withWord(content, ANY_NUMBER);
 
 /**
  * The whole of the file a Next.js website gets. It runs for every address but the files
@@ -588,12 +589,19 @@ function unwiredStart(source: string): string {
 /** Code, as somebody reads it under a step of the installer's. */
 export const lines = (code: string): string => code.split("\n").map((line) => (line === "" ? "" : `       ${line}`)).join("\n");
 
+/** The plugin around a Worker that is the website itself. */
+export const AROUND_THE_APP = `import { withMaze } from "${PACKAGE}/cloudflare";\n\nexport default withMaze({ origin: (request, env, ctx) => app.fetch(request, env, ctx) });`;
+
 /** What puts the plugin into a Worker of Cloudflare's. Null for a website that is none. */
 export const forAWorker = (deps: Record<string, string>): string | null =>
     !("wrangler" in deps) || ["@sveltejs/kit", "nuxt", "astro", "koa", "fastify", "@nestjs/core", "@hono/node-server"].some((name) => name in deps)
         ? null
-        : `Where your Worker is the website itself, put the plugin around its answers, in place of export default app:\n${lines(`import { withMaze } from "${PACKAGE}/cloudflare";\n\nexport default withMaze({ origin: (request, env, ctx) => app.fetch(request, env, ctx) });`)}\n` +
-          `     One that only stands in front of your website is this line alone:\n${lines(`export { default } from "${PACKAGE}/cloudflare";`)}\n     It is given the key with: npx wrangler secret put CANTIC_SITE_KEY\n     Put compatibility_flags = ["nodejs_compat"] into its wrangler.toml as well: only then can it read a form that was compressed with Brotli.`;
+        : `Where your Worker is the website itself, put the plugin around its answers, in place of export default app:\n${lines(AROUND_THE_APP)}\n` +
+          `     One that only stands in front of your website is this line alone:\n${lines(`export { default } from "${PACKAGE}/cloudflare";`)}\n` +
+          `     Give that one all of your website (yourwebsite.com/*). Whoever is caught could still use what it never sees.\n` +
+          `     Put compatibility_flags = ["nodejs_compat"] into its wrangler.toml as well: only then can it read a form that was compressed with Brotli.\n` +
+          `     On Cloudflare's free plan a Worker answers 100,000 requests a day, and after that your visitors get an error. Set the route to "Fail open" in Cloudflare's dashboard, and add it there, not in wrangler.toml: each deployment from there sets it back. Or take the paid plan.\n` +
+          `     More: https://github.com/vzdr/cantic-maze/blob/main/docs/cloudflare.md`;
 
 // ---- An Express server.
 

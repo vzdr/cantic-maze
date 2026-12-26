@@ -4,7 +4,7 @@ Tags: security, honeypot, firewall, login, bots
 Requires at least: 5.8
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.11.0
+Stable tag: 0.13.0
 License: Apache-2.0
 License URI: https://www.apache.org/licenses/LICENSE-2.0
 
@@ -18,7 +18,7 @@ Activate it, and your website is protected. There is nothing to set up, no accou
 
 **It shuts the hunter out.** From then on it sees your website only as a stranger would, signed out. Where its request holds more than a stranger's, WordPress is sent a clean one in its place, and what WordPress answers is read before it goes out: a list of mail addresses, a password or the inside of an error does not, wherever the plugin recognises one. Even the right password does not work for it. Nothing tells it that anything has changed.
 
-**It knows it again from another network address**, by a cookie it was given, or by a key it took from the maze. One that carries neither over starts anew, and is shut out at its next trick.
+**It knows it again from another network address**, by what it is signed in with, by a cookie it was given, or by a key it took from the maze. One that carries none of them over starts anew, and is shut out at its next trick. Whoever sits beside it, with the very same browser, stays signed in and can sign in.
 
 **It takes care not to shut out the wrong visitor.** People beside a hunter on the same network, payment services that call your website, people who mistype their password, an app with an old one, editors who write script into a page: each of them is a test that has to pass before a version goes out. Google, Bing, Apple, DuckDuckGo, OpenAI and Perplexity are known by the addresses they publish, and left alone.
 
@@ -44,7 +44,7 @@ A file of another plugin that is opened directly, and does not start WordPress, 
 
 This plugin works by itself and contacts nobody. Two things do, and only then:
 
-1. **The maze**, if you switch it on under Settings, Cantic Maze. Your website's address is then sent to the maze service at maze.cantic.ai, run by Cantic Ltd. From then on it is told about requests for the maze's addresses, and about requests of something that is held: the method, the address with its query, the network address and the name of the browser. It is also told which addresses of your website give people's details or a key to whoever asks, whether that was kept back, and the first word of the name of a tool that asked there. Such a tool, and a server of yours that asks on behalf of many visitors, has a name there that only your website can make. Never a cookie, never a sign-in, never what a form carried, and of whoever is not held nothing that says who they are. The service runs in the United States. When the maze is built, and once a week after that, it asks your website for some seventy addresses, to learn which ones are free: names such as /.git/config, as site-setup-check/1.0. A security plugin or a firewall may well call that a scan. About every five minutes the plugin asks the service for its list, and says with that if it is set to only watch or to leave everything alone. A setting writes everything that is sent into your own error log.
+1. **The maze**, if you switch it on under Settings, Cantic Maze. Your website's address is then sent to the maze service at maze.cantic.ai, run by Cantic Ltd. From then on it is told about requests for the maze's addresses, and about requests of something that is held: the method, the address with its query, the network address, the name of the browser, and a mark of the sign-in that is held, from which nobody can read it. It is also told which addresses of your website give people's details or a key to whoever asks, whether that was kept back, and the first word of the name of a tool that asked there. Such a tool, and a server of yours that asks on behalf of many visitors, has a name there that only your website can make. Never a cookie, never a sign-in, never what a form carried, and of whoever is not held nothing that says who they are. The service runs in the United States. When the maze is built, and once a week after that, it asks your website for some seventy addresses, to learn which ones are free: names such as /.git/config, as site-setup-check/1.0. A security plugin or a firewall may well call that a scan. About every five minutes the plugin asks the service for its list, and says with that if it is set to only watch or to leave everything alone. A setting writes everything that is sent into your own error log.
 2. **Updates**, in the copy you get from us and not from wordpress.org: about twice a day, and when you look for updates yourself, WordPress asks maze.cantic.ai which version is the newest. It says which version you have, and not which website asks.
 
 Terms and privacy: https://maze.cantic.ai (see the foot of the page).
@@ -63,7 +63,7 @@ It works by itself on your own server. It asks your database nothing, tells nobo
 
 = Can I lock myself out? =
 
-Not in a browser in which you have opened wp-admin, and neither can anybody else who may write on the website. Try whatever you like: it is kept from your website like anybody's, and never held against you. In any other browser you are a stranger, and three different attacks within ten minutes shut it out for an hour. It may be given a cookie meanwhile, which keeps it shut out for the rest of the day. Then use your own one, or another. If you ever need it, `define('CANTIC_MAZE_OFF', true);` in wp-config.php switches the plugin off.
+Not in a browser in which you have opened wp-admin, and neither can anybody else who may write on the website. Try whatever you like: it is kept from your website like anybody's, and never held against you. In any other browser you are a stranger, and three different attacks within ten minutes shut it out for an hour. It may be given a cookie meanwhile, which keeps it shut out for the rest of the day, or until you sign in after that hour. Then use your own one, or another. If you ever need it, `define('CANTIC_MAZE_OFF', true);` in wp-config.php switches the plugin off.
 
 = Somebody was shut out who should not be. =
 
@@ -105,11 +105,26 @@ Yes. Each website has its own settings, and whoever works on one is a visitor on
 
 No. Scanners that publish their network addresses, such as Qualys, Tenable, Trustwave, Invicti, Intruder, Detectify and Rapid7, see your website as it is, holes and all. Name your own in wp-config.php: `define('CANTIC_SCANNERS', '203.0.113.7,198.51.100.0/24');`
 
+= Can I set traps of my own? =
+
+Yes. Name addresses that nobody needs in wp-config.php: `define('CANTIC_TRIPWIRES', '/old-admin/,/export.csv');` A program that asks for one is shut out for a day, and a person in a browser after three different ones within ten minutes. If code of yours already spots bots, it can say so with the filter `cantic_maze_is_attacker`: whoever it says `true` for is shut out at once. Put it into a file in wp-content/mu-plugins, because it is asked before other plugins are there.
+
 = Can I add addresses that are never touched? =
 
 Yes, in the settings.
 
 == Changelog ==
+
+= 0.13.0 =
+* You can set traps of your own: addresses that nobody needs, named in wp-config.php (CANTIC_TRIPWIRES). Code of yours that spots bots can have them shut out as well, with the filter cantic_maze_is_attacker.
+* With the maze on, you may choose on your private page to only watch. Until the plugin knows what you chose, it shuts out nobody. Before, it did so while the maze service could not be asked. What you chose is kept for as long as the plugin is there.
+* It goes by the sign-in now, and not only by the network address. A script that is signed in and comes from another address with every request is still the same one, and is stopped after ten people's records.
+* Somebody who sits beside an attacker, with the very same browser at the same address, stays signed in, and can sign in. Before, they could see your website signed out for up to an hour.
+* Somebody who opens many orders one after the other, with a front end or an app of yours, is not stopped any more. Only scripts that are run by hand are counted.
+* Somebody who tries one password after another is stopped also where they open other pages in between.
+* On a website in PHP that is not WordPress it sees that now also where a wrong password is only answered with the same page again. In WordPress it always did.
+* What is asked for by a long code that nobody can guess, and is not there, counts against nobody. Programs that keep copies of things ask like that all day.
+* The cookie by which an attacker is known again has another name and another look on every website.
 
 = 0.11.0 =
 * Whoever is signed in may give something a title such as "SQL: ' OR '1'='1", and look for a phrase between quotes. Before, such a request was refused.

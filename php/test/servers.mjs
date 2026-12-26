@@ -27,7 +27,7 @@ async function play(name, port) {
     };
     // Several workers, so that somebody who waits is seen to wait.
     const names = startWebsite({
-        name: php, port, image, file: "test/stories/website.php", settings: { CANTIC_SITE_KEY: "cd_nobody", CANTIC_ENDPOINT: `http://host.docker.internal:${PORTS + 3}` },
+        name: php, port, image, file: "test/stories/website.php", settings: { CANTIC_SITE_KEY: "cd_nobody", CANTIC_ENDPOINT: `http://host.docker.internal:${PORTS + 3}`, CANTIC_HUNT: "on" },
         ini: { "zlib.output_compression": zlib ? "1" : "0", output_buffering: kind === "kept" ? "4096" : "0" }, more: "location /kept/ { internal; return 200 'person7@mail7.net'; }", says: kind === "https" ? { HTTPS: "on" } : {},
     });
     try {

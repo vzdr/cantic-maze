@@ -21,6 +21,34 @@ export function remember<K, V>(map: Map<K, V>, key: K, value: V, most = MOST_REM
     map.set(key, value);
 }
 
+/** Something that is only said later on: what can be waited for, and how it is said. */
+export function saidLater<T>(): { what: Promise<T>; says: (it: T) => void } {
+    let says: (it: T) => void = () => undefined;
+    const what = new Promise<T>((resolve) => (says = resolve));
+    return { what, says: (it) => says(it) };
+}
+
+/** What something comes to, where it does within a while, and undefined where it does not. */
+export async function within<T>(what: Promise<T> | undefined, ms: number): Promise<T | undefined> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+        return await Promise.race([
+            what,
+            new Promise<undefined>((resolve) => {
+                timer = setTimeout(() => resolve(undefined), ms);
+            }),
+        ]);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+/** What is only worked out when somebody asks for it, and then once. */
+export function lazily<T>(make: () => T): () => T {
+    let made: { value: T } | undefined;
+    return () => (made ??= { value: make() }).value;
+}
+
 /** What each of many did within a while: which different things, however often. */
 export interface Lately {
     /** Notes a thing that one of them did, and says how many different ones it has done within the while. */
@@ -86,8 +114,17 @@ export function createCommon(now: () => number, { visitors, withinMs, forMs, mos
     };
 }
 
-/** A setting as it was meant: some tools hand on the quotation marks that stand around it in a file. */
-export const unquoted = (setting: string | undefined): string => (setting ?? "").trim().replace(/^(["'])(.*)\1$/, "$2").trim();
+/**
+ * A setting as it was meant: some tools hand on the quotation marks that stand around it in a file. And a Worker's may be no text at all, whatever its type says:
+ * in wrangler.toml somebody writes false, 1 or a list as such.
+ */
+export const unquoted = (setting: string | undefined): string => String(setting ?? "").trim().replace(/^(["'])(.*)\1$/, "$2").trim();
+
+/** Whether a setting switches something off. */
+export const isNo = (setting: string | undefined): boolean => /^(?:off|false|0|no)$/i.test(unquoted(setting));
+
+/** Whether a setting that is off as long as nobody says anything is switched on. */
+export const isOne = (setting: string | undefined): boolean => unquoted(setting) === "1";
 
 /**
  * Gives what a plugin with no key says of that, once. It lets every request through, and whoever forgot the key

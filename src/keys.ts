@@ -8,13 +8,15 @@
 // Until the key is there the plugin guards by itself, as it does when the maze service cannot be reached: there is no maze, and what hunts is shut out all the same. A key
 // that is set where the website runs comes first.
 
-import { sha256Hex, unquoted } from "./small.js";
+import { isNo, sha256Hex, unquoted } from "./small.js";
 
 /** The start of every address at which the service asks whether the plugin is there. */
 export const CHECK_PREFIX = "/.well-known/cantic-decoy-check-";
 const TICKET_HEADER = "x-maze-ticket";
 const [NO_KEY, GOT_KEY] = ["cantic-maze: no key", "cantic-maze: got its key"];
 const NUMBER = /^cs_[0-9a-f]{32}$/;
+/** Every key of the maze service's begins like this. What stands in its place and does not is a mistake of somebody's, and is sent to nobody. */
+export const isKey = (word: string): boolean => /^cd_/.test(word);
 /** Whether a word is what a website goes by at the maze service (numberOf). */
 export const isNumber = (word: string): boolean => NUMBER.test(word);
 
@@ -31,17 +33,36 @@ const TRIED_AT_ONCE = 50;
 /** What a website goes by at the maze service where anybody may read it. The key cannot be told from it. */
 export const numberOf = async (siteKey: string): Promise<string> => `cs_${(await sha256Hex(`cantic-maze-site:${siteKey}`)).slice(0, 32)}`;
 
+/** Where the plugin keeps a word for the next copy of it that starts here: what the owner chose (createMaze). */
+export interface Memory {
+    read(): Promise<string | null>;
+    write(word: string): Promise<void>;
+}
+
+/** Such a place beside the website's key, on the machine that it runs on. */
+export const memoryOn = (shelf: Shelf | undefined, siteKey: string): Memory | undefined =>
+    shelf === undefined
+        ? undefined
+        : {
+              read: async () => shelf.read(`${await numberOf(siteKey)}.chosen`),
+              write: async (word) => shelf.write(`${await numberOf(siteKey)}.chosen`, word),
+          };
+
 /** Where a key is kept for the website's other processes on this machine, and for the next start. */
 export interface Shelf {
     read(number: string): string | null;
     write(number: string, key: string): void;
+    /** One key for all the processes that the same one started: that of whoever was first. Null where nothing can be kept. */
+    share?(key: string): string | null;
 }
 
 export interface Keys {
     /** The website's key, as it was set or handed over, and "" as long as there is none. */
     now(): string;
-    /** Whether there can be one at all: the website's code says which website it is. */
+    /** Whether there can be one at all: the website's code says which website it is. Or that there is to be none, and then nobody has to be told so either. */
     isToCome: boolean;
+    /** Whether the plugin is to guard by itself for good (ALONE). */
+    isByItself: boolean;
     /**
      * What the plugin guards with until then, in this process alone: made up at its start, and known to nobody. "" where it is not to guard: on somebody's own computer, where
      * it is switched off, and where the website's code does not say which one it is.
@@ -58,7 +79,81 @@ export interface Keys {
 }
 
 /** One word in the key's place switches all of it off, without another deployment. */
-export const isOff = (siteKey: string | undefined): boolean => /^(?:off|false|0|no)$/i.test(unquoted(siteKey));
+export const isOff = (siteKey: string | undefined): boolean => isNo(siteKey);
+
+/**
+ * What stands in the place of a website's number where the plugin is to guard by itself for good. It has no maze then, and never talks to anybody: not to the maze
+ * service, and not about whoever it shuts out.
+ */
+export const ALONE = "cs_alone";
+const BY_ITSELF = /^(?:cs_)?alone(?::([^]*))?$/i;
+
+/**
+ * Whether a word in the place of the number or the key says that, and what its owner put behind it: some text of their own, for a website that runs in many copies or
+ * processes. By that each of them can read the mark that another one gave, so whoever keeps their cookies stays shut out everywhere, and takes another one's question for what it is.
+ * "" where there is none, and null for any other word.
+ */
+export function aloneWith(word: string | undefined): string | null {
+    const said = BY_ITSELF.exec(unquoted(word));
+    return said === null ? null : (said[1] ?? "").trim();
+}
+
+/** The start of a setting that names the website each key is for, and of each word in it that does. */
+const FOR_ONE_OF_MANY = /^(?:https?:\/\/)?[a-z0-9._-]+(?::\d+)?\/?=/i;
+/**
+ * The keys of several websites that are set together, for a Worker that stands in front of all of them, by the name of each: "www.yoursite.com=cd_..., app.yoursite.com=cd_...".
+ * In the place of a key stands whatever can stand there for one: "off", or "alone" with its owner's text behind it. Null where there is one for whatever comes.
+ */
+export function keysOfMany(set: string): Map<string, string> | null {
+    if (aloneWith(set) !== null || !FOR_ONE_OF_MANY.test(set)) {
+        return null;
+    }
+    const entries: string[] = [];
+    let between = "";
+    for (const piece of set.split(/([\s,])/)) {
+        if (piece === "" || piece === "," || piece.trim() === "") {
+            between += piece;
+            continue;
+        }
+        if (FOR_ONE_OF_MANY.test(piece)) {
+            entries.push(piece);
+        } else {
+            entries[entries.length - 1] += between + piece;
+        }
+        between = "";
+    }
+    return new Map(
+        entries.map((entry) => {
+            const [name, said] = [entry.slice(0, entry.indexOf("=")), entry.slice(entry.indexOf("=") + 1)];
+            // An owner's own text may have anything in it. A key has not.
+            const word = aloneWith(said) === null ? said.split(/[\s,]/)[0] : said;
+            return [name.toLowerCase().replace(/^https?:\/\//, "").replace(/(?::\d+)?\/?$/, ""), unquoted(word)];
+        }),
+    );
+}
+
+/** What stands for a website in its own files: its number, or the word that the plugin guards by itself, with its owner's text behind it. */
+const ITS_WORD = /\bcs_(?:[0-9a-f]{32}\b|alone(?::[^"'\s]*|\b))/;
+/** The word in a text, without what its owner put behind it, and "" where there is none. */
+export function wordIn(text: string): string {
+    const was = ITS_WORD.exec(text)?.[0] ?? "";
+    return aloneWith(was) === null ? was : ALONE;
+}
+/** A text with another word in it. Where the plugin guards by itself and goes on so, the owner's own text stays behind it. */
+export const withWord = (text: string, word: string): string => text.replace(new RegExp(ITS_WORD.source, "g"), (was) => (word === ALONE && aloneWith(was) !== null ? was : word));
+
+/** What the plugin guards with where it does so by itself, and its owner gave it a text. Where they gave it none, it is made up. */
+export const keyOfItsOwn = (text: string): string => (text === "" ? madeUp() : `alone:${text}`);
+/** Whether that came out of a text of the owner's, which other copies have as well. */
+export const isSharedText = (key: string): boolean => key.startsWith("alone:");
+
+/** Said once where a website runs in many copies, and each only knows whom it shut out itself. */
+export const SAY_SO_IN_COPIES =
+    "Cantic Maze guards this website by itself, and many copies of it run here. Each only knows whom it locked out itself, so this lock is weaker than on one server. Set CANTIC_SITE_KEY=alone:<a long text that nobody can guess>, so that they know each other. Keep that text to yourself.";
+/** Said once where it stands in the website's code that the plugin guards by itself, and it does not. */
+export const NOT_AT_HOME = "Cantic Maze does nothing here, because NODE_ENV is development: that is somebody's own computer. Where your website runs it guards by itself. To have it do so here, set CANTIC_SITE_KEY=alone.";
+/** Said once where something stands in the key's place that is none. */
+export const NO_KEY_AT_ALL = "Cantic Maze: what is set as CANTIC_SITE_KEY is no key. A key begins with cd_. To run the plugin without our server, set it to alone. To switch it off, set it to off.";
 
 export interface KeysOptions {
     /** The key as it was set, if it was. */
@@ -94,7 +189,53 @@ export function createKeys({ siteKey, site = "", endpoint, fetch: doFetch, shelf
     let [rings, nextRing, tried] = [0, 0, 0];
     let looked: Promise<void> | undefined;
     let isUnknown = false;
-    const key = () => (isOff(siteKey()) ? "" : (siteKey() ?? "").trim() || (number === "" ? onlyKey() : (handed().get(number) ?? "")));
+    /** What is set where the website runs, as it is at this moment: many a website reads its settings from a file once it has loaded the plugin. */
+    const set = () => unquoted(siteKey());
+    /** What is set comes before what stands in the website's code. */
+    const text = () => aloneWith(set() === "" ? site : set());
+    const said = new Set<string>();
+    const sayOnce = (line: string) => {
+        if (!said.has(line)) {
+            said.add(line);
+            warn(line);
+        }
+    };
+    const key = () => {
+        if (text() !== null || isOff(siteKey())) {
+            return "";
+        }
+        if (isKey(set())) {
+            return set();
+        }
+        if (set() !== "") {
+            sayOnce(NO_KEY_AT_ALL);
+        }
+        return number === "" ? onlyKey() : (handed().get(number) ?? "");
+    };
+    let [own, isShared] = ["", false];
+    /** What the plugin guards with as long as it has no key. It is made up when it is first needed. The processes that one program starts are one website, and have the same. */
+    const ownKey = (): string => {
+        if (own === "") {
+            const made = madeUp();
+            const shared = isInCluster ? (shelf?.share?.(made) ?? null) : null;
+            [own, isShared] = [shared ?? made, shared !== null];
+        }
+        return own;
+    };
+    const meanwhile = (): string => {
+        const theirs = text();
+        // On somebody's own computer it does nothing, unless they set that word there.
+        if (theirs === null ? number === "" || isAtHome || isOff(siteKey()) : isAtHome && set() === "") {
+            if (theirs !== null) {
+                sayOnce(NOT_AT_HOME);
+            }
+            return "";
+        }
+        if (theirs === "" && isInCopies) {
+            sayOnce(SAY_SO_IN_COPIES);
+        }
+        return theirs ? keyOfItsOwn(theirs) : ownKey();
+    };
     /** Takes a key only where it is this website's. */
     const take = async (given: unknown): Promise<boolean> => {
         const isOurs = typeof given === "string" && (await numberOf(given)) === number;
@@ -103,7 +244,11 @@ export function createKeys({ siteKey, site = "", endpoint, fetch: doFetch, shelf
         }
         return isOurs;
     };
-    const post = (path: string, body: object) => {
+    /** The one way out of here to the maze service. Where the plugin guards by itself nothing takes it. */
+    const post = async (path: string, body: object) => {
+        if (text() !== null) {
+            throw new Error("nobody is asked");
+        }
         if (log) {
             warn(`Cantic Maze sends POST ${endpoint}${path} ${JSON.stringify(body)}`);
         }
@@ -113,12 +258,22 @@ export function createKeys({ siteKey, site = "", endpoint, fetch: doFetch, shelf
 
     return {
         now: key,
-        isToCome: number !== "" || isOff(siteKey()),
-        meanwhile: number === "" || isAtHome || isOff(siteKey()) ? "" : madeUp(),
-        isOneOfMany: isInCopies || isInCluster,
+        get isToCome() {
+            return number !== "" || text() !== null || isOff(siteKey());
+        },
+        get isByItself() {
+            return text() !== null;
+        },
+        get meanwhile() {
+            return meanwhile();
+        },
+        get isOneOfMany() {
+            return (isInCopies || (isInCluster && (ownKey() === "" || !isShared))) && !text();
+        },
         look: () => (looked ??= number === "" ? Promise.resolve() : take(shelf?.read(number)).then(() => undefined, () => undefined)),
         async answer(pathname, ticket) {
-            if (!pathname.startsWith(CHECK_PREFIX) || isOff(siteKey())) {
+            // Nobody asks after a plugin that guards by itself, and nobody learns from it that there is one.
+            if (!pathname.startsWith(CHECK_PREFIX) || isOff(siteKey()) || text() !== null) {
                 return null;
             }
             if (number !== "" && !isInCopies && ticket !== null && /^[0-9a-f]{64}$/.test(ticket) && tried < TRIED_AT_ONCE) {
@@ -139,7 +294,7 @@ export function createKeys({ siteKey, site = "", endpoint, fetch: doFetch, shelf
             return say([NO_KEY, number, isInCopies ? "in copies" : ""].filter((word) => word !== "").join(" "));
         },
         ring() {
-            if (number === "" || isAtHome || isInCopies || isOff(siteKey()) || key() !== "" || now() < nextRing) {
+            if (number === "" || isAtHome || isInCopies || isOff(siteKey()) || text() !== null || key() !== "" || now() < nextRing) {
                 return undefined;
             }
             nextRing = now() + (RINGS_AFTER_MS[rings] ?? THEN_EVERY_MS);
@@ -149,7 +304,7 @@ export function createKeys({ siteKey, site = "", endpoint, fetch: doFetch, shelf
                     const heard = await post("/v1/live", { site: number });
                     if (heard.status === 404 && !isUnknown) {
                         isUnknown = true;
-                        warn("Cantic Maze only shuts out what hunts, and has no maze: the maze service does not know this website's number any more. Set it up again: npx @cantic/maze@latest");
+                        warn("Cantic Maze locks out nobody here, and has no maze: the maze service does not know this website's number any more. Set it up again: npx @cantic/maze@latest");
                     }
                     await heard.body?.cancel();
                 }

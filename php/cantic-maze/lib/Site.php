@@ -55,6 +55,8 @@ class Site
     protected $refreshedElsewhere = false;
     /** @var string What stands for the sign-in that was wrong, where it is known which it was. */
     public $wrongSignIn = '';
+    /** @var string By the same few letters, the name that it was tried for. */
+    public $wrongFor = '';
     /** @var Look|null What a held visitor is answered, on its way out. */
     protected $look = null;
     /** @var Outgoing|null What somebody is answered who is not held, where that is looked at before it goes out. */
@@ -330,10 +332,12 @@ class Site
     protected function showFirst(bool $isSample): void
     {
         $before = headers_list();
-        $this->outgoing = new Outgoing(static function (string $start): bool {
+        $ofPages = $this->maze->isSigningIn($this->request);
+        $this->outgoing = new Outgoing(static function (string $start) use ($ofPages): bool {
             [$status, $type] = [(int) (http_response_code() ?: 200), self::said('content-type')];
             // What does not say what it is could be anything. PHP says of it that it is a page, and that is what it is where it begins like one.
-            return $status >= 200 && $status < 300 && Leaks::isLookedThrough($type) && !($type === '' && strncmp(ltrim($start), '<', 1) === 0);
+            // The page that a sign-in is answered with may be the one again that a wrong password was typed on (Signed.php).
+            return $status >= 200 && $status < 300 && Leaks::isLookedThrough($type, $ofPages) && ($ofPages || !($type === '' && strncmp(ltrim($start), '<', 1) === 0));
         }, function (string $text) use ($before): ?string {
             $loot = $this->maze->keepsBack($this->request, self::said('content-type'), $text, $this->ownHost(), false, $this->isSignedIn());
             return $loot === null ? null : $this->saysInstead($loot, $before);
@@ -902,6 +906,14 @@ class Site
         return array_map([Beside::class, 'split'], headers_list());
     }
 
+    /** @return string[] The lines of the answer that set a cookie. */
+    private static function cookies(): array
+    {
+        return array_values(array_column(array_filter(self::headers(), static function ($header) {
+            return strcasecmp($header[0], 'Set-Cookie') === 0;
+        }), 1));
+    }
+
     /** What kind of answer it is. PHP says so by itself where the website does not. */
     private static function kind(): string
     {
@@ -1154,12 +1166,12 @@ class Site
             // PHP says with every answer what it is, and this website takes that back.
             $this->maze->view()->learnManner('quiet');
         }
-        $cookies = array_column(array_filter(self::headers(), static function ($header) {
-            return strcasecmp($header[0], 'Set-Cookie') === 0;
-        }), 1);
         $status = $this->comesTo ?? (int) (http_response_code() ?: 200);
         $isChallenge = $status === 401 && self::said('www-authenticate') !== '';
-        $this->maze->answered($this->request, $status, $cookies, $this->signingIn, $this->wrongSignIn, $this->isSignedIn(), $isChallenge, self::kind());
+        if (function_exists('session_status') && session_status() === PHP_SESSION_ACTIVE && ini_get('session.use_cookies')) {
+            $this->maze->hasSessionsAs((string) session_name());
+        }
+        $this->maze->answered($this->request, $status, self::cookies(), $this->signingIn, $this->wrongSignIn, $this->isSignedIn(), $isChallenge, self::kind(), self::said('location'), $this->wrongFor);
         return $this->maze->hasMoreToDo($this->request, !$this->refreshedElsewhere, self::letsGo() !== []);
     }
 

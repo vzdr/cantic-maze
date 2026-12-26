@@ -31,7 +31,7 @@ jobs:
         run: |
           docker network create try
           docker run -d --name shop --network try -v "$PWD/demo:/demo:ro" -e PORT=3000 -e HOST=0.0.0.0 python:3.13-slim python /demo/python-shop.py
-          docker run -d --name maze --network try -p 8080:8080 -e CANTIC_ENDPOINT=http://127.0.0.1:9 cantic-maze:try cs_00000000000000000000000000000000 shop:3000
+          docker run -d --name maze --network try -p 8080:8080 -e CANTIC_ENDPOINT=http://127.0.0.1:9 -e CANTIC_HUNT=on cantic-maze:try cs_00000000000000000000000000000000 shop:3000
           for try in $(seq 40); do curl -sf -o /dev/null http://127.0.0.1:8080/pricing && break; sleep 0.5; done
           curl -sf http://127.0.0.1:8080/pricing | grep -q "Demo shop"
           test "$(curl -s -d "email=x' OR '1'='1&password=x" http://127.0.0.1:8080/api/login | grep -c '"ok":true')" = 0
@@ -48,7 +48,7 @@ jobs:
           ENTRYPOINT ["/maze/cantic-maze", "cs_00000000000000000000000000000000", "--when", "/shop.py", "--port", "PORT:3000", "--", "python"]
           CMD ["/shop.py"]
           DOCKERFILE
-          docker run -d --name inside -p 3000:3000 -e CANTIC_ENDPOINT=http://127.0.0.1:9 site
+          docker run -d --name inside -p 3000:3000 -e CANTIC_ENDPOINT=http://127.0.0.1:9 -e CANTIC_HUNT=on site
           for try in $(seq 40); do curl -sf -o /dev/null http://127.0.0.1:3000/pricing && break; sleep 0.5; done
           curl -sf http://127.0.0.1:3000/pricing | grep -q "Demo shop"
           test "$(curl -s -d "email=x' OR '1'='1&password=x" http://127.0.0.1:3000/api/login | grep -c '"ok":true')" = 0

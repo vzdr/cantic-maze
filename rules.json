@@ -1,8 +1,8 @@
 {
     "about": "What the plugin goes by when it tells a hunt from a visit. Every pattern is a regular expression that JavaScript and PHP read alike; (?i) at its start means that capitals do not matter. src/rules.ts says what they can do and what they cannot.",
-    "number": 8,
-    "made": "2026-12-24T19:41:00Z",
-    "urgent": true,
+    "number": 9,
+    "made": "2026-12-26T05:31:00Z",
+    "urgent": false,
     "signs": {
         "inText": [
             [
@@ -1217,7 +1217,7 @@
     },
     "addresses": {
         "api": "(?i)^/(?:api|rest|graphql|gql|trpc|rpc|_api|v\\d+)(?:/|$)",
-        "signIn": "(?i)(?:^|/)(?:login|log-in|signin|sign-in|authenticate)(?:/|$)|/callback/credentials$",
+        "signIn": "(?i)(?:^|/)(?:(?:users?|members?|customers?|admin|account|wp|auth|do|post|process|check|ajax)[-_]?)?(?:log[-_]?[io]n|sign[-_]?in|authenticate)(?:[-_]?(?:check|post|submit|action|process|form|user))?(?:\\.(?:php\\d?|phtml|jspx?|jsf|xhtml|do|action|aspx?|cfm|cgi|pl|html?))?(?:/|$)|(?:^|/)(?:iniciar-sesion|inicia-sessio|connexion|accedi|inloggen|logga-in|zaloguj)(?:/|$)|/callback/credentials$|/auth/local$|/api-token-auth/?$",
         "signInToo": "(?i)(?:^|/)(?:sessions?|token|oauth|otp|verify|2fa|mfa|magic-link|refresh)(?:/|$)",
         "record": "(?i)^(?:\\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{8,}|(?=[a-z0-9_-]*\\d)[a-z0-9_-]{16,})$",
         "callback": "(?i)(?:^|[/_.-])(?:webhooks?|hooks?|callbacks?|ipn|notify|notifications?|wc-api)(?:$|[/_.-])",

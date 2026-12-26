@@ -393,7 +393,7 @@ describe("what the plugin never does", () => {
             expect(mazeCalls(maze), clientIp).toHaveLength(25);
             expect(site.shown.every(([address]) => address === TRICKED), clientIp).toBe(true);
             expect(warn, clientIp).toHaveBeenCalledTimes(1);
-            expect(warn.mock.calls[0][0], clientIp).toContain("cannot hold anyone");
+            expect(warn.mock.calls[0][0], clientIp).toContain("locks out nobody yet");
         }
         // What only asks whether the server is well, before anybody has come, asks it directly.
         const { plugin, warn } = start();
@@ -1196,7 +1196,7 @@ describe("a visitor never waits for the maze service", () => {
             asked++;
             throw new Error("unreachable");
         };
-        const plugin = createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: maze.fetch, warn: vi.fn(), now: () => clock });
+        const plugin = createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, hunt: true, fetch: maze.fetch, warn: vi.fn(), now: () => clock });
         const site = website(PAGES);
         expect(await soon(plugin.handle(visit("/pricing", BROWSER), site.context))).toBeNull();
         await new Promise((resolve) => setTimeout(resolve, 0));

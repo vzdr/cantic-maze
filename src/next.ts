@@ -17,12 +17,12 @@ import type { IncomingMessage } from "node:http";
 
 import { listen, type Underway } from "./answers.js";
 import { createMaze, endpointFrom, type Maze, type MazeContext, type MazeOptions, firstForwarded, huntSetting, listed, proxiesInFront, reachedFrom, type Visitor, visitorBehind } from "./core.js";
-import { createKeys, type Keys, runsInCopies, ticketIn } from "./keys.js";
+import { createKeys, type Keys, memoryOn, runsInCopies, ticketIn } from "./keys.js";
 import { isInCluster, shelfHere } from "./shelf.js";
 import { askedName, INNER_HEADER, isAskedBy, isWrittenAsTold, KNOCK_HEADER, outsideAnswer, ownStatus, readOwnRobots, sendThrough, sentAnswer, strangersHeaders, TRIED_HEADER, underName } from "./inner.js";
 import { isPage } from "./leaks.js";
 import { askSelf, asWritten, isNearby, nodesHere, writtenIn } from "./self.js";
-import { withoutKey } from "./small.js";
+import { isNo, isOne, unquoted, withoutKey } from "./small.js";
 import { isFixed, madeAnew, originOf, type Stranger, type Website, WITH_EVERY_PAGE } from "./view.js";
 import { whereOf } from "./where.js";
 
@@ -78,7 +78,7 @@ function ownSite(asked: URL, said: string | undefined): URL | null {
 
 function addressIn(text: string | undefined): URL | null {
     try {
-        const site = new URL(text?.trim() ?? "");
+        const site = new URL(unquoted(text));
         return /^https?:$/.test(site.protocol) ? site : null;
     } catch {
         return null;
@@ -294,7 +294,7 @@ function withWholeLocation(response: Response, request: Request, cameInOn: URL):
 function mazeFrom(options: NextMazeOptions): { keys: () => Keys; make: () => Maze | null } {
     let plugin: Maze | null = null;
     /** What guards the website until it has its key. */
-    let meanwhile: Maze | null = null;
+    let meanwhile: { guard: Maze; isByItself: boolean } | null = null;
     let known: Keys | undefined;
     const keys = () =>
         (known ??= createKeys({
@@ -303,7 +303,7 @@ function mazeFrom(options: NextMazeOptions): { keys: () => Keys; make: () => Maz
             endpoint: endpointFrom(options.endpoint ?? env("CANTIC_ENDPOINT")),
             fetch: options.fetch ?? ((input, init) => fetch(input, init)),
             shelf: shelfHere(),
-            log: options.log ?? env("CANTIC_LOG") === "1",
+            log: options.log ?? isOne(env("CANTIC_LOG")),
             warn: options.warn,
             isAtHome: env("NODE_ENV") === "development",
             isInCopies: runsInCopies(env),
@@ -315,12 +315,15 @@ function mazeFrom(options: NextMazeOptions): { keys: () => Keys; make: () => Maz
             ...options,
             siteKey,
             isAlone,
+            isByItself: keys().isByItself,
+            memory: isAlone ? undefined : memoryOn(shelfHere(), siteKey),
             endpoint: options.endpoint ?? env("CANTIC_ENDPOINT"),
             never: options.never ?? listed(env("CANTIC_NEVER")),
             sessionCookies: options.sessionCookies ?? listed(env("CANTIC_SESSION_COOKIES")),
             scanners: options.scanners ?? listed(env("CANTIC_SCANNERS")),
-            hunt: options.hunt ?? huntSetting(env("CANTIC_HUNT")),
-            log: options.log ?? env("CANTIC_LOG") === "1",
+            tripwires: options.tripwires ?? listed(env("CANTIC_TRIPWIRES")),
+            hunt: options.hunt ?? huntSetting(env("CANTIC_HUNT"), options.warn),
+            log: options.log ?? isOne(env("CANTIC_LOG")),
         });
     const make = () => {
         const siteKey = keys().now();
@@ -328,7 +331,14 @@ function mazeFrom(options: NextMazeOptions): { keys: () => Keys; make: () => Maz
             meanwhile = null;
             return (plugin ??= made(siteKey, false));
         }
-        return keys().meanwhile === "" ? null : (meanwhile ??= made(keys().meanwhile, true));
+        const { meanwhile: own, isByItself } = keys();
+        if (own === "") {
+            return null;
+        }
+        if (meanwhile?.isByItself !== isByItself) {
+            meanwhile = { guard: made(own, true), isByItself };
+        }
+        return meanwhile.guard;
     };
     return { keys, make };
 }
@@ -460,14 +470,14 @@ function deciding(options: NextMazeOptions): (request: Request, event: NextEvent
             // Where the plugin does not hear how Next.js answers, what may be news is sent on through it, to this website's own
             // address and under the name it was asked by: under another one it may be another website. Where it does hear, only what is
             // to be read before it goes out is (rule 17): of an answer Node says how it was, and not what is in it.
-            const watching = options.watch ?? !["off", "false", "0", "no"].includes((env("CANTIC_WATCH") ?? "").trim().toLowerCase());
+            const watching = options.watch ?? !isNo(env("CANTIC_WATCH"));
             // A live connection cannot be sent on through here: what came back would be an ordinary answer, and its visitor would wait for ever.
             const isLive = request.headers.has("upgrade");
             const through = watching && site !== null && isByName && !isLive ? () => sendThrough(request, site, inner, doFetch) : undefined;
             const context: MazeContext = { ...visitorOf(request, options), waitUntil, own, through, isGivenWhole: true, answers: heard !== undefined, hasProxy: isTheirs, ...website };
             const answer = await plugin.handle(request, context);
             if (answer === null && heard !== undefined) {
-                heard.then = (status, cookies, isChallenge, type) => void plugin.answered(request, context, status, cookies, isChallenge, type);
+                heard.then = (status, cookies, isChallenge, type, to) => void plugin.answered(request, context, status, cookies, isChallenge, type, to);
             }
             if (answer === null || answer === itself) {
                 return answer === null ? GOES_ON : { answer, goesOn: "as a stranger's" };

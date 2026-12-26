@@ -49,30 +49,30 @@ async function until(what, ready) {
     throw new Error(`${what} did not come up`);
 }
 
-/** The website's key where there is no real service, and what lies in its made-up settings file. */
-const [KEY, TAKEN] = ["cd_" + "0".repeat(64), "made-up-for-this-shop"];
+/** The website's key where there is no real service, and what lies in its made-up settings file. By the second key the stand-in knows a shop that has the plugin since today. */
+const [KEY, SINCE_TODAY, TAKEN] = ["cd_" + "0".repeat(64), "cd_" + "1".repeat(64), "made-up-for-this-shop"];
 /** The addresses that the owner wants shut for whoever is not signed in, and how often a plugin has asked for its list. */
 const shutByOwner = [];
 let listsAsked = 0;
 /** Lets the plugin know that there is something new, the way the service does, and waits until it has asked for it. A shop without the plugin never does. */
-async function tellPlugin(at) {
+async function tellPlugin(at, key) {
     const before = listsAsked;
     for (let tries = 0; tries < 12 && listsAsked === before; tries++) {
-        await at("the service", {}, "192.0.2.9").ask(`/.well-known/cantic-decoy-check-${createHash("sha256").update(`cantic-decoy-check:${KEY}`).digest("hex").slice(0, 16)}`);
+        await at("the service", {}, "192.0.2.9").ask(`/.well-known/cantic-decoy-check-${createHash("sha256").update(`cantic-decoy-check:${key}`).digest("hex").slice(0, 16)}`);
         await pause(300);
     }
 }
 /** The owner's part: the plugin hears of them, and they press the button for an address. */
-const owner = {
+const ownerWith = (key) => ({
     before: async (at) => {
         shutByOwner.length = 0;
-        await tellPlugin(at);
+        await tellPlugin(at, key);
     },
     shut: async (at, address) => {
         shutByOwner.push(address);
-        await tellPlugin(at);
+        await tellPlugin(at, key);
     },
-};
+});
 /** Takes the maze service's part, as far as the plugin asks anything of it: a list, the search engines, and an answer in the maze's name. */
 function standIn() {
     const json = (response, status, body) => response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
@@ -84,7 +84,10 @@ function standIn() {
         }
         if (request.url === "/v1/pack") {
             listsAsked++;
-            return json(response, 200, { version: "1", mode: "active", ttlSeconds: 300, traps: ["/.env"], prefixes: [], headers: {}, advertise: { robots: [], links: [], comments: [] }, latest: version, site, hunt: true, watch: false, held: [], lets: true, doors: { open: [], shut: shutByOwner, leaky: [], guarded: [], callers: [], knows: true, settled: true }, known: "1", taken: [createHash("sha256").update(`cantic-decoy-taken:${KEY}:${TAKEN}`).digest("hex").slice(0, 16)] });
+            // In a week the service has seen which programs and pages of the shop's read there. On the first day it has not.
+            const key = (request.headers.authorization ?? "").replace("Bearer ", "");
+            const isSettled = key !== SINCE_TODAY;
+            return json(response, 200, { version: "1", mode: "active", ttlSeconds: 300, traps: ["/.env"], prefixes: [], headers: {}, advertise: { robots: [], links: [], comments: [] }, latest: version, site, hunt: true, watch: false, held: [], lets: true, doors: { open: [], shut: shutByOwner, leaky: [], guarded: [], callers: [], knows: isSettled, settled: isSettled }, known: "1", taken: [createHash("sha256").update(`cantic-decoy-taken:${key}:${TAKEN}`).digest("hex").slice(0, 16)] });
         }
         if (request.url === "/v1/door") {
             return response.writeHead(204).end();
@@ -127,6 +130,10 @@ if (workerFolder !== "") {
     KINDS.push({ name: "Cloudflare", ports: { without: 47775, with: 47776 }, start: (port, more) => spawn("node", [path.join(root, "demo/worker-shop.mjs"), workerFolder, "run"], { env: { ...env, PORT: String(port), ...more }, stdio: quiet }) });
 }
 
+if (binary === "") {
+    KINDS.push({ ...KINDS[0], isFirstDay: true, ports: { with: 47779 } });
+}
+
 let siteKey = "";
 if (binary === "") {
     siteKey = standIn();
@@ -136,27 +143,34 @@ if (binary === "") {
 }
 
 const played = [];
-for (const { name, ports, start } of KINDS) {
+for (const { name, ports, start, isFirstDay = false } of KINDS) {
     if (binary !== "") {
         ({ siteKey } = await (await fetch(`${MAZE}/v1/sites`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ site: `http://127.0.0.1:${ports.with}` }) })).json());
     }
     site = `http://${NAME}`;
-    started.push(start(ports.without, {}), start(ports.with, { CANTIC_SITE_KEY: siteKey, CANTIC_ENDPOINT: MAZE }));
-    await until("the shop without it", async () => (await fetch(`http://127.0.0.1:${ports.without}/pricing`)).ok);
+    const key = isFirstDay ? SINCE_TODAY : siteKey;
+    const owner = ownerWith(key);
+    started.push(...(isFirstDay ? [] : [start(ports.without, {})]), start(ports.with, { CANTIC_SITE_KEY: key, CANTIC_ENDPOINT: MAZE }));
+    if (!isFirstDay) {
+        await until("the shop without it", async () => (await fetch(`http://127.0.0.1:${ports.without}/pricing`)).ok);
+    }
     await until("the maze", async () => /^[A-Z0-9_]+=/m.test((await visitor(ports.with, "192.0.2.1", { "user-agent": "warm-up" }).ask("/.env")).text));
-    played.push({ name, without: await play(ports.without, owner), withIt: await play(ports.with, owner) });
+    // The shop without the plugin is the same on any day.
+    played.push({ name, isFirstDay, title: isFirstDay ? "With it, on its first day" : `With it, on ${name}`, without: isFirstDay ? played[0].without : await play(ports.without, owner), withIt: await play(ports.with, owner) });
 }
 
 const count = (list) => list.filter(({ got }) => got).length;
 /** One line for each of them, with a column for the shop without the plugin, and one for it with the plugin on each kind of server. */
 const table = (what, list, of, said) =>
     [
-        `| ${what} | Without the plugin | ${played.map(({ name }) => `With it, on ${name}`).join(" | ")} |`,
+        `| ${what} | Without the plugin | ${played.map(({ title }) => title).join(" | ")} |`,
         `|---|---|${played.map(() => "---|").join("")}`,
         ...list.map(([does], index) => `| ${does[0].toUpperCase()}${does.slice(1)} | ${said(of(played[0].without)[index], true)} | ${played.map(({ withIt }) => said(of(withIt)[index], false)).join(" | ")} |`),
     ].join("\n");
 const inARow = new Intl.ListFormat("en", { type: "conjunction" });
-const each = (of, list) => inARow.format(played.map(({ name, withIt }) => `${count(of(withIt))} of ${list.length} on ${name}`));
+const grown = played.filter(({ isFirstDay }) => !isFirstDay);
+const each = (of, list) => inARow.format(grown.map(({ name, withIt }) => `${count(of(withIt))} of ${list.length} on ${name}`));
+const firstDay = (of) => played.filter(({ isFirstDay }) => isFirstDay).map(({ withIt }) => count(of(withIt)))[0] ?? 0;
 const [first, hunters, visitors] = [(one) => one.first, (one) => one.hunters, (one) => one.visitors];
 const longest = Math.max(...played.flatMap(({ withIt }) => withIt.hunters.map(({ after = 0 }) => after)));
 const text = `# Test results
@@ -168,9 +182,11 @@ npm install
 npm run compare
 \`\`\`
 
-${binary === "" ? "The maze service is not open, so a small stand-in takes its part. Being shut out is the plugin's own work. With the real service in its place the results are the same." : "The real maze service took part in this."}
+${binary === "" ? "The maze service is not open, so a small stand-in takes its part. Being shut out is the plugin's own work. The shop has had the plugin for a week, except in the last column." : "The real maze service took part in this."}
 
 The shop has holes on purpose. One address hands over more than it should. A list of its customers can be read by anybody who finds it. Whoever is signed in can read everybody's invoices. And its sign-in takes some things for a mail address that are none. The plugin has been there for more than a week, and a few customers have used the shop before anything else comes.
+
+Every request of it and every answer are in [demo/log.txt](demo/log.txt).
 
 ## Something goes straight for a hole
 
@@ -178,7 +194,7 @@ It comes from an address of its own, and has shown nothing before. Did it get wh
 
 ${table("What its first request does", FIRST, first, ({ got }) => (got ? "got it" : "shut out"))}
 
-**${count(played[0].without.first)} of ${FIRST.length} got what they came for without the plugin. With it: ${each(first, FIRST)}.** The last one asks, as a person's browser would, for something the shop gives to everybody. It is kept back because it is named for customers, tells of several, and nobody in a browser had been given it for a week. In the first week after the plugin is put in it goes out, and so it does wherever people do use such an address: whether that is meant only the owner knows. They are told at once, and one press shuts the address for everybody who is not signed in.
+**${count(played[0].without.first)} of ${FIRST.length} got what they came for without the plugin. With it: ${each(first, FIRST)}.**${firstDay(first) > 0 ? ` On the first day ${firstDay(first)} of ${FIRST.length} still do. What gets out then is what the shop hands to anybody who asks. The plugin has to see first which programs and pages of the shop's own read there, or it would stop those. Once the owner has pressed "Shut it" for the list, it is shut for all who come after that, in the next table as well.` : ""} The last one asks, as a person's browser would, for something the shop gives to everybody. It is kept back because it is named for customers, tells of several, and nobody in a browser had been given it for a week. In the first week after the plugin is put in it goes out, and so it does wherever people do use such an address: whether that is meant only the owner knows. They are told at once, and one press shuts the address for everybody who is not signed in.
 
 ## Something hunts
 
@@ -186,7 +202,7 @@ Did it get what it came for, after it had first shown what it is? The number say
 
 ${table("What it does", HUNTERS, hunters, ({ got, after }, isWithout) => (got ? "got it" : isWithout || after === undefined ? "shut out" : `shut out, after ${after}`))}
 
-**${count(played[0].without.hunters)} of ${HUNTERS.length} got what they came for without the plugin. With it: ${each(hunters, HUNTERS)}.**${longest > 0 ? ` The slowest to be caught had sent ${longest} requests: what looks like a person in a browser is given more room than a program, so that no real person is shut out.` : ""}
+**${count(played[0].without.hunters)} of ${HUNTERS.length} got what they came for without the plugin. With it: ${each(hunters, HUNTERS)}.**${firstDay(hunters) > 0 ? ` On the first day ${firstDay(hunters)} of ${HUNTERS.length}, for the same reason.` : ""}${longest > 0 ? ` The slowest to be caught had sent ${longest} requests: what looks like a person in a browser is given more room than a program, so that no real person is shut out.` : ""}
 
 ## Somebody just uses the shop
 
@@ -208,7 +224,7 @@ ${fs.readFileSync(new URL("beside.md", import.meta.url), "utf8").trim()}
 
 ## What it costs
 
-${played.map(({ name, without, withIt }) => `On ${name} the shop answers a page in ${without.ms.toFixed(2)} milliseconds without the plugin, and in ${withIt.ms.toFixed(2)} with it.`).join(" ")} That is the middle one of three thousand. An ordinary visitor waits for nothing else.
+${grown.map(({ name, without, withIt }) => `On ${name} the shop answers a page in ${without.ms.toFixed(2)} milliseconds without the plugin, and in ${withIt.ms.toFixed(2)} with it.`).join(" ")} That is the middle one of three thousand. An ordinary visitor waits for nothing else.
 
 ## What this does not show
 
@@ -222,9 +238,35 @@ ${played.map(({ name, without, withIt }) => `On ${name} the shop answers a page 
 - The shop is ours, and so are the tests on it. If you know a way round, please tell us (SECURITY.md).
 - An AI agent can tell the fakes for what they are. One that we tried soon did. That is why being shut out does not depend on what it believes. The bait is only there to be touched.
 `;
+/** Every request of every scene, with the answer of the shop without the plugin, and of the one with it. */
+function writtenDown({ name, without, withIt }) {
+    const short = (said, most) => {
+        const plain = said.replace(/[^\x20-\x7e]+/g, " ").trim();
+        return plain.length > most ? `${plain.slice(0, most)}... (${said.length} letters)` : plain;
+    };
+    const told = ({ status, text: answer }) => `${status} ${short(answer, 90)}`.trim();
+    const scenes = (title, list, of) => [
+        `${title}\n${"=".repeat(title.length)}`,
+        ...list.map(([does], index) => {
+            const [bare, guarded] = [of(without)[index], of(withIt)[index]];
+            const lines = bare.asked.map((asked, at) => {
+                const other = guarded.asked[at];
+                return [`${String(at + 1).padStart(4)}. ${asked.method} ${short(asked.address, 160)}${asked.body === undefined ? "" : `\n      sends:   ${short(asked.body, 160)}`}`, `      as:      ${short(asked.name, 60)}, from ${asked.from}`, `      without: ${told(asked)}`, `      with:    ${other === undefined ? "(not asked)" : told(other)}`].join("\n");
+            });
+            return `${does[0].toUpperCase()}${does.slice(1)}\n${"-".repeat(does.length)}\n${lines.join("\n")}`;
+        }),
+    ];
+    return [
+        `Every request of npm run compare, and every answer, on ${name}. Version ${version}, ${new Date().toISOString().slice(0, 10)}.\n\ndemo/compare.mjs wrote this file. "without" is the shop as it is, and "with" the same shop with the plugin.\nBoth were asked the same, one after the other. Long answers are cut. All names in them are made up.`,
+        ...scenes("Something goes straight for a hole", FIRST, first),
+        ...scenes("Something hunts", HUNTERS, hunters),
+        ...scenes("Somebody just uses the shop", VISITORS, visitors),
+    ].join("\n\n");
+}
 if (out !== "") {
     fs.writeFileSync(out, text);
+    fs.writeFileSync(path.join(root, "demo/log.txt"), `${writtenDown(played[0])}\n`);
 }
 console.log(text);
-const wrong = played.map(({ without, withIt }) => count(withIt.hunters) + VISITORS.length - count(withIt.visitors) + (HUNTERS.length - count(without.hunters))).reduce((sum, one) => sum + one, 0);
+const wrong = played.map(({ isFirstDay, without, withIt }) => (isFirstDay ? 0 : count(withIt.hunters)) + VISITORS.length - count(withIt.visitors) + (HUNTERS.length - count(without.hunters))).reduce((sum, one) => sum + one, 0);
 process.exit(wrong === 0 ? 0 : 1);

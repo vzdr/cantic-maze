@@ -1,0 +1,9 @@
+{
+  "name": "cantic-maze-in-front",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  // Without it the plugin can't read a form that was compressed with Brotli.
+  "compatibility_flags": ["nodejs_compat"],
+  // What it says of whoever it locks out is kept in your Cloudflare dashboard.
+  "observability": { "enabled": true }
+}

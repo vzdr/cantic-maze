@@ -1,5 +1,53 @@
 # Changes
 
+## 0.13.0
+
+Nearly all of this comes from people who wrote to us in the first days, here and on Reddit. Thank you. (0.12.0 never went out: this has all of it.)
+
+**It goes by the login now, and not by the address.**
+
+- A bot with a real login that changed its address with every request looked new each time. It could read 60 records out of 60. Now it gets ten, and its login is locked out from every address. One that logs in again before every record [still starts anew](docs/limits.md#what-can-get-past-it).
+- Someone on the same network as an attacker, with exactly the same browser, could see your site logged out for up to an hour. Now their own login counts, and whoever has none can log in.
+- If a login is stolen and the thief attacks with it, it stops working for both. The owner logs in again.
+- Someone who opens more than ten orders in ten minutes through your front end, a till or an app isn't stopped any more. Only curl, Wget, PowerShell and Python scripts are counted.
+
+**Your own traps lock attackers out.** Name addresses that nobody needs, such as an admin page that you moved: `CANTIC_TRIPWIRES=/old-admin/`. Whoever asks for one is caught. Or let your own code say who is an attacker: `isAttacker: (request) => ...`. From then on they're logged out, whatever they ask for, and nobody tells them. [How to set it](docs/your-own-traps.md)
+
+**One Cloudflare Worker for all your websites.** One line sets it up: `npx @cantic/maze www.yoursite.com app.yoursite.com`. Each website has its own key and its own private page. [How](docs/cloudflare.md#one-worker-for-many-websites)
+
+**All your websites on one page.** If you have more than one, **All websites** on your private page lists them: which ones lock attackers out, which only watch, who was there today, and where something needs you. Type in one address there, of Slack, Teams or your own system, and you hear of all of them in one place.
+
+**Before you switch the lock on, you see whom it would have hit.** As long as you only watch, your private page says how many visitors the lock would have caught in the last seven days, and whether one of them came in a person's browser. Look at that one first. [Watch first, then lock](docs/watch-first.md) takes you through it, with a note for your own change log.
+
+**Nobody is locked out before the plugin knows that you want it.** You may have chosen on your page to only watch. A copy of your site that started while our server was down didn't know that, and locked out what it caught. That was wrong. Now it goes by what you chose before. If it doesn't know that, it only watches. With `CANTIC_HUNT=on` it locks out in that case too.
+
+**You hear of everybody in a browser who is locked out.** Somebody who is locked out by mistake sees no error, so they won't complain to you. Now you get a message, and it says what to do.
+
+**You can try it on your own computer.** `npx @cantic/maze demo` starts a small shop full of holes twice, with the plugin and without. Type `go`, and two customers and five attackers come to both. You see what each of them gets. [Three more examples](examples) start with Docker.
+
+**You can run it without our server.** `npx @cantic/maze alone` gives you the lock and nothing else. It never contacts us or anyone. [What's different then](docs/alone.md)
+
+**It's harder to tell that you were caught.** The cookie that we recognise an attacker by had a name that anyone could read in this code. Now it has another name and another look on every website.
+
+**It sees password guessing on every kind of site.** Until now it only did where a wrong password was answered with an error code, at an address like `/login`, and by somebody who opened nothing else. Rails, Django, Laravel, Spring, ASP.NET and most sites in PHP show the login page again, or send you back to it. There all 60 of 60 guesses went through unnoticed. Now a script is stopped after ten, and a browser after twenty-five. From then on even the right password gets them nothing. A whole company that logs in through one front end isn't touched.
+
+**If our server can't be reached, the lock is complete all the same.** Until now it caught only programs then, and left browsers alone, because it didn't know which of them were search engines. Now it brings that list along.
+
+**The maze stays out of folders that go somewhere else.** One of the first websites had a proxy of its own at `/c/`, and our server put the maze right there, behind a door that led nowhere. Now it looks first where the plugin is asked. You can also name folders to stay out of, with [`CANTIC_NEVER`](docs/settings.md). If you change something later, "Check the maze" moves it.
+
+**Sites with a page at every address get their bait too.** Many apps show the same page for every address, with something new in it each time. Our server took each of those for a real page, so there was no bait and an empty private page. Now it tells them apart. Where no bait fits at all, everything else works, and your page says so.
+
+Also:
+
+- **Cloudflare:** your pages go out exactly as they are. Before, the plugin added hidden links to them. There's [a page of its own](docs/cloudflare.md) on standing in front of any website, and on what Cloudflare's free plan does after 100,000 requests a day.
+- **Firewalls:** the addresses that our server comes from stand at [maze.cantic.ai/ips.txt](https://maze.cantic.ai/ips.txt), with [a rule for Cloudflare](docs/cloudflare.md#if-you-have-firewall-rules).
+- **Settings** count with quotation marks around them too, as some tools hand them on from a file. If `CANTIC_HUNT` is set to a word that the plugin doesn't know, it only watches, and your log says so.
+- **The installer** never showed a Cloudflare Worker its key, and told other Node servers to set one that they get by themselves. Both were wrong.
+- **Things that are asked for by a long code,** such as the layers of a Docker image or what a build cache holds, are often not there. That counts against nobody any more.
+- **We put it in front of Gitea, Nextcloud and Vaultwarden** and used them with their own programs. [What worked, and the one thing that didn't](docs/alone.md#in-front-of-apps-you-host-yourself)
+- `npm run compare` writes down [every request and every answer](demo/log.txt), with the plugin and without.
+- `npx skills add vzdr/cantic-maze` teaches an AI assistant how to set it up.
+
 ## 0.11.0
 
 - **It works for a website in any language.** Ruby, Python, Java, Go, .NET, Elixir, Rust: the plugin stands in front of it as a small server of its own, passes every visitor on as they came, and every answer back. The one line that sets it up on Next.js does it there too: it goes into your Dockerfile, and otherwise it says what to add for Docker Compose, Kubernetes, nginx, Caddy, Traefik or Heroku, in the words of your own files. The container is `ghcr.io/vzdr/cantic-maze`, for Intel and ARM, and it brings all it needs. [How it works](docs/any-language.md).

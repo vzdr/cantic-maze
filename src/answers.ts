@@ -10,6 +10,8 @@ import type * as Hooks from "node:async_hooks";
 import type * as Channels from "node:diagnostics_channel";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
+import { leadsTo } from "./hunt.js";
+
 /** One request, from when it arrives until it has been answered. */
 export interface Underway {
     /** The request as it arrived. Next.js takes some words out of it before it shows it to a proxy. */
@@ -17,7 +19,7 @@ export interface Underway {
     /** Whether the plugin was asked about it. */
     seen: boolean;
     /** Is told how the website answered. Left out where the plugin gave the answer. */
-    then?: (status: number, cookies: string[], isChallenge: boolean, type: string) => void;
+    then?: (status: number, cookies: string[], isChallenge: boolean, type: string, to: string) => void;
 }
 
 /** Is told of a request that the website answered without asking the plugin, and where it sent it on to, if it did. */
@@ -68,7 +70,7 @@ export function saidAtFirst(name: string): string | undefined {
  * What an answer says under one name, line by line. Node keeps no list of the headers that were all said at
  * once with the status: those stand only in what it wrote.
  */
-function linesOf(response: ServerResponse, name: "set-cookie" | "location" | "www-authenticate" | "content-type"): string[] {
+function linesOf(response: ServerResponse, name: "set-cookie" | "location" | "x-action-redirect" | "www-authenticate" | "content-type"): string[] {
     const listed = [response.getHeader(name) ?? []].flat().map(String);
     const { _header: written } = response as { _header?: unknown };
     return listed.length > 0 || typeof written !== "string" ? listed : [...written.matchAll(new RegExp(`^${name}: ?(.*)\\r$`, "gim"))].map(([, line]) => line);
@@ -82,6 +84,9 @@ export const asksForASignIn = (response: ServerResponse): boolean => response.st
 
 /** What kind of thing an answer says that it is. */
 export const typeOf = (response: ServerResponse): string => linesOf(response, "content-type")[0] ?? "";
+
+/** Where it sends its visitor on to. */
+export const whereTo = (response: ServerResponse): string => leadsTo((name) => linesOf(response, name)[0]);
 
 /** What throws in here would end the website's whole program: nothing may. */
 function openEars(get: ((name: string) => unknown) | undefined): Ears | null {
@@ -110,7 +115,7 @@ function openEars(get: ((name: string) => unknown) | undefined): Ears | null {
             const one = underway.get(request);
             if (one?.seen === true) {
                 servers.add(server);
-                one.then?.(response.statusCode, cookiesSetBy(response), asksForASignIn(response), typeOf(response));
+                one.then?.(response.statusCode, cookiesSetBy(response), asksForASignIn(response), typeOf(response), whereTo(response));
             } else if (one !== undefined && servers.has(server)) {
                 ears.unseen(request, response.statusCode, linesOf(response, "location")[0] ?? "");
             }

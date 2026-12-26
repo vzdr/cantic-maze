@@ -362,6 +362,8 @@ export interface Look {
     (status: number, type: string, text: string): Promise<Response | null> | null;
     /** Whether it is only to be known what the answer says: it goes out at once, whatever comes of the look. */
     isSample?: boolean;
+    /** Whether a page is looked at as well: that of an address where somebody signs in may be the one again that they typed their password on. */
+    ofPages?: boolean;
 }
 
 /**
@@ -373,12 +375,12 @@ export const WAITED_AT_MOST_MS = 1000;
 export const isOnlyBegun = (text: string): boolean => /^\s*(?:[[{][^]*[[{:]\s*|[[{]\s*)?$/.test(text);
 
 /** Whether an answer of this kind is looked at before it goes out: one that is no page and no stream, and can be read. */
-export const isLookedThrough = (type: string): boolean => !isPage(type) && !isStream(type) && (type.trim() === "" || isText(type));
+export const isLookedThrough = (type: string, ofPages = false): boolean => (ofPages || !isPage(type)) && !isStream(type) && (type.trim() === "" || isText(type));
 
 /** Shows an answer to whoever looks at it. The answer itself is whole afterwards. */
 export async function lookedAt(answer: Response, look: Look): Promise<Response | null> {
     const type = answer.headers.get("content-type") ?? "";
-    const { body } = answer.body !== null && isLookedThrough(type) ? answer.clone() : { body: null };
+    const { body } = answer.body !== null && isLookedThrough(type, look.ofPages) ? answer.clone() : { body: null };
     const textOf = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
     const text = body === null ? "" : textOf((await readSoFar(body, LOOKED_THROUGH, WAITED_FOR_MS, { withinMs: WAITED_AT_MOST_MS, where: (bytes) => isOnlyBegun(textOf(bytes)) })).bytes);
     return look(answer.status, type, text);

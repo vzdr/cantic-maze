@@ -6,13 +6,13 @@ What a careful colleague will ask, and how to check each answer yourself.
 
 No single failure of ours should.
 
-- **Our service is down or slow:** your site carries on, and the lock still works. There's just no maze.
+- **Our service is down or slow:** your site carries on, and the lock still works. There's just no maze. A copy of your site that starts just then goes by what you chose before. If it doesn't know that, it locks out nobody until it does.
 - **Something goes wrong inside the plugin:** your site answers as if the plugin wasn't there.
 - **In front of a site in another language:** a second process watches the first and restarts it. If that doesn't help, visitors go straight to your site.
 
 No order and no payment is ever sent twice.
 
-*Check it:* set `CANTIC_ENDPOINT` to an address where nothing answers.
+*Check it:* set `CANTIC_ENDPOINT` to an address where nothing answers, and `CANTIC_HUNT=on`.
 
 ## Does it slow us down?
 
@@ -26,12 +26,12 @@ We replayed 1,040,242 requests from 692 real people. It locked out nobody.
 
 If it does happen, that person sees your site logged out. They don't see an error. On your page, **Let it go** lets them back in within a minute, and one switch lets everyone back in.
 
-*Check it:* start with `CANTIC_HUNT=watch`. It lists who it would lock out, and locks out nobody.
+*Check it:* start with `CANTIC_HUNT=watch`. It lists who it would lock out, and locks out nobody. [Watch first, then lock](watch-first.md) takes you from there to the lock, one step at a time.
 
 ## Who is never locked out?
 
 - **Google, Bing, Apple, DuckDuckGo, OpenAI and Perplexity.** We recognise them by the network addresses they publish.
-- **People,** because of what someone else on their network does. There's one rare exception: a colleague with the very same browser on the same network as an attacker may see your site logged out for up to an hour.
+- **People,** because of what someone else on their network does. There's [one exception](limits.md#who-it-can-hit-by-mistake).
 - **Someone who opens a one-time link,** or comes back from paying.
 - **Services that call your site,** such as payment webhooks, because of what someone else at their address does.
 - **Apps whose login has expired,** or that ask for pages you removed.
@@ -44,7 +44,7 @@ Each of these is [a test](../test/good.test.ts). If a good visitor of yours is e
 
 A program with its own key or token is fine.
 
-A script that signs in with a name and password, then reads more than ten people's records in a row, looks like a thief. It's stopped for an hour. Give it a key instead.
+A curl, Wget, PowerShell or Python script that signs in with a name and password, then reads more than ten people's records in ten minutes, looks like a thief. It's stopped for an hour. Give it a key instead.
 
 *Check it:* look at **Doors that stand open** on your page after a day.
 

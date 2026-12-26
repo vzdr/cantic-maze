@@ -1,6 +1,7 @@
 // What came to light when the plugin was tried on other people's work, and not on a shop of ours: on thirty million links from all over
 // the web, on what a million people's browsers sent, and on the tests that Node and forty libraries come with. Each stands here once.
 
+import { createHash } from "node:crypto";
 import { Agent, createServer, get as httpGet } from "node:http";
 import * as http2 from "node:http2";
 import { connect } from "node:net";
@@ -396,6 +397,26 @@ describe("somebody whose requests are turned away through no fault of their own"
             expect((await ask("192.0.2.149", `/api/bouquets/${names[nth % 4]}`, fine, NODE)).by, `a page, ${nth}`).toBe("website");
             expect((await ask("192.0.2.149", "/api/guest-orders", fine, { ...NODE, "content-type": "application/json" }, "POST", '{"name":"Ana"}')).by, `an order, ${nth}`).toBe("website");
         }
+    });
+
+    it("is a front end whose visitors ask for files by their digest: that many of those are gone says nothing of it", async () => {
+        const NODE = { "user-agent": "node", accept: "*/*" };
+        const { ask, maze } = website({ traps: ["/.env"] });
+        const isHeld = () => maze.calls.some((call) => (call.body as { held?: boolean } | null)?.held === true);
+        for (const name of ["menu", "prices", "stock", "news"]) {
+            await ask("192.0.2.151", `/api/${name}`, fine, NODE);
+        }
+        for (let nth = 0; nth < 60; nth++) {
+            const digest = createHash("sha256").update(`file ${nth}`).digest("hex");
+            expect((await ask("192.0.2.151", nth % 2 === 0 ? `/api/files/${digest}` : `/api/files/${digest}.pdf`, missing, NODE)).by).toBe("website");
+        }
+        expect(isHeld()).toBe(false);
+        // One of its visitors goes through names for staff, and it is held for that.
+        for (const word of ["admin", "login", "backup", "config", "test", "old"]) {
+            await ask("192.0.2.151", `/api/${word}`, missing, NODE);
+        }
+        expect(isHeld()).toBe(true);
+        expect((await ask("192.0.2.151", "/api/openings", fine, NODE)).by, "what it never asked for before goes on").toBe("website");
     });
 
     it("is nobody who sends something to an address where nothing was ever sent, once they guessed too much: that it was refused is no word that it worked", async () => {

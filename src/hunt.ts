@@ -23,6 +23,8 @@ export type Sign =
     | "bait"
     | "stolen"
     | "marked"
+    | "tripwire"
+    | "called-out"
     | "traversal"
     | "injection"
     | "script"
@@ -344,7 +346,7 @@ const NAMES_A_SECRET = /token|secret|passw|pwd|oobcode|(?:^|[_.-])(?:code|otp|ke
 /** What stands before a secret in an address that has no names in it: "/reset-password/9f8e…". */
 const BEFORE_A_SECRET = /reset|passw|recover|verif|confirm|activat|invit|magic|token|unsubscri|one-?time|share/i;
 /** Whether there is something in a part of an address that nobody made up to be read: a long row of letters and numbers. */
-const hasLongRow = (part: string): boolean => (part.match(/[A-Za-z0-9]{16,}/g) ?? []).some((row) => /[A-Za-z]/.test(row) && /[0-9]/.test(row));
+const hasLongRow = (part: string, least = 16): boolean => (part.match(/[A-Za-z0-9]{16,}/g) ?? []).some((row) => row.length >= least && /[A-Za-z]/.test(row) && /[0-9]/.test(row));
 
 /**
  * A query as the maze service is told of it: without the values of what opens a door or is somebody's own,
@@ -769,12 +771,15 @@ export function isSignIn(pathname: string): boolean {
     return rules().addresses.signIn.test(pathname);
 }
 
+/** Whether an address is for signing in or for what comes with it: a second step, or another token for the one that ran out. */
+export const isAboutSignIn = (pathname: string): boolean => isSignIn(pathname) || rules().addresses.signInToo.test(pathname);
+
 /**
  * Whether something that is sent may be a sign-in: it goes to an address for one, or it comes
  * from somebody who carries none and may be about to get one, at whatever address.
  */
 export function mayBeSignIn(method: string, pathname: string, headers: Headers): boolean {
-    return method !== "GET" && method !== "HEAD" && (isSignIn(pathname) || rules().addresses.signInToo.test(pathname) || !carriesSignIn(headers));
+    return method !== "GET" && method !== "HEAD" && (isAboutSignIn(pathname) || !carriesSignIn(headers));
 }
 
 /**
@@ -786,8 +791,24 @@ export function isSignedInBy(pathname: string, status: number, cookies: string[]
     if (status < 200 || status >= 400) {
         return false;
     }
-    return isSignIn(pathname) || rules().addresses.signInToo.test(pathname) || cookies.some((line) => /;\s*httponly/i.test(line) && !rules().visitors.notASignIn.test(line.split("=")[0].trim()));
+    return isAboutSignIn(pathname) || cookies.some((line) => /;\s*httponly/i.test(line) && !rules().visitors.notASignIn.test(line.split("=")[0].trim()));
 }
+
+/**
+ * Whether the website took a sign-in, as surely as its answer says so. To a wrong one many a website shows the page again that it was typed on, or sends its visitor back there, and says
+ * in no other way that it was wrong. type is what kind of answer it is, and to where it leads.
+ */
+export function tookSignIn(pathname: string, status: number, type: string, to: string): boolean {
+    if (status >= 200 && status < 300) {
+        return !/html/i.test(type);
+    }
+    const [, host, there] = /^((?:https?:)?\/\/[^/?#]*)?([^?#]*)/i.exec(to) as RegExpExecArray;
+    const isBack = there === "" ? host === undefined : isAboutSignIn(there) || pathname === there || pathname.endsWith(`/${there}`);
+    return status >= 300 && status < 400 && !isBack;
+}
+
+/** Where an answer sends its visitor on to, or "". Next.js says it in a word of its own where a script on the page asked. */
+export const leadsTo = (said: (name: "location" | "x-action-redirect") => string | null | undefined): string => said("location") ?? said("x-action-redirect")?.split(";")[0] ?? "";
 
 /**
  * An address without what stands for one record in it, and the last such part it had. Asking for
@@ -923,6 +944,18 @@ export function showsBy(headers: Headers): Shows {
 /** A part of an address, or of its query, that nobody can guess. */
 const isUnguessable = (part: string): boolean => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(part) || hasLongRow(part);
 
+/** A number that was drawn (UUID), alone or with an ending behind it. Others of the kind are made from the time, or count up. */
+const WAS_DRAWN = /^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?:\.\w{1,16})?$/i;
+/**
+ * Whether an address asks for something by a name that nobody comes by but whoever has it already, or was told of it: a digest, alone, with its kind in front ("sha256:9f86…") or with an ending
+ * behind it ("….narinfo"), or a number that was drawn. That there is no such thing is the ordinary answer of whatever keeps things by their digest: it is asked for each before that is made or sent.
+ * A shorter one may count up, and a name with a year in it was thought up by somebody.
+ */
+export function isNamedByDigest(pathname: string): boolean {
+    const last = pathname.slice(pathname.lastIndexOf("/") + 1);
+    return [last, shapeOf(pathname).record].some((name) => hasLongRow(name, 32) || WAS_DRAWN.test(name));
+}
+
 /** Whether whoever asks for an address was told of it, as with a link to one's own bill: it names something that nobody can guess. */
 export const wasToldOf = (url: URL): boolean => url.pathname.split("/").some(isUnguessable) || queryOf(url).some(([, value]) => isUnguessable(value));
 
@@ -940,6 +973,12 @@ export function isTool(headers: Headers): boolean {
     const agent = (headers.get("user-agent") ?? "").trim();
     return agent === "" || rules().visitors.byHand.test(agent);
 }
+
+/**
+ * Whether it is one of those that a person runs by hand and hardly any website is made with. What asks an API in the name of a website's visitors, or of a shop's tills, goes by the names of the
+ * others, or by none: a person who works through their own orders is behind it as often as somebody's script.
+ */
+export const isOnesOwnTool = (headers: Headers): boolean => isTool(headers) && /^(?:curl|wget|httpie|powershell|python)/i.test((headers.get("user-agent") ?? "").trim());
 
 /**
  * Something that stands for the sign-in a request carries: the same for the same sign-in, and

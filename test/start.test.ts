@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { inProgram } from "../src/small.js";
 import "../src/start.js";
-import { answer, ENDPOINT, fakeMaze, FROM_A_PAGE, mazeCalls, onNode, quiet, type Says, type Shop, shut, SITE_KEY, settled } from "./helpers.js";
+import { answer, ENDPOINT, fakeMaze, FROM_A_PAGE, inTime, mazeCalls, onNode, quiet, type Says, settled, type Shop, shut, SITE_KEY } from "./helpers.js";
 
 const CURL = { "user-agent": "curl/8.7.1", accept: "*/*" };
 const FORM = { "content-type": "application/x-www-form-urlencoded" };
@@ -57,7 +57,7 @@ describe("a program that is started with the plugin", () => {
         ];
         for (const [path, headers, body] of requests) {
             const [one, other] = [await inCode.ask(path, headers, body), await inFront.ask(path, headers, body)];
-            const plain = ({ status, text, headers: { date: _, ...rest } }: typeof one, { port }: Shop) => ({ status, text: text.replace(String(port), "PORT"), headers: JSON.stringify(rest).replace(/[0-9a-f]{32}/, "MARK") });
+            const plain = ({ status, text, headers: { date: _, ...rest } }: typeof one, { port }: Shop) => ({ status, text: text.replace(String(port), "PORT"), headers: JSON.stringify(rest).replace(/=[\w-]{22,40};/, "=MARK;") });
             expect(plain(other, inFront), path).toEqual(plain(one, inCode));
         }
         const asked = ({ maze }: Shop) => mazeCalls(maze).map(({ body }) => body?.path);
@@ -189,7 +189,7 @@ describe("a program that is started with the plugin", () => {
         const things = [[], [7], [{ of: "somebody's own" }], [null, null]];
         for (let round = 1; round < 3; round++) {
             things.forEach((said) => (other as unknown as { emit(name: string, ...said: unknown[]): boolean }).emit("request", ...said));
-            await vi.waitFor(() => expect(odd).toHaveLength(round * things.length));
+            await inTime(() => expect(odd).toHaveLength(round * things.length));
         }
         // Each of them is handed out in a turn of its own.
         things.forEach((said) => expect(odd.filter((one) => JSON.stringify(one) === JSON.stringify(said)), JSON.stringify(said)).toHaveLength(2));

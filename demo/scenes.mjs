@@ -7,6 +7,8 @@ export const [sentFrom, caughtAfter] = [new Map(), new Map()];
 /** The shop goes by a name, as shops do: what is asked for by "127.0.0.1" looks odd by that alone. Nothing answers at this one: the plugin asks the shop on its own machine. */
 export const NAME = "shop.example.com";
 export const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Everything that is asked while a scene is played, and what came back, for whoever wants to see for themselves (compare.mjs writes it down). */
+let heard = null;
 /** What the shop's owner does, as far as there is something for them to do (play). */
 let owner;
 const STAFF = "session=demo-staff";
@@ -24,13 +26,18 @@ export function visitor(port, from, headers) {
     const ask = (address, { method = "GET", body, ...extra } = {}) =>
         new Promise((resolve, reject) => {
             sentFrom.set(from, (sentFrom.get(from) ?? 0) + 1);
+            const line = { from, name: headers["user-agent"] ?? "", method, address, body, status: 0, text: "" };
+            heard?.push(line);
             const request = http.request(
                 { host: "127.0.0.1", port, agent, method, path: address, headers: { host: NAME, "x-forwarded-for": from, ...headers, ...more, ...(body === undefined ? {} : { "content-type": "application/json", "content-length": Buffer.byteLength(body) }), ...extra } },
                 (response) => {
                     let text = "";
                     response.setEncoding("utf8");
                     response.on("data", (piece) => (text += piece));
-                    response.on("end", () => resolve({ status: response.statusCode, text, cookies: (response.headers["set-cookie"] ?? []).map((line) => line.split(";")[0]) }));
+                    response.on("end", () => {
+                        Object.assign(line, { status: response.statusCode, text });
+                        resolve({ status: response.statusCode, text, cookies: (response.headers["set-cookie"] ?? []).map((cookie) => cookie.split(";")[0]) });
+                    });
                 },
             );
             request.on("error", reject);
@@ -124,10 +131,12 @@ export async function play(port, watch = {}) {
     const run = async (list) => {
         const said = [];
         for (const [, one] of list) {
+            heard = [];
             const got = await one(at);
             // One that comes back under another address is told by the last one it had.
-            said.push({ got, after: caughtAfter.get(latest) });
+            said.push({ got, after: caughtAfter.get(latest), asked: heard });
         }
+        heard = null;
         return said;
     };
     await owner.before(at);

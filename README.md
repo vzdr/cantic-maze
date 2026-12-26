@@ -10,6 +10,16 @@ If they keep digging, they find a company that doesn't exist: fake orders, fake 
 
 Your real visitors notice nothing. It's free, you don't need an account, and the code that runs on your site is open source.
 
+![The same four requests to the same shop, without Cantic Maze and with it. With it, a program that looked for the shop's settings is logged out from then on.](docs/demo.svg)
+
+**Try it on your own computer.** It starts that shop twice, with and without the plugin. Type `go`, and seven visitors come to both: two customers and five attackers. You see what each of them gets. Nothing is sent anywhere:
+
+```sh
+npx @cantic/maze@latest demo
+```
+
+Prefer Docker? [Three examples](examples) start with `docker compose up`.
+
 ## How is this different?
 
 | | What happens to the attacker |
@@ -28,7 +38,7 @@ Better you hear it from us.
 
 - **It doesn't fix your holes.** Keep updating, and close what you know about.
 - **One normal-looking request can get through.** If your site shows an invoice to anyone who is logged in, only your own code can fix that.
-- **Someone who starts over is new to us.** With another address and no cookies, they're a stranger until they try something again. Today that's also true for a bot with a real login that changes its address with every request. We're fixing that one now.
+- **Someone who starts over is new to us.** With another address and no cookies, they're a stranger, without a login, until they try something again.
 
 [The whole list](docs/limits.md)
 
@@ -48,12 +58,15 @@ You get a link to a private page where you can watch what walks in. Press **Chec
 |---|---|
 | Next.js, Express or another Node server | The command above. It adds the package and a few lines |
 | Python, Ruby, Java, Go, .NET or anything else | The same command. It adds two lines to your Dockerfile. [No Dockerfile?](docs/any-language.md) |
-| WordPress or PHP | [Download the plugin](https://maze.cantic.ai/cantic-maze.zip), upload it under Plugins, Add New, and press Activate |
+| WordPress or PHP | [Download the plugin](https://maze.cantic.ai/cantic-maze.zip), upload it under Plugins, Add New, and press Activate. It works without our server until you turn on the maze |
 | On Vercel, Netlify or AWS Lambda | The same command, plus one setting. The installer shows you which |
 | Behind Cloudflare, whatever it's made with | [One line in a Worker](docs/cloudflare.md), and nothing in your own code |
 
+- **Let your AI assistant do it:** `npx skills add vzdr/cantic-maze`, then ask it to protect your site.
 - **Look first:** add `--dry-run`. It shows every change and makes none.
-- **Start carefully:** set `CANTIC_HUNT=watch`. It lists who it would lock out, and locks out nobody.
+- **Start carefully:** set `CANTIC_HUNT=watch`. It lists who it would lock out, and locks out nobody. [From there to the lock](docs/watch-first.md)
+- **You already spot attackers yourself?** Let your own traps or your own code [lock them out](docs/your-own-traps.md).
+- **Without our server:** `npx @cantic/maze@latest alone`. [You get the lock, and it never contacts us](docs/alone.md).
 - **Take it out:** `npx @cantic/maze@latest remove`.
 
 ## Does it work?
@@ -66,9 +79,11 @@ We built a shop full of holes and attacked it three times.
 | Looked around first, and got the data | 15 of 15 | 15 of 15 | 0 of 15 |
 | Normal visitors who were refused something | 0 of 15 | 3 of 15 | 0 of 15 |
 
+This shop had had the plugin for a week. On its first day a program that simply asks for the customer list still gets it, if your site hands it to anyone. The plugin has to learn first which programs are yours.
+
 Then we replayed 1,040,242 requests that another company recorded from 692 real people. **Nobody was locked out.** Eight requests were refused.
 
-It's our shop and our attacks, so run them yourself: `npm install`, then `npm run compare`. [All results, and what they don't show](RESULTS.md)
+It's our shop and our attacks, so run them yourself: `npm install`, then `npm run compare`. Or read [every request and every answer](demo/log.txt). [All results, and what they don't show](RESULTS.md)
 
 Our own bigger run had 25,000 attacks. Without the plugin 24,569 got the data, with it none did. Its logs aren't public yet, so don't count it until they are.
 
@@ -78,13 +93,16 @@ Our own bigger run had 25,000 attacks. Without the plugin 24,569 got the data, w
 If our service is down, your site carries on, and so does the lock. If something goes wrong inside the plugin, your site answers as if it wasn't there.
 
 **Can it lock out a real customer?**
-One case is left: a customer on the attacker's own network, with exactly the same browser. They can see your site logged out for up to an hour. You let them back in with one click.
+Not for being on the same network as an attacker. If they have exactly the same browser too, their login still counts, and without one they can log in. If an attacker steals someone's login, that login stops working for both, and the owner logs in again. If we ever lock out the wrong person, you let them back in with one click.
+
+**How do I hear that someone was caught?**
+On your private page, and wherever you like: Slack, Discord, Teams, Google Chat, Telegram, ntfy on your phone, or a webhook of your own. If somebody in a browser is locked out, you always get a message, because it might be a customer.
 
 **Does it slow my site down?**
 A page takes 0.05 to 0.3 milliseconds longer.
 
 **What's closed, and what leaves my site?**
-Everything that runs on your site is open. The server that makes up the fake company is ours, in the United States, and closed. It's told what an attacker asks for, and nothing about normal visitors. [Exactly what is sent](docs/privacy.md)
+Everything that runs on your site is open. The server that makes up the fake company is ours, in the United States, and closed. It's told what an attacker asks for, and nothing about normal visitors. [Exactly what is sent](docs/privacy.md) If that's still too much for you, [run it without our server](docs/alone.md).
 
 **Is it made with AI?**
 Yes. Claude writes most of the code. We decide what it does, attack it, and fix what breaks. The tests are here too.
@@ -96,9 +114,12 @@ No. Fred Cohen gave attackers false answers on real systems [more than twenty ye
 
 - [How it works, and how it tells visitors apart](docs/how-it-works.md)
 - [Is it safe for my site?](docs/safety.md)
+- [Watch first, then lock](docs/watch-first.md)
 - [Python, Ruby, Java, Go, .NET and other languages](docs/any-language.md)
 - [In front of any website, with Cloudflare](docs/cloudflare.md)
 - [Other Node servers, and sites with their own middleware](docs/node.md)
+- [Without our server](docs/alone.md)
+- [Your own traps, and your own code](docs/your-own-traps.md)
 - [Settings](docs/settings.md)
 
 ## Help us make it better

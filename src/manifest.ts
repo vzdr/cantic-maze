@@ -1,6 +1,8 @@
 // A website's package.json, as its owner wrote it. A package manager writes all of it anew when it puts something in or takes it out, with what the website
 // loads in the order of the alphabet. Here one line goes in or out, and every other letter stays where it is.
 
+import { withWord, wordIn } from "./keys.js";
+
 /** The pieces that JSON is made of. */
 const PIECES = /"(?:[^"\\]|\\.)*"|[{}[\]:,]|[^\s{}[\]:,"]+/g;
 
@@ -88,7 +90,9 @@ const numberEntry = (source: string): Entry | undefined => {
 export function withNumber(source: string, number: string): string {
     const there = numberEntry(source);
     if (there !== undefined) {
-        return source.slice(0, there.from) + JSON.stringify(number) + source.slice(there.to);
+        const was = source.slice(there.from, there.to);
+        const now = withWord(was, number);
+        return source.slice(0, there.from) + (now === was && wordIn(was) !== number ? JSON.stringify(number) : now) + source.slice(there.to);
     }
     const open = source.indexOf("{");
     if (open < 0 || entryOf(source, NUMBER_IN) !== undefined) {
@@ -103,7 +107,7 @@ export function withNumber(source: string, number: string): string {
 export function withoutNumber(source: string): string {
     const all = entriesAt(source, Math.max(0, source.indexOf("{")));
     const at = all.findIndex(({ name }) => name === NUMBER_IN);
-    const isOurs = at >= 0 && /^\{\s*"site"\s*:\s*"cs_[0-9a-f]{32}"\s*\}$/.test(source.slice(all[at].from, all[at].to));
+    const isOurs = at >= 0 && /^\{\s*"site"\s*:\s*"cs_(?:[0-9a-f]{32}|alone(?::[^"]*)?)"\s*\}$/.test(source.slice(all[at].from, all[at].to));
     return isOurs && all.length > 1 ? cutFrom(source, all, at) : source;
 }
 

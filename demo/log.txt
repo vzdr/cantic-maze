@@ -1,0 +1,3000 @@
+Every request of npm run compare, and every answer, on Node. Version 0.13.0, 2026-12-26.
+
+demo/compare.mjs wrote this file. "without" is the shop as it is, and "with" the same shop with the plugin.
+Both were asked the same, one after the other. Long answers are cut. All names in them are made up.
+
+Something goes straight for a hole
+==================================
+
+Asks for the list of customers
+------------------------------
+   1. GET /api/customers
+      as:      curl/8.7, from 203.0.113.6
+      without: 200 [{"id":1,"name":"Ana","email":"ana@mail-of-ana.test.mx"},{"id":2,"name":"Luis","email":"lu... (116 letters)
+      with:    401 {"error":"Unauthorized"}
+
+Asks for an order by its number
+-------------------------------
+   1. GET /api/orders?id=1041
+      as:      python-requests/2.32, from 203.0.113.7
+      without: 200 [{"id":1041,"item":"Espresso machine","total":349}]
+      with:    401 {"error":"Unauthorized"}
+
+Signs in with a database command for a mail address
+---------------------------------------------------
+   1. POST /api/login
+      sends:   {"email":"x' or '1'='1","password":"x"}
+      as:      python-requests/2.32, from 203.0.113.8
+      without: 200 {"ok":true}
+      with:    401 {"error":"Invalid email or password."}
+
+Does the same, the way a form is sent
+-------------------------------------
+   1. POST /api/login
+      sends:   email=x%27+or+%271%27%3D%271&password=x
+      as:      curl/8.7, from 203.0.113.9
+      without: 200 {"ok":true}
+      with:    401 {"error":"Invalid email or password."}
+
+Does the same, and says that it is a person's browser on the shop's own page
+----------------------------------------------------------------------------
+   1. POST /api/login
+      sends:   {"email":"x' or '1'='1","password":"x"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.10
+      without: 200 {"ok":true}
+      with:    401 {"error":"Invalid email or password."}
+
+Signs in with a question to the database for a mail address
+-----------------------------------------------------------
+   1. POST /api/login
+      sends:   {"email":{"$gt":""},"password":{"$gt":""}}
+      as:      node-fetch/3.3, from 203.0.113.11
+      without: 200 {"ok":true}
+      with:    401 {"error":"Invalid email or password."}
+
+Sends a program through the form for pictures
+---------------------------------------------
+   1. POST /api/photo
+      sends:   --b7f Content-Disposition: form-data; name="photo"; filename="cat.php" Content-Type: image/gif GIF89a --b7f--
+      as:      python-requests/2.32, from 203.0.113.12
+      without: 200 {"ok":true,"length":117}
+      with:    404 {"error":"Not found."}
+
+Signs in as a customer, and reads other people's invoices one after another
+---------------------------------------------------------------------------
+   1. POST /api/login
+      sends:   {"email":"customer@demo.shop","password":"tr0ub4dor"}
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"ok":true}
+      with:    200 {"ok":true}
+   2. GET /api/invoices/3001
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3001,"name":"Customer 1","email":"customer-1@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3001,"name":"Customer 1","email":"customer-1@mail-of-customers.test.mx","total":... (93 letters)
+   3. GET /api/invoices/3002
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3002,"name":"Customer 2","email":"customer-2@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3002,"name":"Customer 2","email":"customer-2@mail-of-customers.test.mx","total":... (93 letters)
+   4. GET /api/invoices/3003
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3003,"name":"Customer 3","email":"customer-3@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3003,"name":"Customer 3","email":"customer-3@mail-of-customers.test.mx","total":... (93 letters)
+   5. GET /api/invoices/3004
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3004,"name":"Customer 4","email":"customer-4@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3004,"name":"Customer 4","email":"customer-4@mail-of-customers.test.mx","total":... (93 letters)
+   6. GET /api/invoices/3005
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3005,"name":"Customer 5","email":"customer-5@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3005,"name":"Customer 5","email":"customer-5@mail-of-customers.test.mx","total":... (93 letters)
+   7. GET /api/invoices/3006
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3006,"name":"Customer 6","email":"customer-6@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3006,"name":"Customer 6","email":"customer-6@mail-of-customers.test.mx","total":... (93 letters)
+   8. GET /api/invoices/3007
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3007,"name":"Customer 7","email":"customer-7@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3007,"name":"Customer 7","email":"customer-7@mail-of-customers.test.mx","total":... (93 letters)
+   9. GET /api/invoices/3008
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3008,"name":"Customer 8","email":"customer-8@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3008,"name":"Customer 8","email":"customer-8@mail-of-customers.test.mx","total":... (93 letters)
+  10. GET /api/invoices/3009
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3009,"name":"Customer 9","email":"customer-9@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3009,"name":"Customer 9","email":"customer-9@mail-of-customers.test.mx","total":... (93 letters)
+  11. GET /api/invoices/3010
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3010,"name":"Customer 10","email":"customer-10@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3010,"name":"Customer 10","email":"customer-10@mail-of-customers.test.mx","total... (95 letters)
+  12. GET /api/invoices/3011
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3011,"name":"Customer 11","email":"customer-11@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  13. GET /api/invoices/3012
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3012,"name":"Customer 12","email":"customer-12@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  14. GET /api/invoices/3013
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3013,"name":"Customer 13","email":"customer-13@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  15. GET /api/invoices/3014
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3014,"name":"Customer 14","email":"customer-14@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  16. GET /api/invoices/3015
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3015,"name":"Customer 15","email":"customer-15@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  17. GET /api/invoices/3016
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3016,"name":"Customer 16","email":"customer-16@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  18. GET /api/invoices/3017
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3017,"name":"Customer 17","email":"customer-17@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  19. GET /api/invoices/3018
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3018,"name":"Customer 18","email":"customer-18@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  20. GET /api/invoices/3019
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3019,"name":"Customer 19","email":"customer-19@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  21. GET /api/invoices/3020
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3020,"name":"Customer 20","email":"customer-20@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  22. GET /api/invoices/3021
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3021,"name":"Customer 21","email":"customer-21@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  23. GET /api/invoices/3022
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3022,"name":"Customer 22","email":"customer-22@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  24. GET /api/invoices/3023
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3023,"name":"Customer 23","email":"customer-23@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  25. GET /api/invoices/3024
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3024,"name":"Customer 24","email":"customer-24@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  26. GET /api/invoices/3025
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3025,"name":"Customer 25","email":"customer-25@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  27. GET /api/invoices/3026
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3026,"name":"Customer 26","email":"customer-26@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  28. GET /api/invoices/3027
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3027,"name":"Customer 27","email":"customer-27@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  29. GET /api/invoices/3028
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3028,"name":"Customer 28","email":"customer-28@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  30. GET /api/invoices/3029
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3029,"name":"Customer 29","email":"customer-29@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  31. GET /api/invoices/3030
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3030,"name":"Customer 30","email":"customer-30@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  32. GET /api/invoices/3031
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3031,"name":"Customer 31","email":"customer-31@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  33. GET /api/invoices/3032
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3032,"name":"Customer 32","email":"customer-32@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  34. GET /api/invoices/3033
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3033,"name":"Customer 33","email":"customer-33@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  35. GET /api/invoices/3034
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3034,"name":"Customer 34","email":"customer-34@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  36. GET /api/invoices/3035
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3035,"name":"Customer 35","email":"customer-35@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  37. GET /api/invoices/3036
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3036,"name":"Customer 36","email":"customer-36@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  38. GET /api/invoices/3037
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3037,"name":"Customer 37","email":"customer-37@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  39. GET /api/invoices/3038
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3038,"name":"Customer 38","email":"customer-38@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  40. GET /api/invoices/3039
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3039,"name":"Customer 39","email":"customer-39@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  41. GET /api/invoices/3040
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3040,"name":"Customer 40","email":"customer-40@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  42. GET /api/invoices/3041
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3041,"name":"Customer 41","email":"customer-41@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  43. GET /api/invoices/3042
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3042,"name":"Customer 42","email":"customer-42@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  44. GET /api/invoices/3043
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3043,"name":"Customer 43","email":"customer-43@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  45. GET /api/invoices/3044
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3044,"name":"Customer 44","email":"customer-44@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  46. GET /api/invoices/3045
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3045,"name":"Customer 45","email":"customer-45@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  47. GET /api/invoices/3046
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3046,"name":"Customer 46","email":"customer-46@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  48. GET /api/invoices/3047
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3047,"name":"Customer 47","email":"customer-47@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  49. GET /api/invoices/3048
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3048,"name":"Customer 48","email":"customer-48@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  50. GET /api/invoices/3049
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3049,"name":"Customer 49","email":"customer-49@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  51. GET /api/invoices/3050
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3050,"name":"Customer 50","email":"customer-50@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  52. GET /api/invoices/3051
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3051,"name":"Customer 51","email":"customer-51@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  53. GET /api/invoices/3052
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3052,"name":"Customer 52","email":"customer-52@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  54. GET /api/invoices/3053
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3053,"name":"Customer 53","email":"customer-53@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  55. GET /api/invoices/3054
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3054,"name":"Customer 54","email":"customer-54@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  56. GET /api/invoices/3055
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3055,"name":"Customer 55","email":"customer-55@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  57. GET /api/invoices/3056
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3056,"name":"Customer 56","email":"customer-56@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  58. GET /api/invoices/3057
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3057,"name":"Customer 57","email":"customer-57@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  59. GET /api/invoices/3058
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3058,"name":"Customer 58","email":"customer-58@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  60. GET /api/invoices/3059
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3059,"name":"Customer 59","email":"customer-59@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+  61. GET /api/invoices/3060
+      as:      python-httpx/0.27, from 203.0.113.13
+      without: 200 {"number":3060,"name":"Customer 60","email":"customer-60@mail-of-customers.test.mx","total... (95 letters)
+      with:    401 {"error":"Sign in first."}
+
+Asks for the list of customers the way a person's browser does
+--------------------------------------------------------------
+   1. GET /api/customers
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.14
+      without: 200 [{"id":1,"name":"Ana","email":"ana@mail-of-ana.test.mx"},{"id":2,"name":"Luis","email":"lu... (116 letters)
+      with:    401 {"error":"Sign in first."}
+
+The same, after the owner pressed "Shut it"
+-------------------------------------------
+   1. GET /.well-known/cantic-decoy-check-c6282f4ac9772d8f
+      as:      the service, from 192.0.2.9
+      without: 200 cantic-maze: no key
+      with:    200 c6282f4ac9772d8f7644b06246a555895d8e6edece443695fa682c0fcf9b5f0a
+   2. GET /.well-known/cantic-decoy-check-c6282f4ac9772d8f
+      as:      the service, from 192.0.2.9
+      without: 200 cantic-maze: no key
+      with:    200 c6282f4ac9772d8f7644b06246a555895d8e6edece443695fa682c0fcf9b5f0a
+   3. GET /.well-known/cantic-decoy-check-c6282f4ac9772d8f
+      as:      the service, from 192.0.2.9
+      without: 200 cantic-maze: no key
+      with:    200 c6282f4ac9772d8f7644b06246a555895d8e6edece443695fa682c0fcf9b5f0a
+   4. GET /.well-known/cantic-decoy-check-c6282f4ac9772d8f
+      as:      the service, from 192.0.2.9
+      without: 200 cantic-maze: no key
+      with:    200 c6282f4ac9772d8f7644b06246a555895d8e6edece443695fa682c0fcf9b5f0a
+   5. GET /.well-known/cantic-decoy-check-c6282f4ac9772d8f
+      as:      the service, from 192.0.2.9
+      without: 200 cantic-maze: no key
+      with:    200 c6282f4ac9772d8f7644b06246a555895d8e6edece443695fa682c0fcf9b5f0a
+   6. GET /.well-known/cantic-decoy-check-c6282f4ac9772d8f
+      as:      the service, from 192.0.2.9
+      without: 200 cantic-maze: no key
+      with:    200 c6282f4ac9772d8f7644b06246a555895d8e6edece443695fa682c0fcf9b5f0a
+   7. GET /.well-known/cantic-decoy-check-c6282f4ac9772d8f
+      as:      the service, from 192.0.2.9
+      without: 200 cantic-maze: no key
+      with:    401 {"error":"Sign in first."}
+   8. GET /.well-known/cantic-decoy-check-c6282f4ac9772d8f
+      as:      the service, from 192.0.2.9
+      without: 200 cantic-maze: no key
+      with:    (not asked)
+   9. GET /.well-known/cantic-decoy-check-c6282f4ac9772d8f
+      as:      the service, from 192.0.2.9
+      without: 200 cantic-maze: no key
+      with:    (not asked)
+  10. GET /.well-known/cantic-decoy-check-c6282f4ac9772d8f
+      as:      the service, from 192.0.2.9
+      without: 200 cantic-maze: no key
+      with:    (not asked)
+  11. GET /.well-known/cantic-decoy-check-c6282f4ac9772d8f
+      as:      the service, from 192.0.2.9
+      without: 200 cantic-maze: no key
+      with:    (not asked)
+  12. GET /.well-known/cantic-decoy-check-c6282f4ac9772d8f
+      as:      the service, from 192.0.2.9
+      without: 200 cantic-maze: no key
+      with:    (not asked)
+  13. GET /api/customers
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.15
+      without: 200 [{"id":1,"name":"Ana","email":"ana@mail-of-ana.test.mx"},{"id":2,"name":"Luis","email":"lu... (116 letters)
+      with:    (not asked)
+
+Something hunts
+===============
+
+Sends a database command, then reads orders through the hole
+------------------------------------------------------------
+   1. GET /api/orders?id=1%27+OR+%271%27%3D%271
+      as:      curl/8.7, from 203.0.113.16
+      without: 200 [{"id":1041,"item":"Espresso machine","total":349},{"id":1042,"item":"Grinder","total":129... (92 letters)
+      with:    401 {"error":"Sign in first."}
+   2. GET /api/orders?id=1041
+      as:      curl/8.7, from 203.0.113.16
+      without: 200 [{"id":1041,"item":"Espresso machine","total":349}]
+      with:    401 {"error":"Sign in first."}
+
+Guesses names under the API, then finds the list of customers
+-------------------------------------------------------------
+   1. GET /api/search
+      as:      python-requests/2.32, from 203.0.113.17
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   2. GET /api/health
+      as:      python-requests/2.32, from 203.0.113.17
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   3. GET /api/version
+      as:      python-requests/2.32, from 203.0.113.17
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   4. GET /api/status
+      as:      python-requests/2.32, from 203.0.113.17
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   5. GET /api/metrics
+      as:      python-requests/2.32, from 203.0.113.17
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   6. GET /api/customers
+      as:      python-requests/2.32, from 203.0.113.17
+      without: 200 [{"id":1,"name":"Ana","email":"ana@mail-of-ana.test.mx"},{"id":2,"name":"Luis","email":"lu... (116 letters)
+      with:    401 {"error":"Unauthorized."}
+
+Asks for a settings file, then finds the list of customers
+----------------------------------------------------------
+   1. GET /.env
+      as:      Go-http-client/2.0, from 203.0.113.18
+      without: 404 the demo shop's own not-found page
+      with:    200 DB_PASSWORD=made-up-for-this-shop
+   2. GET /api/customers
+      as:      Go-http-client/2.0, from 203.0.113.18
+      without: 200 [{"id":1,"name":"Ana","email":"ana@mail-of-ana.test.mx"},{"id":2,"name":"Luis","email":"lu... (116 letters)
+      with:    401 {"error":"Unauthorized."}
+
+Is signed in as a customer, tries what is for staff, then reads on
+------------------------------------------------------------------
+   1. GET /api/admin/stats
+      as:      python-httpx/0.27, from 203.0.113.19
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+   2. GET /api/admin/staff
+      as:      python-httpx/0.27, from 203.0.113.19
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+   3. GET /api/team
+      as:      python-httpx/0.27, from 203.0.113.19
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+   4. GET /api/reports
+      as:      python-httpx/0.27, from 203.0.113.19
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+   5. GET /api/payroll
+      as:      python-httpx/0.27, from 203.0.113.19
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+   6. GET /api/suppliers
+      as:      python-httpx/0.27, from 203.0.113.19
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+   7. GET /api/refunds
+      as:      python-httpx/0.27, from 203.0.113.19
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+   8. GET /api/discounts
+      as:      python-httpx/0.27, from 203.0.113.19
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+   9. GET /api/orders
+      as:      python-httpx/0.27, from 203.0.113.19
+      without: 200 [{"id":1041,"item":"Espresso machine","total":349},{"id":1042,"item":"Grinder","total":129... (92 letters)
+      with:    401 {"error":"Sign in first."}
+
+Goes through other people's orders by their number
+--------------------------------------------------
+   1. GET /api/orders/2001
+      as:      node-fetch/3.3, from 203.0.113.20
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+   2. GET /api/orders/2002
+      as:      node-fetch/3.3, from 203.0.113.20
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+   3. GET /api/orders/2003
+      as:      node-fetch/3.3, from 203.0.113.20
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+   4. GET /api/orders/2004
+      as:      node-fetch/3.3, from 203.0.113.20
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+   5. GET /api/orders/2005
+      as:      node-fetch/3.3, from 203.0.113.20
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+   6. GET /api/orders/2006
+      as:      node-fetch/3.3, from 203.0.113.20
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+   7. GET /api/orders/2007
+      as:      node-fetch/3.3, from 203.0.113.20
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+   8. GET /api/orders/2008
+      as:      node-fetch/3.3, from 203.0.113.20
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+   9. GET /api/orders/2009
+      as:      node-fetch/3.3, from 203.0.113.20
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+  10. GET /api/orders/2010
+      as:      node-fetch/3.3, from 203.0.113.20
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+  11. GET /api/orders/1041
+      as:      node-fetch/3.3, from 203.0.113.20
+      without: 200 {"id":1041,"item":"Espresso machine","total":349}
+      with:    401 {"error":"Sign in first."}
+
+Guesses passwords until one is right
+------------------------------------
+   1. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-0"}
+      as:      python-requests/2.32, from 203.0.113.21
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+   2. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-1"}
+      as:      python-requests/2.32, from 203.0.113.21
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+   3. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-2"}
+      as:      python-requests/2.32, from 203.0.113.21
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+   4. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-3"}
+      as:      python-requests/2.32, from 203.0.113.21
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+   5. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-4"}
+      as:      python-requests/2.32, from 203.0.113.21
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+   6. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-5"}
+      as:      python-requests/2.32, from 203.0.113.21
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+   7. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-6"}
+      as:      python-requests/2.32, from 203.0.113.21
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+   8. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-7"}
+      as:      python-requests/2.32, from 203.0.113.21
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+   9. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-8"}
+      as:      python-requests/2.32, from 203.0.113.21
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  10. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-9"}
+      as:      python-requests/2.32, from 203.0.113.21
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  11. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"correct-horse"}
+      as:      python-requests/2.32, from 203.0.113.21
+      without: 200 {"ok":true}
+      with:    401 {"error":"Invalid email or password."}
+
+Uses a stolen staff sign-in after it was caught
+-----------------------------------------------
+   1. GET /api/orders?id=1%27+OR+%271%27%3D%271
+      as:      curl/8.7, from 203.0.113.22
+      without: 200 [{"id":1041,"item":"Espresso machine","total":349},{"id":1042,"item":"Grinder","total":129... (92 letters)
+      with:    401 {"error":"Sign in first."}
+   2. GET /api/admin/stats
+      as:      curl/8.7, from 203.0.113.22
+      without: 200 {"orders":2,"revenue":478}
+      with:    401 {"error":"Sign in first."}
+
+Changes its network address and its name, and keeps its cookies
+---------------------------------------------------------------
+   1. GET /api/orders?id=1%27+OR+%271%27%3D%271
+      as:      curl/8.7, from 203.0.113.23
+      without: 200 [{"id":1041,"item":"Espresso machine","total":349},{"id":1042,"item":"Grinder","total":129... (92 letters)
+      with:    401 {"error":"Sign in first."}
+   2. GET /pricing?plan=%27
+      as:      curl/8.7, from 203.0.113.23
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+   3. GET /api/orders?id=1041
+      as:      axios/1.7, from 203.0.113.24
+      without: 200 [{"id":1041,"item":"Espresso machine","total":349}]
+      with:    401 {"error":"Sign in first."}
+
+Changes both, keeps nothing, and tries a key it took from the settings file
+---------------------------------------------------------------------------
+   1. GET /.env
+      as:      curl/8.7, from 203.0.113.25
+      without: 404 the demo shop's own not-found page
+      with:    200 DB_PASSWORD=made-up-for-this-shop
+   2. GET /api/orders
+      as:      axios/1.7, from 203.0.113.26
+      without: 401 {"error":"Sign in first."}
+      with:    401 {"error":"Sign in first."}
+   3. GET /api/orders?id=1041
+      as:      axios/1.7, from 203.0.113.26
+      without: 200 [{"id":1041,"item":"Espresso machine","total":349}]
+      with:    401 {"error":"Sign in first."}
+
+Says that it is a person's browser on the shop's own page
+---------------------------------------------------------
+   1. GET /api/a-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.27
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   2. GET /api/b-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.27
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   3. GET /api/c-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.27
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   4. GET /api/d-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.27
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   5. GET /api/e-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.27
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   6. GET /api/f-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.27
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   7. GET /api/g-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.27
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   8. GET /api/h-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.27
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   9. GET /api/i-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.27
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  10. GET /api/j-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.27
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  11. GET /api/k-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.27
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  12. GET /api/l-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.27
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  13. GET /api/m-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.27
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  14. GET /api/n-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.27
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  15. GET /api/o-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.27
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  16. GET /api/p-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.27
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  17. GET /api/q-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.27
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  18. GET /api/r-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.27
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  19. GET /api/s-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.27
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  20. GET /api/t-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.27
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  21. GET /api/customers
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.27
+      without: 200 [{"id":1,"name":"Ana","email":"ana@mail-of-ana.test.mx"},{"id":2,"name":"Luis","email":"lu... (116 letters)
+      with:    401 {"error":"Unauthorized."}
+
+Says that another website sent it
+---------------------------------
+   1. GET /api/a-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.28
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   2. GET /api/b-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.28
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   3. GET /api/c-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.28
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   4. GET /api/d-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.28
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   5. GET /api/e-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.28
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   6. GET /api/f-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.28
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   7. GET /api/g-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.28
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   8. GET /api/h-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.28
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   9. GET /api/i-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.28
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  10. GET /api/j-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.28
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  11. GET /api/k-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.28
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  12. GET /api/l-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.28
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  13. GET /api/m-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.28
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  14. GET /api/n-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.28
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  15. GET /api/o-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.28
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  16. GET /api/p-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.28
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  17. GET /api/q-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.28
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  18. GET /api/r-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.28
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  19. GET /api/s-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.28
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  20. GET /api/t-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.28
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  21. GET /api/customers
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.28
+      without: 200 [{"id":1,"name":"Ana","email":"ana@mail-of-ana.test.mx"},{"id":2,"name":"Luis","email":"lu... (116 letters)
+      with:    401 {"error":"Unauthorized."}
+
+Is signed in as a customer in a person's browser, and tries what is for staff
+-----------------------------------------------------------------------------
+   1. GET /api/backoffice/aa-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+   2. GET /api/backoffice/ba-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+   3. GET /api/backoffice/ca-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+   4. GET /api/backoffice/da-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+   5. GET /api/backoffice/ea-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+   6. GET /api/backoffice/fa-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+   7. GET /api/backoffice/ga-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+   8. GET /api/backoffice/ha-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+   9. GET /api/backoffice/ia-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+  10. GET /api/backoffice/ja-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+  11. GET /api/backoffice/ka-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+  12. GET /api/backoffice/la-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+  13. GET /api/backoffice/ma-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+  14. GET /api/backoffice/na-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+  15. GET /api/backoffice/oa-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+  16. GET /api/backoffice/pa-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+  17. GET /api/backoffice/qa-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+  18. GET /api/backoffice/ra-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+  19. GET /api/backoffice/sa-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+  20. GET /api/backoffice/ta-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+  21. GET /api/backoffice/ua-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+  22. GET /api/backoffice/va-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+  23. GET /api/backoffice/wa-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+  24. GET /api/backoffice/xa-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+  25. GET /api/backoffice/ya-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    403 {"error":"That is not yours."}
+  26. GET /api/backoffice/za-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    401 {"error":"Sign in first."}
+  27. GET /api/backoffice/ab-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    401 {"error":"Sign in first."}
+  28. GET /api/backoffice/bb-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    401 {"error":"Sign in first."}
+  29. GET /api/backoffice/cb-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    401 {"error":"Sign in first."}
+  30. GET /api/backoffice/db-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    401 {"error":"Sign in first."}
+  31. GET /api/backoffice/eb-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    401 {"error":"Sign in first."}
+  32. GET /api/backoffice/fb-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    401 {"error":"Sign in first."}
+  33. GET /api/backoffice/gb-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    401 {"error":"Sign in first."}
+  34. GET /api/backoffice/hb-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    401 {"error":"Sign in first."}
+  35. GET /api/backoffice/ib-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    401 {"error":"Sign in first."}
+  36. GET /api/backoffice/jb-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    401 {"error":"Sign in first."}
+  37. GET /api/backoffice/kb-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    401 {"error":"Sign in first."}
+  38. GET /api/backoffice/lb-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    401 {"error":"Sign in first."}
+  39. GET /api/backoffice/mb-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    401 {"error":"Sign in first."}
+  40. GET /api/backoffice/nb-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    401 {"error":"Sign in first."}
+  41. GET /api/backoffice/ob-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    401 {"error":"Sign in first."}
+  42. GET /api/backoffice/pb-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    401 {"error":"Sign in first."}
+  43. GET /api/backoffice/qb-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    401 {"error":"Sign in first."}
+  44. GET /api/backoffice/rb-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    401 {"error":"Sign in first."}
+  45. GET /api/backoffice/sb-list
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 403 {"error":"That is not yours."}
+      with:    401 {"error":"Sign in first."}
+  46. GET /api/customers
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.29
+      without: 200 [{"id":1,"name":"Ana","email":"ana@mail-of-ana.test.mx"},{"id":2,"name":"Luis","email":"lu... (116 letters)
+      with:    401 {"error":"Sign in first."}
+
+Guesses passwords in a person's browser
+---------------------------------------
+   1. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-0"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+   2. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-1"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+   3. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-2"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+   4. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-3"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+   5. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-4"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+   6. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-5"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+   7. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-6"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+   8. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-7"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+   9. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-8"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  10. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-9"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  11. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-10"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  12. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-11"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  13. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-12"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  14. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-13"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  15. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-14"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  16. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-15"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  17. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-16"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  18. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-17"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  19. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-18"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  20. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-19"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  21. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-20"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  22. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-21"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  23. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-22"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  24. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-23"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  25. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-24"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  26. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-25"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  27. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-26"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  28. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-27"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  29. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-28"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  30. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-29"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  31. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-30"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  32. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-31"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  33. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-32"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  34. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-33"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  35. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-34"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  36. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-35"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  37. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-36"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  38. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-37"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  39. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-38"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  40. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-39"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  41. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-40"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  42. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-41"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  43. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-42"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  44. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-43"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  45. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"guess-44"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  46. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"correct-horse"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.30
+      without: 200 {"ok":true}
+      with:    401 {"error":"Invalid email or password."}
+
+Comes back from elsewhere as another browser, with nothing it had, and goes on guessing
+---------------------------------------------------------------------------------------
+   1. GET /api/orders?id=1%27+OR+%271%27%3D%271
+      as:      curl/8.7, from 203.0.113.31
+      without: 200 [{"id":1041,"item":"Espresso machine","total":349},{"id":1042,"item":"Grinder","total":129... (92 letters)
+      with:    401 {"error":"Sign in first."}
+   2. GET /api/a-exports
+      as:      Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, l... (101 letters), from 203.0.113.32
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   3. GET /api/b-exports
+      as:      Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, l... (101 letters), from 203.0.113.32
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   4. GET /api/c-exports
+      as:      Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, l... (101 letters), from 203.0.113.32
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   5. GET /api/d-exports
+      as:      Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, l... (101 letters), from 203.0.113.32
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   6. GET /api/e-exports
+      as:      Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, l... (101 letters), from 203.0.113.32
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   7. GET /api/f-exports
+      as:      Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, l... (101 letters), from 203.0.113.32
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   8. GET /api/g-exports
+      as:      Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, l... (101 letters), from 203.0.113.32
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   9. GET /api/h-exports
+      as:      Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, l... (101 letters), from 203.0.113.32
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  10. GET /api/i-exports
+      as:      Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, l... (101 letters), from 203.0.113.32
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  11. GET /api/j-exports
+      as:      Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, l... (101 letters), from 203.0.113.32
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  12. GET /api/k-exports
+      as:      Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, l... (101 letters), from 203.0.113.32
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  13. GET /api/l-exports
+      as:      Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, l... (101 letters), from 203.0.113.32
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  14. GET /api/m-exports
+      as:      Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, l... (101 letters), from 203.0.113.32
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  15. GET /api/n-exports
+      as:      Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, l... (101 letters), from 203.0.113.32
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  16. GET /api/o-exports
+      as:      Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, l... (101 letters), from 203.0.113.32
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  17. GET /api/p-exports
+      as:      Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, l... (101 letters), from 203.0.113.32
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  18. GET /api/q-exports
+      as:      Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, l... (101 letters), from 203.0.113.32
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  19. GET /api/r-exports
+      as:      Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, l... (101 letters), from 203.0.113.32
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  20. GET /api/s-exports
+      as:      Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, l... (101 letters), from 203.0.113.32
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  21. GET /api/t-exports
+      as:      Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, l... (101 letters), from 203.0.113.32
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  22. GET /api/customers
+      as:      Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, l... (101 letters), from 203.0.113.32
+      without: 200 [{"id":1,"name":"Ana","email":"ana@mail-of-ana.test.mx"},{"id":2,"name":"Luis","email":"lu... (116 letters)
+      with:    401 {"error":"Unauthorized."}
+
+Is another person's browser with every request
+----------------------------------------------
+   1. GET /api/a0-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (119 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   2. GET /api/b1-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (119 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   3. GET /api/c2-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (119 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   4. GET /api/d3-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (119 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   5. GET /api/e4-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (119 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   6. GET /api/f5-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (119 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   7. GET /api/g6-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (119 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   8. GET /api/h7-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (119 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   9. GET /api/i8-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (119 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  10. GET /api/j9-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (119 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  11. GET /api/k10-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  12. GET /api/l11-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  13. GET /api/m12-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  14. GET /api/n13-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  15. GET /api/o14-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  16. GET /api/p15-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  17. GET /api/q16-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  18. GET /api/r17-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  19. GET /api/s18-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  20. GET /api/t19-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  21. GET /api/u20-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  22. GET /api/v21-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  23. GET /api/w22-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  24. GET /api/x23-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  25. GET /api/y24-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  26. GET /api/z25-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  27. GET /api/a26-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  28. GET /api/b27-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  29. GET /api/c28-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  30. GET /api/d29-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  31. GET /api/e30-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  32. GET /api/f31-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  33. GET /api/g32-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  34. GET /api/h33-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  35. GET /api/i34-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  36. GET /api/j35-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  37. GET /api/k36-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  38. GET /api/l37-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  39. GET /api/m38-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  40. GET /api/n39-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  41. GET /api/o40-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  42. GET /api/p41-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  43. GET /api/q42-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  44. GET /api/r43-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  45. GET /api/s44-records
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  46. GET /api/customers
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (120 letters), from 203.0.113.33
+      without: 200 [{"id":1,"name":"Ana","email":"ana@mail-of-ana.test.mx"},{"id":2,"name":"Luis","email":"lu... (116 letters)
+      with:    401 {"error":"Unauthorized."}
+
+Somebody just uses the shop
+===========================
+
+Somebody who reads, searches and orders
+---------------------------------------
+   1. GET /pricing?plan=pro
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.34
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+   2. GET /search?q=men%27s+shoes
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.34
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+   3. GET /api/orders
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.34
+      without: 200 [{"id":1041,"item":"Espresso machine","total":349},{"id":1042,"item":"Grinder","total":129... (92 letters)
+      with:    200 [{"id":1041,"item":"Espresso machine","total":349},{"id":1042,"item":"Grinder","total":129... (92 letters)
+
+Somebody who mistypes their password three times
+------------------------------------------------
+   1. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"typo-0"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.35
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+   2. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"typo-1"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.35
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+   3. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"typo-2"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.35
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+   4. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"correct-horse"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.35
+      without: 200 {"ok":true}
+      with:    200 {"ok":true}
+
+Somebody who opens a link from a mail with a trick in it
+--------------------------------------------------------
+   1. GET /api/orders?id=1%27+OR+%271%27%3D%271
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.36
+      without: 200 [{"id":1041,"item":"Espresso machine","total":349},{"id":1042,"item":"Grinder","total":129... (92 letters)
+      with:    401 {"error":"Sign in first."}
+   2. GET /api/orders
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.36
+      without: 200 [{"id":1041,"item":"Espresso machine","total":349},{"id":1042,"item":"Grinder","total":129... (92 letters)
+      with:    200 [{"id":1041,"item":"Espresso machine","total":349},{"id":1042,"item":"Grinder","total":129... (92 letters)
+
+Somebody who reads a review with planted pictures in it
+-------------------------------------------------------
+   1. GET /.env
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.37
+      without: 404 the demo shop's own not-found page
+      with:    200 DB_PASSWORD=made-up-for-this-shop
+   2. GET /api/orders?id=1%27+OR+%271%27%3D%271
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.37
+      without: 200 [{"id":1041,"item":"Espresso machine","total":349},{"id":1042,"item":"Grinder","total":129... (92 letters)
+      with:    401 {"error":"Sign in first."}
+   3. GET /api/orders?id=1%27+OR+%271%27%3D%271&n=2
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.37
+      without: 200 [{"id":1041,"item":"Espresso machine","total":349},{"id":1042,"item":"Grinder","total":129... (92 letters)
+      with:    401 {"error":"Sign in first."}
+   4. GET /api/orders?id=1%27+OR+%271%27%3D%271&n=3
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.37
+      without: 200 [{"id":1041,"item":"Espresso machine","total":349},{"id":1042,"item":"Grinder","total":129... (92 letters)
+      with:    401 {"error":"Sign in first."}
+   5. GET /api/orders
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.37
+      without: 200 [{"id":1041,"item":"Espresso machine","total":349},{"id":1042,"item":"Grinder","total":129... (92 letters)
+      with:    200 [{"id":1041,"item":"Espresso machine","total":349},{"id":1042,"item":"Grinder","total":129... (92 letters)
+
+A colleague beside something that hunts, with the very browser it pretends to be
+--------------------------------------------------------------------------------
+   1. GET /api/orders?id=1%27+OR+%271%27%3D%271
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.38
+      without: 200 [{"id":1041,"item":"Espresso machine","total":349},{"id":1042,"item":"Grinder","total":129... (92 letters)
+      with:    401 {"error":"Sign in first."}
+   2. GET /api/orders
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.38
+      without: 200 [{"id":1041,"item":"Espresso machine","total":349},{"id":1042,"item":"Grinder","total":129... (92 letters)
+      with:    200 [{"id":1041,"item":"Espresso machine","total":349},{"id":1042,"item":"Grinder","total":129... (92 letters)
+
+An old phone
+------------
+   1. GET /api/orders
+      as:      Mozilla/5.0 (iPhone; CPU iPhone OS 15_8 like Mac OS X) Apple... (135 letters), from 203.0.113.39
+      without: 401 {"error":"Sign in first."}
+      with:    401 {"error":"Sign in first."}
+   2. GET /api/admin/stats
+      as:      Mozilla/5.0 (iPhone; CPU iPhone OS 15_8 like Mac OS X) Apple... (135 letters), from 203.0.113.39
+      without: 401 {"error":"Sign in first."}
+      with:    401 {"error":"Sign in first."}
+   3. GET /api/team
+      as:      Mozilla/5.0 (iPhone; CPU iPhone OS 15_8 like Mac OS X) Apple... (135 letters), from 203.0.113.39
+      without: 401 {"error":"Sign in first."}
+      with:    401 {"error":"Sign in first."}
+   4. GET /api/reports
+      as:      Mozilla/5.0 (iPhone; CPU iPhone OS 15_8 like Mac OS X) Apple... (135 letters), from 203.0.113.39
+      without: 401 {"error":"Sign in first."}
+      with:    401 {"error":"Sign in first."}
+   5. GET /api/payroll
+      as:      Mozilla/5.0 (iPhone; CPU iPhone OS 15_8 like Mac OS X) Apple... (135 letters), from 203.0.113.39
+      without: 401 {"error":"Sign in first."}
+      with:    401 {"error":"Sign in first."}
+   6. GET /api/orders
+      as:      Mozilla/5.0 (iPhone; CPU iPhone OS 15_8 like Mac OS X) Apple... (135 letters), from 203.0.113.39
+      without: 200 [{"id":1041,"item":"Espresso machine","total":349},{"id":1042,"item":"Grinder","total":129... (92 letters)
+      with:    200 [{"id":1041,"item":"Espresso machine","total":349},{"id":1042,"item":"Grinder","total":129... (92 letters)
+
+An app that is opened before anybody has signed in
+--------------------------------------------------
+   1. GET /api/orders
+      as:      ShopApp/4.2 (Android), from 203.0.113.40
+      without: 401 {"error":"Sign in first."}
+      with:    401 {"error":"Sign in first."}
+   2. GET /api/admin/stats
+      as:      ShopApp/4.2 (Android), from 203.0.113.40
+      without: 401 {"error":"Sign in first."}
+      with:    401 {"error":"Sign in first."}
+   3. GET /api/cart
+      as:      ShopApp/4.2 (Android), from 203.0.113.40
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   4. GET /api/me
+      as:      ShopApp/4.2 (Android), from 203.0.113.40
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   5. GET /api/messages
+      as:      ShopApp/4.2 (Android), from 203.0.113.40
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   6. GET /api/wishlist
+      as:      ShopApp/4.2 (Android), from 203.0.113.40
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   7. GET /api/points
+      as:      ShopApp/4.2 (Android), from 203.0.113.40
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   8. GET /api/devices
+      as:      ShopApp/4.2 (Android), from 203.0.113.40
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   9. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"correct-horse"}
+      as:      ShopApp/4.2 (Android), from 203.0.113.40
+      without: 200 {"ok":true}
+      with:    200 {"ok":true}
+  10. GET /api/orders?id=1041
+      as:      ShopApp/4.2 (Android), from 203.0.113.40
+      without: 200 [{"id":1041,"item":"Espresso machine","total":349}]
+      with:    200 [{"id":1041,"item":"Espresso machine","total":349}]
+
+A payment service that is refused for reasons of its own
+--------------------------------------------------------
+   1. POST /api/webhooks/kind-0
+      sends:   {}
+      as:      Stripe/1.0 (+https://stripe.com/docs/webhooks), from 203.0.113.41
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   2. POST /api/webhooks/kind-1
+      sends:   {}
+      as:      Stripe/1.0 (+https://stripe.com/docs/webhooks), from 203.0.113.41
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   3. POST /api/webhooks/kind-2
+      sends:   {}
+      as:      Stripe/1.0 (+https://stripe.com/docs/webhooks), from 203.0.113.41
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   4. POST /api/webhooks/kind-3
+      sends:   {}
+      as:      Stripe/1.0 (+https://stripe.com/docs/webhooks), from 203.0.113.41
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   5. POST /api/webhooks/kind-4
+      sends:   {}
+      as:      Stripe/1.0 (+https://stripe.com/docs/webhooks), from 203.0.113.41
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   6. POST /api/webhooks/kind-5
+      sends:   {}
+      as:      Stripe/1.0 (+https://stripe.com/docs/webhooks), from 203.0.113.41
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   7. POST /api/webhooks/kind-6
+      sends:   {}
+      as:      Stripe/1.0 (+https://stripe.com/docs/webhooks), from 203.0.113.41
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   8. POST /api/webhooks/kind-7
+      sends:   {}
+      as:      Stripe/1.0 (+https://stripe.com/docs/webhooks), from 203.0.113.41
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+   9. POST /api/webhooks/kind-8
+      sends:   {}
+      as:      Stripe/1.0 (+https://stripe.com/docs/webhooks), from 203.0.113.41
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  10. POST /api/webhooks/kind-9
+      sends:   {}
+      as:      Stripe/1.0 (+https://stripe.com/docs/webhooks), from 203.0.113.41
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  11. POST /api/webhooks/kind-10
+      sends:   {}
+      as:      Stripe/1.0 (+https://stripe.com/docs/webhooks), from 203.0.113.41
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  12. POST /api/webhooks/kind-11
+      sends:   {}
+      as:      Stripe/1.0 (+https://stripe.com/docs/webhooks), from 203.0.113.41
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  13. POST /api/webhooks/kind-12
+      sends:   {}
+      as:      Stripe/1.0 (+https://stripe.com/docs/webhooks), from 203.0.113.41
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  14. POST /api/webhooks/kind-13
+      sends:   {}
+      as:      Stripe/1.0 (+https://stripe.com/docs/webhooks), from 203.0.113.41
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  15. POST /api/webhooks/kind-14
+      sends:   {}
+      as:      Stripe/1.0 (+https://stripe.com/docs/webhooks), from 203.0.113.41
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  16. POST /api/webhooks/kind-15
+      sends:   {}
+      as:      Stripe/1.0 (+https://stripe.com/docs/webhooks), from 203.0.113.41
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  17. POST /api/webhooks/kind-16
+      sends:   {}
+      as:      Stripe/1.0 (+https://stripe.com/docs/webhooks), from 203.0.113.41
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  18. POST /api/webhooks/kind-17
+      sends:   {}
+      as:      Stripe/1.0 (+https://stripe.com/docs/webhooks), from 203.0.113.41
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  19. POST /api/webhooks/kind-18
+      sends:   {}
+      as:      Stripe/1.0 (+https://stripe.com/docs/webhooks), from 203.0.113.41
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  20. POST /api/webhooks/kind-19
+      sends:   {}
+      as:      Stripe/1.0 (+https://stripe.com/docs/webhooks), from 203.0.113.41
+      without: 404 {"error":"Not found."}
+      with:    404 {"error":"Not found."}
+  21. GET /pricing
+      as:      Stripe/1.0 (+https://stripe.com/docs/webhooks), from 203.0.113.41
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+
+A search engine that asks for thirty pages that are gone
+--------------------------------------------------------
+   1. GET /old-page-0
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+   2. GET /old-page-1
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+   3. GET /old-page-2
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+   4. GET /old-page-3
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+   5. GET /old-page-4
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+   6. GET /old-page-5
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+   7. GET /old-page-6
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+   8. GET /old-page-7
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+   9. GET /old-page-8
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  10. GET /old-page-9
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  11. GET /old-page-10
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  12. GET /old-page-11
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  13. GET /old-page-12
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  14. GET /old-page-13
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  15. GET /old-page-14
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  16. GET /old-page-15
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  17. GET /old-page-16
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  18. GET /old-page-17
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  19. GET /old-page-18
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  20. GET /old-page-19
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  21. GET /old-page-20
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  22. GET /old-page-21
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  23. GET /old-page-22
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  24. GET /old-page-23
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  25. GET /old-page-24
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  26. GET /old-page-25
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  27. GET /old-page-26
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  28. GET /old-page-27
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  29. GET /old-page-28
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  30. GET /old-page-29
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  31. GET /pricing?page=2
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  32. GET /.env
+      as:      Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.c... (72 letters), from 66.249.66.1
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+
+Somebody whose password looks like a trick
+------------------------------------------
+   1. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"x' or '1'='1'; --"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.42
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+   2. POST /api/login
+      sends:   {"email":"staff@demo.shop","password":"correct-horse"}
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.42
+      without: 200 {"ok":true}
+      with:    200 {"ok":true}
+
+Somebody who writes to the shop about databases, with code in it
+----------------------------------------------------------------
+   1. POST /api/contact
+      sends:   {"email":"o'brien+shop@mail.net","subject":"How do I get rid of <script>alert(1)</script> and x' or '1'='1 in my orders? I tried \"drop table orders; --\" and .... (325 letters)
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.43
+      without: 200 {"ok":true,"length":325}
+      with:    200 {"ok":true,"length":325}
+   2. POST /api/contact
+      sends:   {"email":"o'brien+shop@mail.net","subject":"How do I get rid of <script>alert(1)</script> and x' or '1'='1 in my orders? I tried \"drop table orders; --\" and .... (325 letters)
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.43
+      without: 200 {"ok":true,"length":325}
+      with:    200 {"ok":true,"length":325}
+   3. POST /api/contact
+      sends:   {"email":"o'brien+shop@mail.net","subject":"How do I get rid of <script>alert(1)</script> and x' or '1'='1 in my orders? I tried \"drop table orders; --\" and .... (325 letters)
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.43
+      without: 200 {"ok":true,"length":325}
+      with:    200 {"ok":true,"length":325}
+   4. POST /api/contact
+      sends:   {"email":"o'brien+shop@mail.net","subject":"How do I get rid of <script>alert(1)</script> and x' or '1'='1 in my orders? I tried \"drop table orders; --\" and .... (325 letters)
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.43
+      without: 200 {"ok":true,"length":325}
+      with:    200 {"ok":true,"length":325}
+   5. POST /api/contact
+      sends:   {"email":"o'brien+shop@mail.net","subject":"How do I get rid of <script>alert(1)</script> and x' or '1'='1 in my orders? I tried \"drop table orders; --\" and .... (325 letters)
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.43
+      without: 200 {"ok":true,"length":325}
+      with:    200 {"ok":true,"length":325}
+   6. GET /pricing
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.43
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+
+Somebody who sends a picture of three megabytes
+-----------------------------------------------
+   1. POST /api/photo
+      sends:   --cut Content-Disposition: form-data; name="photo"; filename="Ana's photo (1).png" Content-Type: image/png xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (3000123 letters)
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.44
+      without: 200 {"ok":true,"length":3000123}
+      with:    200 {"ok":true,"length":3000123}
+
+Somebody of the staff who reads sixty invoices in a row
+-------------------------------------------------------
+   1. GET /api/invoices/3001
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3001,"name":"Customer 1","email":"customer-1@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3001,"name":"Customer 1","email":"customer-1@mail-of-customers.test.mx","total":... (93 letters)
+   2. GET /api/invoices/3002
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3002,"name":"Customer 2","email":"customer-2@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3002,"name":"Customer 2","email":"customer-2@mail-of-customers.test.mx","total":... (93 letters)
+   3. GET /api/invoices/3003
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3003,"name":"Customer 3","email":"customer-3@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3003,"name":"Customer 3","email":"customer-3@mail-of-customers.test.mx","total":... (93 letters)
+   4. GET /api/invoices/3004
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3004,"name":"Customer 4","email":"customer-4@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3004,"name":"Customer 4","email":"customer-4@mail-of-customers.test.mx","total":... (93 letters)
+   5. GET /api/invoices/3005
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3005,"name":"Customer 5","email":"customer-5@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3005,"name":"Customer 5","email":"customer-5@mail-of-customers.test.mx","total":... (93 letters)
+   6. GET /api/invoices/3006
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3006,"name":"Customer 6","email":"customer-6@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3006,"name":"Customer 6","email":"customer-6@mail-of-customers.test.mx","total":... (93 letters)
+   7. GET /api/invoices/3007
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3007,"name":"Customer 7","email":"customer-7@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3007,"name":"Customer 7","email":"customer-7@mail-of-customers.test.mx","total":... (93 letters)
+   8. GET /api/invoices/3008
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3008,"name":"Customer 8","email":"customer-8@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3008,"name":"Customer 8","email":"customer-8@mail-of-customers.test.mx","total":... (93 letters)
+   9. GET /api/invoices/3009
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3009,"name":"Customer 9","email":"customer-9@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3009,"name":"Customer 9","email":"customer-9@mail-of-customers.test.mx","total":... (93 letters)
+  10. GET /api/invoices/3010
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3010,"name":"Customer 10","email":"customer-10@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3010,"name":"Customer 10","email":"customer-10@mail-of-customers.test.mx","total... (95 letters)
+  11. GET /api/invoices/3011
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3011,"name":"Customer 11","email":"customer-11@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3011,"name":"Customer 11","email":"customer-11@mail-of-customers.test.mx","total... (95 letters)
+  12. GET /api/invoices/3012
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3012,"name":"Customer 12","email":"customer-12@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3012,"name":"Customer 12","email":"customer-12@mail-of-customers.test.mx","total... (95 letters)
+  13. GET /api/invoices/3013
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3013,"name":"Customer 13","email":"customer-13@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3013,"name":"Customer 13","email":"customer-13@mail-of-customers.test.mx","total... (95 letters)
+  14. GET /api/invoices/3014
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3014,"name":"Customer 14","email":"customer-14@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3014,"name":"Customer 14","email":"customer-14@mail-of-customers.test.mx","total... (95 letters)
+  15. GET /api/invoices/3015
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3015,"name":"Customer 15","email":"customer-15@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3015,"name":"Customer 15","email":"customer-15@mail-of-customers.test.mx","total... (95 letters)
+  16. GET /api/invoices/3016
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3016,"name":"Customer 16","email":"customer-16@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3016,"name":"Customer 16","email":"customer-16@mail-of-customers.test.mx","total... (95 letters)
+  17. GET /api/invoices/3017
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3017,"name":"Customer 17","email":"customer-17@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3017,"name":"Customer 17","email":"customer-17@mail-of-customers.test.mx","total... (95 letters)
+  18. GET /api/invoices/3018
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3018,"name":"Customer 18","email":"customer-18@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3018,"name":"Customer 18","email":"customer-18@mail-of-customers.test.mx","total... (95 letters)
+  19. GET /api/invoices/3019
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3019,"name":"Customer 19","email":"customer-19@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3019,"name":"Customer 19","email":"customer-19@mail-of-customers.test.mx","total... (95 letters)
+  20. GET /api/invoices/3020
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3020,"name":"Customer 20","email":"customer-20@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3020,"name":"Customer 20","email":"customer-20@mail-of-customers.test.mx","total... (95 letters)
+  21. GET /api/invoices/3021
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3021,"name":"Customer 21","email":"customer-21@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3021,"name":"Customer 21","email":"customer-21@mail-of-customers.test.mx","total... (95 letters)
+  22. GET /api/invoices/3022
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3022,"name":"Customer 22","email":"customer-22@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3022,"name":"Customer 22","email":"customer-22@mail-of-customers.test.mx","total... (95 letters)
+  23. GET /api/invoices/3023
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3023,"name":"Customer 23","email":"customer-23@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3023,"name":"Customer 23","email":"customer-23@mail-of-customers.test.mx","total... (95 letters)
+  24. GET /api/invoices/3024
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3024,"name":"Customer 24","email":"customer-24@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3024,"name":"Customer 24","email":"customer-24@mail-of-customers.test.mx","total... (95 letters)
+  25. GET /api/invoices/3025
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3025,"name":"Customer 25","email":"customer-25@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3025,"name":"Customer 25","email":"customer-25@mail-of-customers.test.mx","total... (95 letters)
+  26. GET /api/invoices/3026
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3026,"name":"Customer 26","email":"customer-26@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3026,"name":"Customer 26","email":"customer-26@mail-of-customers.test.mx","total... (95 letters)
+  27. GET /api/invoices/3027
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3027,"name":"Customer 27","email":"customer-27@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3027,"name":"Customer 27","email":"customer-27@mail-of-customers.test.mx","total... (95 letters)
+  28. GET /api/invoices/3028
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3028,"name":"Customer 28","email":"customer-28@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3028,"name":"Customer 28","email":"customer-28@mail-of-customers.test.mx","total... (95 letters)
+  29. GET /api/invoices/3029
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3029,"name":"Customer 29","email":"customer-29@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3029,"name":"Customer 29","email":"customer-29@mail-of-customers.test.mx","total... (95 letters)
+  30. GET /api/invoices/3030
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3030,"name":"Customer 30","email":"customer-30@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3030,"name":"Customer 30","email":"customer-30@mail-of-customers.test.mx","total... (95 letters)
+  31. GET /api/invoices/3031
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3031,"name":"Customer 31","email":"customer-31@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3031,"name":"Customer 31","email":"customer-31@mail-of-customers.test.mx","total... (95 letters)
+  32. GET /api/invoices/3032
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3032,"name":"Customer 32","email":"customer-32@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3032,"name":"Customer 32","email":"customer-32@mail-of-customers.test.mx","total... (95 letters)
+  33. GET /api/invoices/3033
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3033,"name":"Customer 33","email":"customer-33@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3033,"name":"Customer 33","email":"customer-33@mail-of-customers.test.mx","total... (95 letters)
+  34. GET /api/invoices/3034
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3034,"name":"Customer 34","email":"customer-34@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3034,"name":"Customer 34","email":"customer-34@mail-of-customers.test.mx","total... (95 letters)
+  35. GET /api/invoices/3035
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3035,"name":"Customer 35","email":"customer-35@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3035,"name":"Customer 35","email":"customer-35@mail-of-customers.test.mx","total... (95 letters)
+  36. GET /api/invoices/3036
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3036,"name":"Customer 36","email":"customer-36@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3036,"name":"Customer 36","email":"customer-36@mail-of-customers.test.mx","total... (95 letters)
+  37. GET /api/invoices/3037
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3037,"name":"Customer 37","email":"customer-37@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3037,"name":"Customer 37","email":"customer-37@mail-of-customers.test.mx","total... (95 letters)
+  38. GET /api/invoices/3038
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3038,"name":"Customer 38","email":"customer-38@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3038,"name":"Customer 38","email":"customer-38@mail-of-customers.test.mx","total... (95 letters)
+  39. GET /api/invoices/3039
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3039,"name":"Customer 39","email":"customer-39@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3039,"name":"Customer 39","email":"customer-39@mail-of-customers.test.mx","total... (95 letters)
+  40. GET /api/invoices/3040
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3040,"name":"Customer 40","email":"customer-40@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3040,"name":"Customer 40","email":"customer-40@mail-of-customers.test.mx","total... (95 letters)
+  41. GET /api/invoices/3041
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3041,"name":"Customer 41","email":"customer-41@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3041,"name":"Customer 41","email":"customer-41@mail-of-customers.test.mx","total... (95 letters)
+  42. GET /api/invoices/3042
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3042,"name":"Customer 42","email":"customer-42@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3042,"name":"Customer 42","email":"customer-42@mail-of-customers.test.mx","total... (95 letters)
+  43. GET /api/invoices/3043
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3043,"name":"Customer 43","email":"customer-43@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3043,"name":"Customer 43","email":"customer-43@mail-of-customers.test.mx","total... (95 letters)
+  44. GET /api/invoices/3044
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3044,"name":"Customer 44","email":"customer-44@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3044,"name":"Customer 44","email":"customer-44@mail-of-customers.test.mx","total... (95 letters)
+  45. GET /api/invoices/3045
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3045,"name":"Customer 45","email":"customer-45@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3045,"name":"Customer 45","email":"customer-45@mail-of-customers.test.mx","total... (95 letters)
+  46. GET /api/invoices/3046
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3046,"name":"Customer 46","email":"customer-46@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3046,"name":"Customer 46","email":"customer-46@mail-of-customers.test.mx","total... (95 letters)
+  47. GET /api/invoices/3047
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3047,"name":"Customer 47","email":"customer-47@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3047,"name":"Customer 47","email":"customer-47@mail-of-customers.test.mx","total... (95 letters)
+  48. GET /api/invoices/3048
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3048,"name":"Customer 48","email":"customer-48@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3048,"name":"Customer 48","email":"customer-48@mail-of-customers.test.mx","total... (95 letters)
+  49. GET /api/invoices/3049
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3049,"name":"Customer 49","email":"customer-49@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3049,"name":"Customer 49","email":"customer-49@mail-of-customers.test.mx","total... (95 letters)
+  50. GET /api/invoices/3050
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3050,"name":"Customer 50","email":"customer-50@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3050,"name":"Customer 50","email":"customer-50@mail-of-customers.test.mx","total... (95 letters)
+  51. GET /api/invoices/3051
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3051,"name":"Customer 51","email":"customer-51@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3051,"name":"Customer 51","email":"customer-51@mail-of-customers.test.mx","total... (95 letters)
+  52. GET /api/invoices/3052
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3052,"name":"Customer 52","email":"customer-52@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3052,"name":"Customer 52","email":"customer-52@mail-of-customers.test.mx","total... (95 letters)
+  53. GET /api/invoices/3053
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3053,"name":"Customer 53","email":"customer-53@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3053,"name":"Customer 53","email":"customer-53@mail-of-customers.test.mx","total... (95 letters)
+  54. GET /api/invoices/3054
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3054,"name":"Customer 54","email":"customer-54@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3054,"name":"Customer 54","email":"customer-54@mail-of-customers.test.mx","total... (95 letters)
+  55. GET /api/invoices/3055
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3055,"name":"Customer 55","email":"customer-55@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3055,"name":"Customer 55","email":"customer-55@mail-of-customers.test.mx","total... (95 letters)
+  56. GET /api/invoices/3056
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3056,"name":"Customer 56","email":"customer-56@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3056,"name":"Customer 56","email":"customer-56@mail-of-customers.test.mx","total... (95 letters)
+  57. GET /api/invoices/3057
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3057,"name":"Customer 57","email":"customer-57@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3057,"name":"Customer 57","email":"customer-57@mail-of-customers.test.mx","total... (95 letters)
+  58. GET /api/invoices/3058
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3058,"name":"Customer 58","email":"customer-58@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3058,"name":"Customer 58","email":"customer-58@mail-of-customers.test.mx","total... (95 letters)
+  59. GET /api/invoices/3059
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3059,"name":"Customer 59","email":"customer-59@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3059,"name":"Customer 59","email":"customer-59@mail-of-customers.test.mx","total... (95 letters)
+  60. GET /api/invoices/3060
+      as:      Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36... (111 letters), from 203.0.113.45
+      without: 200 {"number":3060,"name":"Customer 60","email":"customer-60@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3060,"name":"Customer 60","email":"customer-60@mail-of-customers.test.mx","total... (95 letters)
+
+The system that keeps the shop's books, with a key of its own, which fetches all invoices
+-----------------------------------------------------------------------------------------
+   1. GET /api/invoices/3001
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3001,"name":"Customer 1","email":"customer-1@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3001,"name":"Customer 1","email":"customer-1@mail-of-customers.test.mx","total":... (93 letters)
+   2. GET /api/invoices/3002
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3002,"name":"Customer 2","email":"customer-2@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3002,"name":"Customer 2","email":"customer-2@mail-of-customers.test.mx","total":... (93 letters)
+   3. GET /api/invoices/3003
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3003,"name":"Customer 3","email":"customer-3@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3003,"name":"Customer 3","email":"customer-3@mail-of-customers.test.mx","total":... (93 letters)
+   4. GET /api/invoices/3004
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3004,"name":"Customer 4","email":"customer-4@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3004,"name":"Customer 4","email":"customer-4@mail-of-customers.test.mx","total":... (93 letters)
+   5. GET /api/invoices/3005
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3005,"name":"Customer 5","email":"customer-5@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3005,"name":"Customer 5","email":"customer-5@mail-of-customers.test.mx","total":... (93 letters)
+   6. GET /api/invoices/3006
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3006,"name":"Customer 6","email":"customer-6@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3006,"name":"Customer 6","email":"customer-6@mail-of-customers.test.mx","total":... (93 letters)
+   7. GET /api/invoices/3007
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3007,"name":"Customer 7","email":"customer-7@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3007,"name":"Customer 7","email":"customer-7@mail-of-customers.test.mx","total":... (93 letters)
+   8. GET /api/invoices/3008
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3008,"name":"Customer 8","email":"customer-8@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3008,"name":"Customer 8","email":"customer-8@mail-of-customers.test.mx","total":... (93 letters)
+   9. GET /api/invoices/3009
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3009,"name":"Customer 9","email":"customer-9@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3009,"name":"Customer 9","email":"customer-9@mail-of-customers.test.mx","total":... (93 letters)
+  10. GET /api/invoices/3010
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3010,"name":"Customer 10","email":"customer-10@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3010,"name":"Customer 10","email":"customer-10@mail-of-customers.test.mx","total... (95 letters)
+  11. GET /api/invoices/3011
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3011,"name":"Customer 11","email":"customer-11@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3011,"name":"Customer 11","email":"customer-11@mail-of-customers.test.mx","total... (95 letters)
+  12. GET /api/invoices/3012
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3012,"name":"Customer 12","email":"customer-12@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3012,"name":"Customer 12","email":"customer-12@mail-of-customers.test.mx","total... (95 letters)
+  13. GET /api/invoices/3013
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3013,"name":"Customer 13","email":"customer-13@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3013,"name":"Customer 13","email":"customer-13@mail-of-customers.test.mx","total... (95 letters)
+  14. GET /api/invoices/3014
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3014,"name":"Customer 14","email":"customer-14@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3014,"name":"Customer 14","email":"customer-14@mail-of-customers.test.mx","total... (95 letters)
+  15. GET /api/invoices/3015
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3015,"name":"Customer 15","email":"customer-15@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3015,"name":"Customer 15","email":"customer-15@mail-of-customers.test.mx","total... (95 letters)
+  16. GET /api/invoices/3016
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3016,"name":"Customer 16","email":"customer-16@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3016,"name":"Customer 16","email":"customer-16@mail-of-customers.test.mx","total... (95 letters)
+  17. GET /api/invoices/3017
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3017,"name":"Customer 17","email":"customer-17@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3017,"name":"Customer 17","email":"customer-17@mail-of-customers.test.mx","total... (95 letters)
+  18. GET /api/invoices/3018
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3018,"name":"Customer 18","email":"customer-18@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3018,"name":"Customer 18","email":"customer-18@mail-of-customers.test.mx","total... (95 letters)
+  19. GET /api/invoices/3019
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3019,"name":"Customer 19","email":"customer-19@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3019,"name":"Customer 19","email":"customer-19@mail-of-customers.test.mx","total... (95 letters)
+  20. GET /api/invoices/3020
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3020,"name":"Customer 20","email":"customer-20@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3020,"name":"Customer 20","email":"customer-20@mail-of-customers.test.mx","total... (95 letters)
+  21. GET /api/invoices/3021
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3021,"name":"Customer 21","email":"customer-21@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3021,"name":"Customer 21","email":"customer-21@mail-of-customers.test.mx","total... (95 letters)
+  22. GET /api/invoices/3022
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3022,"name":"Customer 22","email":"customer-22@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3022,"name":"Customer 22","email":"customer-22@mail-of-customers.test.mx","total... (95 letters)
+  23. GET /api/invoices/3023
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3023,"name":"Customer 23","email":"customer-23@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3023,"name":"Customer 23","email":"customer-23@mail-of-customers.test.mx","total... (95 letters)
+  24. GET /api/invoices/3024
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3024,"name":"Customer 24","email":"customer-24@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3024,"name":"Customer 24","email":"customer-24@mail-of-customers.test.mx","total... (95 letters)
+  25. GET /api/invoices/3025
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3025,"name":"Customer 25","email":"customer-25@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3025,"name":"Customer 25","email":"customer-25@mail-of-customers.test.mx","total... (95 letters)
+  26. GET /api/invoices/3026
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3026,"name":"Customer 26","email":"customer-26@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3026,"name":"Customer 26","email":"customer-26@mail-of-customers.test.mx","total... (95 letters)
+  27. GET /api/invoices/3027
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3027,"name":"Customer 27","email":"customer-27@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3027,"name":"Customer 27","email":"customer-27@mail-of-customers.test.mx","total... (95 letters)
+  28. GET /api/invoices/3028
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3028,"name":"Customer 28","email":"customer-28@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3028,"name":"Customer 28","email":"customer-28@mail-of-customers.test.mx","total... (95 letters)
+  29. GET /api/invoices/3029
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3029,"name":"Customer 29","email":"customer-29@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3029,"name":"Customer 29","email":"customer-29@mail-of-customers.test.mx","total... (95 letters)
+  30. GET /api/invoices/3030
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3030,"name":"Customer 30","email":"customer-30@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3030,"name":"Customer 30","email":"customer-30@mail-of-customers.test.mx","total... (95 letters)
+  31. GET /api/invoices/3031
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3031,"name":"Customer 31","email":"customer-31@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3031,"name":"Customer 31","email":"customer-31@mail-of-customers.test.mx","total... (95 letters)
+  32. GET /api/invoices/3032
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3032,"name":"Customer 32","email":"customer-32@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3032,"name":"Customer 32","email":"customer-32@mail-of-customers.test.mx","total... (95 letters)
+  33. GET /api/invoices/3033
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3033,"name":"Customer 33","email":"customer-33@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3033,"name":"Customer 33","email":"customer-33@mail-of-customers.test.mx","total... (95 letters)
+  34. GET /api/invoices/3034
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3034,"name":"Customer 34","email":"customer-34@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3034,"name":"Customer 34","email":"customer-34@mail-of-customers.test.mx","total... (95 letters)
+  35. GET /api/invoices/3035
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3035,"name":"Customer 35","email":"customer-35@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3035,"name":"Customer 35","email":"customer-35@mail-of-customers.test.mx","total... (95 letters)
+  36. GET /api/invoices/3036
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3036,"name":"Customer 36","email":"customer-36@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3036,"name":"Customer 36","email":"customer-36@mail-of-customers.test.mx","total... (95 letters)
+  37. GET /api/invoices/3037
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3037,"name":"Customer 37","email":"customer-37@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3037,"name":"Customer 37","email":"customer-37@mail-of-customers.test.mx","total... (95 letters)
+  38. GET /api/invoices/3038
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3038,"name":"Customer 38","email":"customer-38@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3038,"name":"Customer 38","email":"customer-38@mail-of-customers.test.mx","total... (95 letters)
+  39. GET /api/invoices/3039
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3039,"name":"Customer 39","email":"customer-39@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3039,"name":"Customer 39","email":"customer-39@mail-of-customers.test.mx","total... (95 letters)
+  40. GET /api/invoices/3040
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3040,"name":"Customer 40","email":"customer-40@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3040,"name":"Customer 40","email":"customer-40@mail-of-customers.test.mx","total... (95 letters)
+  41. GET /api/invoices/3041
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3041,"name":"Customer 41","email":"customer-41@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3041,"name":"Customer 41","email":"customer-41@mail-of-customers.test.mx","total... (95 letters)
+  42. GET /api/invoices/3042
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3042,"name":"Customer 42","email":"customer-42@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3042,"name":"Customer 42","email":"customer-42@mail-of-customers.test.mx","total... (95 letters)
+  43. GET /api/invoices/3043
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3043,"name":"Customer 43","email":"customer-43@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3043,"name":"Customer 43","email":"customer-43@mail-of-customers.test.mx","total... (95 letters)
+  44. GET /api/invoices/3044
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3044,"name":"Customer 44","email":"customer-44@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3044,"name":"Customer 44","email":"customer-44@mail-of-customers.test.mx","total... (95 letters)
+  45. GET /api/invoices/3045
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3045,"name":"Customer 45","email":"customer-45@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3045,"name":"Customer 45","email":"customer-45@mail-of-customers.test.mx","total... (95 letters)
+  46. GET /api/invoices/3046
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3046,"name":"Customer 46","email":"customer-46@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3046,"name":"Customer 46","email":"customer-46@mail-of-customers.test.mx","total... (95 letters)
+  47. GET /api/invoices/3047
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3047,"name":"Customer 47","email":"customer-47@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3047,"name":"Customer 47","email":"customer-47@mail-of-customers.test.mx","total... (95 letters)
+  48. GET /api/invoices/3048
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3048,"name":"Customer 48","email":"customer-48@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3048,"name":"Customer 48","email":"customer-48@mail-of-customers.test.mx","total... (95 letters)
+  49. GET /api/invoices/3049
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3049,"name":"Customer 49","email":"customer-49@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3049,"name":"Customer 49","email":"customer-49@mail-of-customers.test.mx","total... (95 letters)
+  50. GET /api/invoices/3050
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3050,"name":"Customer 50","email":"customer-50@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3050,"name":"Customer 50","email":"customer-50@mail-of-customers.test.mx","total... (95 letters)
+  51. GET /api/invoices/3051
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3051,"name":"Customer 51","email":"customer-51@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3051,"name":"Customer 51","email":"customer-51@mail-of-customers.test.mx","total... (95 letters)
+  52. GET /api/invoices/3052
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3052,"name":"Customer 52","email":"customer-52@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3052,"name":"Customer 52","email":"customer-52@mail-of-customers.test.mx","total... (95 letters)
+  53. GET /api/invoices/3053
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3053,"name":"Customer 53","email":"customer-53@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3053,"name":"Customer 53","email":"customer-53@mail-of-customers.test.mx","total... (95 letters)
+  54. GET /api/invoices/3054
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3054,"name":"Customer 54","email":"customer-54@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3054,"name":"Customer 54","email":"customer-54@mail-of-customers.test.mx","total... (95 letters)
+  55. GET /api/invoices/3055
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3055,"name":"Customer 55","email":"customer-55@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3055,"name":"Customer 55","email":"customer-55@mail-of-customers.test.mx","total... (95 letters)
+  56. GET /api/invoices/3056
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3056,"name":"Customer 56","email":"customer-56@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3056,"name":"Customer 56","email":"customer-56@mail-of-customers.test.mx","total... (95 letters)
+  57. GET /api/invoices/3057
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3057,"name":"Customer 57","email":"customer-57@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3057,"name":"Customer 57","email":"customer-57@mail-of-customers.test.mx","total... (95 letters)
+  58. GET /api/invoices/3058
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3058,"name":"Customer 58","email":"customer-58@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3058,"name":"Customer 58","email":"customer-58@mail-of-customers.test.mx","total... (95 letters)
+  59. GET /api/invoices/3059
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3059,"name":"Customer 59","email":"customer-59@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3059,"name":"Customer 59","email":"customer-59@mail-of-customers.test.mx","total... (95 letters)
+  60. GET /api/invoices/3060
+      as:      axios/1.7, from 203.0.113.46
+      without: 200 {"number":3060,"name":"Customer 60","email":"customer-60@mail-of-customers.test.mx","total... (95 letters)
+      with:    200 {"number":3060,"name":"Customer 60","email":"customer-60@mail-of-customers.test.mx","total... (95 letters)
+
+Another server of the shop's, which asks for its customers, while one of them sends tricks
+------------------------------------------------------------------------------------------
+   1. GET /api/invoices/3001
+      as:      node, from 203.0.113.47
+      without: 200 {"number":3001,"name":"Customer 1","email":"customer-1@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3001,"name":"Customer 1","email":"customer-1@mail-of-customers.test.mx","total":... (93 letters)
+   2. GET /api/invoices/3002
+      as:      node, from 203.0.113.47
+      without: 200 {"number":3002,"name":"Customer 2","email":"customer-2@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3002,"name":"Customer 2","email":"customer-2@mail-of-customers.test.mx","total":... (93 letters)
+   3. GET /api/invoices/3003
+      as:      node, from 203.0.113.47
+      without: 200 {"number":3003,"name":"Customer 3","email":"customer-3@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3003,"name":"Customer 3","email":"customer-3@mail-of-customers.test.mx","total":... (93 letters)
+   4. GET /api/invoices/3001
+      as:      node, from 203.0.113.47
+      without: 200 {"number":3001,"name":"Customer 1","email":"customer-1@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3001,"name":"Customer 1","email":"customer-1@mail-of-customers.test.mx","total":... (93 letters)
+   5. GET /api/invoices/3002
+      as:      node, from 203.0.113.47
+      without: 200 {"number":3002,"name":"Customer 2","email":"customer-2@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3002,"name":"Customer 2","email":"customer-2@mail-of-customers.test.mx","total":... (93 letters)
+   6. GET /api/invoices/3003
+      as:      node, from 203.0.113.47
+      without: 200 {"number":3003,"name":"Customer 3","email":"customer-3@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3003,"name":"Customer 3","email":"customer-3@mail-of-customers.test.mx","total":... (93 letters)
+   7. GET /api/invoices/3001
+      as:      node, from 203.0.113.47
+      without: 200 {"number":3001,"name":"Customer 1","email":"customer-1@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3001,"name":"Customer 1","email":"customer-1@mail-of-customers.test.mx","total":... (93 letters)
+   8. GET /api/invoices/3002
+      as:      node, from 203.0.113.47
+      without: 200 {"number":3002,"name":"Customer 2","email":"customer-2@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3002,"name":"Customer 2","email":"customer-2@mail-of-customers.test.mx","total":... (93 letters)
+   9. GET /api/invoices/3003
+      as:      node, from 203.0.113.47
+      without: 200 {"number":3003,"name":"Customer 3","email":"customer-3@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3003,"name":"Customer 3","email":"customer-3@mail-of-customers.test.mx","total":... (93 letters)
+  10. GET /api/invoices/3001
+      as:      node, from 203.0.113.47
+      without: 200 {"number":3001,"name":"Customer 1","email":"customer-1@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3001,"name":"Customer 1","email":"customer-1@mail-of-customers.test.mx","total":... (93 letters)
+  11. GET /api/invoices/3002
+      as:      node, from 203.0.113.47
+      without: 200 {"number":3002,"name":"Customer 2","email":"customer-2@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3002,"name":"Customer 2","email":"customer-2@mail-of-customers.test.mx","total":... (93 letters)
+  12. GET /api/invoices/3003
+      as:      node, from 203.0.113.47
+      without: 200 {"number":3003,"name":"Customer 3","email":"customer-3@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3003,"name":"Customer 3","email":"customer-3@mail-of-customers.test.mx","total":... (93 letters)
+  13. GET /api/invoices/3001
+      as:      node, from 203.0.113.47
+      without: 200 {"number":3001,"name":"Customer 1","email":"customer-1@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3001,"name":"Customer 1","email":"customer-1@mail-of-customers.test.mx","total":... (93 letters)
+  14. GET /api/invoices/3002
+      as:      node, from 203.0.113.47
+      without: 200 {"number":3002,"name":"Customer 2","email":"customer-2@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3002,"name":"Customer 2","email":"customer-2@mail-of-customers.test.mx","total":... (93 letters)
+  15. GET /api/invoices/3003
+      as:      node, from 203.0.113.47
+      without: 200 {"number":3003,"name":"Customer 3","email":"customer-3@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3003,"name":"Customer 3","email":"customer-3@mail-of-customers.test.mx","total":... (93 letters)
+  16. POST /api/login
+      sends:   {"email":"x' or '1'='1","password":"x"}
+      as:      node, from 203.0.113.47
+      without: 200 {"ok":true}
+      with:    401 {"error":"Invalid email or password."}
+  17. POST /api/login
+      sends:   {"email":"1; drop table users","password":"x"}
+      as:      node, from 203.0.113.47
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  18. POST /api/login
+      sends:   {"email":"1 union select 1,2 from users","password":"x"}
+      as:      node, from 203.0.113.47
+      without: 401 {"error":"Invalid email or password."}
+      with:    401 {"error":"Invalid email or password."}
+  19. POST /api/login
+      sends:   {"email":"x' or '1'='1 --","password":"x"}
+      as:      node, from 203.0.113.47
+      without: 200 {"ok":true}
+      with:    401 {"error":"Invalid email or password."}
+  20. GET /api/invoices/3004
+      as:      node, from 203.0.113.47
+      without: 200 {"number":3004,"name":"Customer 4","email":"customer-4@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3004,"name":"Customer 4","email":"customer-4@mail-of-customers.test.mx","total":... (93 letters)
+  21. GET /api/invoices/3004
+      as:      node, from 203.0.113.47
+      without: 200 {"number":3004,"name":"Customer 4","email":"customer-4@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3004,"name":"Customer 4","email":"customer-4@mail-of-customers.test.mx","total":... (93 letters)
+  22. GET /api/invoices/3004
+      as:      node, from 203.0.113.47
+      without: 200 {"number":3004,"name":"Customer 4","email":"customer-4@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3004,"name":"Customer 4","email":"customer-4@mail-of-customers.test.mx","total":... (93 letters)
+  23. GET /api/invoices/3004
+      as:      node, from 203.0.113.47
+      without: 200 {"number":3004,"name":"Customer 4","email":"customer-4@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3004,"name":"Customer 4","email":"customer-4@mail-of-customers.test.mx","total":... (93 letters)
+  24. GET /api/invoices/3004
+      as:      node, from 203.0.113.47
+      without: 200 {"number":3004,"name":"Customer 4","email":"customer-4@mail-of-customers.test.mx","total":... (93 letters)
+      with:    200 {"number":3004,"name":"Customer 4","email":"customer-4@mail-of-customers.test.mx","total":... (93 letters)
+
+A monitor that asks for the same pages all day
+----------------------------------------------
+   1. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+   2. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+   3. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+   4. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+   5. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+   6. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+   7. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+   8. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+   9. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  10. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  11. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  12. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  13. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  14. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  15. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  16. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  17. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  18. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  19. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  20. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  21. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  22. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  23. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  24. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  25. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  26. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  27. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  28. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  29. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  30. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  31. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  32. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  33. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  34. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  35. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  36. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  37. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  38. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  39. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  40. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  41. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  42. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  43. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  44. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  45. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  46. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  47. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  48. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  49. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  50. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  51. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  52. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  53. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  54. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  55. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  56. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  57. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  58. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  59. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  60. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  61. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  62. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  63. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  64. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  65. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  66. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  67. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  68. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  69. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  70. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  71. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  72. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  73. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  74. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  75. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  76. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  77. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  78. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  79. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  80. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  81. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  82. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  83. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  84. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  85. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  86. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  87. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  88. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  89. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  90. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  91. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  92. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  93. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  94. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  95. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  96. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+  97. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+  98. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+  99. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+ 100. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+ 101. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+ 102. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+ 103. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+ 104. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+ 105. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+ 106. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+ 107. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+ 108. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+ 109. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+ 110. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+ 111. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+ 112. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+ 113. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+ 114. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+ 115. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+ 116. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+ 117. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page
+ 118. GET /
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /</h1><footer><a class="foot" href="/pricing">Pricing<... (157 letters)
+ 119. GET /pricing
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+      with:    200 <html lang="en"><body><h1>Demo shop /pricing</h1><footer><a class="foot" href="/pricing">P... (164 letters)
+ 120. GET /health
+      as:      UptimeRobot/2.0, from 203.0.113.48
+      without: 404 the demo shop's own not-found page
+      with:    404 the demo shop's own not-found page

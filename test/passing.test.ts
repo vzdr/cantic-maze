@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { standBefore, type Standing, type StandOptions, toldTo } from "../src/front.js";
 import { placeFrom, placeSaid } from "../src/place.js";
 import { ownAddress } from "../src/relay.js";
-import { ENDPOINT, fakeMaze, pack, SITE_KEY } from "./helpers.js";
+import { ENDPOINT, fakeMaze, inTime, pack, SITE_KEY } from "./helpers.js";
 
 const closes: (() => unknown)[] = [];
 afterEach(async () => {
@@ -269,7 +269,7 @@ describe("the connections to a website", () => {
         expect(site.heard).toHaveLength(6);
         expect(site.connections() - before).toBe(3);
         // A visitor who has left has none.
-        await vi.waitFor(async () => expect(await new Promise((resolve) => net.connect(at, "127.0.0.1", function (this: net.Socket) { this.destroy(); resolve("open"); }))).toBe("open"));
+        await inTime(async () => expect(await new Promise((resolve) => net.connect(at, "127.0.0.1", function (this: net.Socket) { this.destroy(); resolve("open"); }))).toBe("open"));
     });
 
     it("are not used again for what changes something: it could not be told whether that was done", async () => {
@@ -332,12 +332,12 @@ describe("the connections to a website", () => {
         closes.push(() => (site.closeAllConnections(), new Promise((resolve) => site.close(resolve))));
         const { at } = await stands((site.address() as AddressInfo).port);
         await say(at, "GET /endless HTTP/1.1\r\nHost: x\r\n\r\n", (heard) => heard.includes("more"));
-        await vi.waitFor(() => expect(ended).toBe(1));
+        await inTime(() => expect(ended).toBe(1));
         expect(sum(Buffer.from(await (await fetch(`http://127.0.0.1:${at}/large`)).arrayBuffer()))).toBe(sum(body));
         expect(await (await fetch(`http://127.0.0.1:${at}/upload`, { method: "POST", body })).text()).toBe(sum(body));
         const socket = net.connect(at, "127.0.0.1", () => socket.write("POST /upload HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\n\r\nonly a little"));
         setTimeout(() => socket.destroy(), 50);
-        await vi.waitFor(() => expect(isLeft).toBe(true));
+        await inTime(() => expect(isLeft).toBe(true));
     });
 });
 
@@ -361,19 +361,19 @@ describe("a website that is not there", () => {
         expect([await knock(at), standing.address()]).toEqual(["ECONNREFUSED", null]);
 
         const first = await website((_said, socket) => socket.end(OK), port);
-        await vi.waitFor(async () => expect(await knock(at)).toBe("open"));
+        await inTime(async () => expect(await knock(at)).toBe("open"));
         expect(await say(at, `GET / HTTP/1.1\r\nHost: x\r\n${CLOSE}`)).toContain("ok");
         await first.stop();
         // Whoever comes first finds out. They are kept waiting for a moment, for a website that only starts anew is there again by then. Everybody after them finds nobody.
         const since = Date.now();
         const waited = say(at, `GET / HTTP/1.1\r\nHost: x\r\n${CLOSE}`);
-        await vi.waitFor(async () => expect(await knock(at)).toBe("ECONNREFUSED"));
+        await inTime(async () => expect(await knock(at)).toBe("ECONNREFUSED"));
         expect(Date.now() - since).toBeLessThan(1_000);
         // Nobody has said anything to them in the end, as nobody would have without what stands in front.
         expect(await waited).toBe("");
 
         await website((_said, socket) => socket.end(OK), port);
-        await vi.waitFor(async () => expect(await knock(at)).toBe("open"));
+        await inTime(async () => expect(await knock(at)).toBe("open"));
         expect(await say(at, `GET / HTTP/1.1\r\nHost: x\r\n${CLOSE}`)).toContain("ok");
         const place = `http://127.0.0.1:${port}`;
         expect(said).toEqual([
@@ -406,9 +406,9 @@ describe("a website that is not there", () => {
         const said: string[] = [];
         const standing = standBefore({ place: { protocol: "http:", host: "127.0.0.1", port: (web.address() as AddressInfo).port }, port: at, host: "127.0.0.1", maze: null, say: (line) => said.push(line) });
         closes.push(() => standing.close());
-        await vi.waitFor(() => expect(said).toHaveLength(2));
+        await inTime(() => expect(said).toHaveLength(2));
         expect(said[1]).toMatch(/ leads back to Cantic Maze itself, so it is not where your website listens\./);
-        await vi.waitFor(async () => expect(await knock(at)).toBe("ECONNREFUSED"));
+        await inTime(async () => expect(await knock(at)).toBe("ECONNREFUSED"));
     });
 
     it("may listen at a file in the place of a port", async () => {
@@ -449,7 +449,7 @@ describe("a connection that goes on as a wire", () => {
         });
         const { at } = await stands(site.port);
         await say(at, SHAKE(), (heard) => heard.includes("101"));
-        await vi.waitFor(() => expect(ended).toEqual(["website"]));
+        await inTime(() => expect(ended).toEqual(["website"]));
         // It resolves as the connection ends.
         expect(await say(at, SHAKE("X-Short: yes\r\n"))).toContain("101");
     });
@@ -707,11 +707,11 @@ describe("one visitor", () => {
         const site = await website(() => undefined);
         const { at } = await stands(site.port);
         const socket = net.connect(at, "127.0.0.1", () => socket.write("GET /live HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: a\r\n\r\n"));
-        await vi.waitFor(() => expect(site.heard).toHaveLength(1));
+        await inTime(() => expect(site.heard).toHaveLength(1));
         const count = () => new Promise((resolve) => site.server.getConnections((_error, open) => resolve(open)));
         expect(await count()).toBe(1);
         socket.end();
-        await vi.waitFor(async () => expect(await count()).toBe(0));
+        await inTime(async () => expect(await count()).toBe(0));
     });
 
     it("who does not wait for an answer is answered in turn: the second question may go by what the first has changed", async () => {

@@ -317,9 +317,68 @@ $got = $ask('198.51.100.7', '/robots.txt');
 $check('robots.txt stays as it is without the maze', $got[0] === 404 && $got[1] === 'nothing here', $got);
 $check('customers go on as before', $people($ask('198.51.100.7', '/api/customers', $customer)) && $ask('198.51.100.7', '/', $customer)[0] === 200);
 $check('in the first day nobody knows which programs are the website\'s own: one goes on being given that list', $people($ask('198.51.100.41', '/api/customers')));
+// Whoever is held is held by what they are signed in with, from anywhere: here with the sessions of PHP itself, which everybody has since they came, and with a token.
+$cookieOf = static function (array $got, string $name = 'PHPSESSID'): string {
+    preg_match("/^Set-Cookie: ($name=[^;]+)/mi", implode("\n", $got[2]), $found);
+    return $found[1] ?? '';
+};
+$enters = static function (string $from, string $email, array $headers) use ($ask, $cookieOf): array {
+    $its = $headers + ['Cookie' => $cookieOf($ask($from, '/shop/', $headers))];
+    $ask($from, '/shop/login', $its + ['Content-Type' => 'application/json'], 'POST', json_encode(['email' => $email, 'password' => 'right']));
+    return $its;
+};
+$tricks = ['/?file=..%2F..%2F..%2Fetc%2Fpasswd', '/?id=1+union+select+1,2,3--', '/?u=%24%7Bjndi:ldap://x.example/a%7D'];
+$isIn = static function (string $from, array $headers) use ($ask): bool {
+    return $ask($from, '/shop/mine', $headers)[0] === 200;
+};
+$ask('198.51.100.61', '/shop/mine', $browser);
+$ana = $enters('203.0.113.60', 'ana@mail.net', $browser);
+$eve = $enters('203.0.113.60', 'eve@mail.net', $browser);
+$check('two are signed in at one address, with the very same browser', [$isIn('203.0.113.60', $ana), $isIn('203.0.113.60', $eve)] === [true, true]);
+sleep(1);
+foreach ($tricks as $trick) {
+    $ask('203.0.113.60', $trick, $eve);
+}
+$check('the one who hunted there sees the shop signed out, there and from anywhere else', [$isIn('203.0.113.60', $eve), $isIn('192.0.2.61', $eve), $isIn('192.0.2.62', ['User-Agent' => 'curl/8.7'] + $eve)] === [false, false, false]);
+$check('and the other one stays signed in', [$isIn('203.0.113.60', $ana), $isIn('192.0.2.63', $ana)] === [true, true]);
+$check('somebody who signed in at home since then is somebody else as well', $isIn('203.0.113.60', $enters('192.0.2.64', 'max@mail.net', $browser)));
+// And one who was not signed in yet types it in there, on whatever page they are shown.
+$comesIn = static function (string $password) use ($ask, $cookieOf, $browser): array {
+    $shown = $cookieOf($ask('203.0.113.60', '/shop/', $browser));
+    $got = $ask('203.0.113.60', '/shop/login', $browser + ['Cookie' => $shown, 'Content-Type' => 'application/json'], 'POST', json_encode(['email' => 'kim@mail.net', 'password' => $password]));
+    return [$got[0], $browser + ['Cookie' => $cookieOf($got) ?: $shown]];
+};
+[$isWrong] = $comesIn('mistyped');
+[$isRight, $kim] = $comesIn('right');
+$check('a colleague who signs in only now is told whether it is right, and is let off', [$isWrong, $isRight, $isIn('203.0.113.60', $kim)] === [401, 200, true], [$isWrong, $isRight]);
+$check('and nobody else there', [$isIn('203.0.113.60', $eve), $isHeld('203.0.113.60', $browser)] === [false, true]);
+$tool = ['User-Agent' => 'python-requests/2.32'];
+$signs = static function (string $from, string $email) use ($ask, $tool): array {
+    $token = json_decode($ask($from, '/shop/login', $tool + ['Content-Type' => 'application/json'], 'POST', json_encode(['email' => $email, 'password' => 'right', 'as' => 'token']))[1], true)['token'] ?? '';
+    return $tool + ['Authorization' => "Bearer $token"];
+};
+$its = $signs('203.0.113.65', 'tom@mail.net');
+$check('a program has a token', $isIn('203.0.113.65', $its));
+foreach ($tricks as $number => $trick) {
+    $ask("192.0.2.7$number", $trick, $its);
+}
+$check('three things that it did with that, each from another address, are its own', [$isIn('192.0.2.75', $its), $isIn('203.0.113.65', $its)] === [false, false]);
+$check('nobody is held for an account: whoever signs in to it anew may be the one that it belongs to', $isIn('192.0.2.76', $signs('192.0.2.77', ' Tom@Mail.net')));
+// Whoever is caught is shown the shop as a stranger, and is handed a session of PHP's like any other, and a mark of ours beside it. By that alone it is known: the other one the shop may have given to somebody else as well.
+$ask('203.0.113.66', $tricks[0]);
+$got = $ask('203.0.113.66', '/shop/?x=%27');
+$handed = array_values(preg_grep('/^Set-Cookie:/i', $got[2]));
+$check('something that is caught is handed what a stranger is, and a mark', count($handed) === 2 && $cookieOf($got) !== '', $handed);
+$sees = static function (string $from, string $cookie) use ($ask): string {
+    return $ask($from, '/seen', ['User-Agent' => 'axios/1', 'Cookie' => "$cookie; more=1"])[1];
+};
+$check('and is known by that from anywhere, by another name', $isAlone || $sees('192.0.2.80', $cookieOf($got, '(?!PHPSESSID)[^=]+')) === $ask('203.0.113.66', '/seen')[1], $handed);
+$check('but not by what the shop gave it', $isAlone || $sees('192.0.2.81', $cookieOf($got)) !== $ask('203.0.113.66', '/seen')[1], $handed);
+
 // Its mark comes with a page that something was left out of, and with nothing else: no other answer brings a cookie.
 $marks = static function (array $got): int {
-    return count(preg_grep('/^Set-Cookie: \w+_[0-9a-f]{6}=[0-9a-f]{32};/i', $got[2]) ?: []);
+    // None of these addresses brings a cookie by itself.
+    return count(preg_grep('/^Set-Cookie:/i', $got[2]) ?: []);
 };
 $ask('203.0.113.50', '/?file=..%2F..%2Fetc%2Fpasswd');
 $check('the mark of one that is held does not come with what an API says', [$marks($ask('203.0.113.50', "/filtered?x=%27")), $marks($ask('203.0.113.50', '/filtered', ['Content-Type' => 'application/json', 'Accept' => 'application/json'], 'POST', '{}'))] === [0, 0]);
@@ -343,7 +402,7 @@ foreach ([['Authorization' => 'Bearer right'], ['X-Api-Key' => 'right']] as $key
 $kept = static function (): \Cantic\Maze\Files {
     return new \Cantic\Maze\Files($GLOBALS['work'] . '/kept');
 };
-foreach (['Rules', 'Signs', 'Reading', 'Sent', 'Visitors', 'Whose', 'Leaks', 'Held', 'Store', 'Scales', 'View', 'Inert', 'Beside', 'Given', 'Maze', 'Input', 'Later', 'Look', 'Outgoing', 'Site'] as $part) {
+foreach (['Rules', 'Signs', 'Reading', 'Sent', 'Visitors', 'Whose', 'Leaks', 'Held', 'Store', 'Scales', 'View', 'Inert', 'Beside', 'Given', 'Logins', 'Marks', 'Signed', 'Maze', 'Input', 'Later', 'Look', 'Outgoing', 'Site'] as $part) {
     require_once "$root/cantic-maze/lib/$part.php";
 }
 // Which programs are the website's own is known by now: it takes a day.
@@ -428,6 +487,31 @@ $check('which costs them nothing', $ask('198.51.100.97', '/api/ways/wanted?of=pr
 $ask('198.51.100.97', '/api/ways/forgotten/customers?of=customers', $browser);
 $check('the website\'s own log says so once', substr_count((string) file_get_contents("$work/log"), 'Cantic Maze keeps back what your website gives at /api/ways/forgotten/customers') === 1);
 $check('whoever is signed in is given it as ever', strpos($ask('198.51.100.98', '/api/ways/forgotten/customers?of=customers', $customer)[1], 'person7@') !== false);
+
+// Most websites say with a page that a password was wrong, or by sending whoever typed it back.
+// Each time with a tool that has not hunted here yet: for one that has, four are enough.
+foreach (['/login.php' => 'python-httpx/0.27', '/members/login' => 'Go-http-client/2.0'] as $address => $tool) {
+    $nth = $address === '/login.php' ? 0 : 1;
+    @unlink(sys_get_temp_dir() . '/tried');
+    [$form, $script] = [['Content-Type' => 'application/x-www-form-urlencoded'], ['User-Agent' => $tool]];
+    foreach (range(1, 20) as $guess) {
+        // It looks around as well.
+        $ask("203.0.113.8$nth", '/', $script);
+        $ask("203.0.113.8$nth", $address, $script);
+        $ask("203.0.113.8$nth", $address, $form + $script, 'POST', "email=ana%40mail.net&password=guess-$guess");
+    }
+    $got = $ask("203.0.113.8$nth", $address, $form + $script, 'POST', 'email=ana%40mail.net&password=right');
+    $tried = (string) file_get_contents(sys_get_temp_dir() . '/tried');
+    $check("$address: ten guesses reach the website, and no more", substr_count($tried, 'guess-') === 10, $tried);
+    $check("$address: the right password gets whoever guesses nothing after that", strpos($got[1], 'Hello') === false && preg_grep('~^(?:Set-Cookie: session=|Location: /account)~i', $got[2]) === [], $got);
+    @unlink(sys_get_temp_dir() . '/tried');
+    $in = 0;
+    foreach (range(1, 30) as $person) {
+        $password = $person % 3 === 0 ? "mistyped-$person" : 'right';
+        $in += strpos($ask("203.0.113.9$nth", $address, $form + $browser, 'POST', "email=person-$person&password=$password")[1], 'Hello') === false ? 0 : 1;
+    }
+    $check("$address: an office with one browser signs in as ever", $in === 20, (string) $in);
+}
 
 $got = $ask('203.0.113.9', '/api/customers', ['X-Decoy-Inner' => str_repeat('0a', 16)]);
 $check('whoever makes up the name of a question is no question', $got[0] === 401 && !$people($got), $got);

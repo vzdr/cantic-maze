@@ -329,9 +329,9 @@ final class Leaks
     }
 
     /** Whether an answer of this kind is looked at before it goes out: one that is no page and no stream, and can be read. */
-    public static function isLookedThrough(string $type): bool
+    public static function isLookedThrough(string $type, bool $ofPages = false): bool
     {
-        return !self::isPage($type) && !self::isStream($type) && (trim($type) === '' || self::isText($type));
+        return ($ofPages || !self::isPage($type)) && !self::isStream($type) && (trim($type) === '' || self::isText($type));
     }
 
     /**

@@ -1,16 +1,21 @@
 {
   "name": "@cantic/maze",
-  "version": "0.11.0",
-  "description": "Shuts whoever hunts your website for a way in out of it, without telling them, and leads them into a maze of fakes. Visitors never notice.",
+  "version": "0.13.0",
+  "description": "Logs attackers out of your website without telling them. For Next.js, Express, Cloudflare Workers and any other Node server. Your visitors notice nothing.",
   "keywords": [
     "security",
+    "firewall",
+    "waf",
+    "bot-protection",
+    "bot-detection",
+    "intrusion-detection",
+    "ai-agents",
     "deception",
     "honeypot",
-    "ai-agents",
-    "nextjs",
+    "middleware",
     "express",
-    "cloudflare-workers",
-    "middleware"
+    "nextjs",
+    "cloudflare-workers"
   ],
   "homepage": "https://maze.cantic.ai",
   "repository": {

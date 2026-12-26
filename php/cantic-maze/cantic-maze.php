@@ -3,7 +3,7 @@
  * Plugin Name:       Cantic Maze
  * Plugin URI:        https://maze.cantic.ai
  * Description:       Whatever hunts your website for a way in is shut out of it, without being told. Your visitors never notice. It works from the moment you activate it, with nothing to set up.
- * Version:           0.11.0
+ * Version:           0.13.0
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Author:            Cantic
@@ -36,7 +36,7 @@ if (defined('CANTIC_MAZE')) {
             echo '<div class="notice notice-warning"><p>' . esc_html__('Cantic Maze is not at work: some of its files are missing or were cut short. Install it once more. Your settings are kept.', 'cantic-maze') . '</p></div>';
         });
     };
-    $parts = ['Rules', 'Signs', 'Reading', 'Sent', 'Visitors', 'Whose', 'Leaks', 'Held', 'Store', 'Scales', 'View', 'Inert', 'Beside', 'Given', 'Maze', 'Input', 'Later', 'Look', 'Outgoing', 'Site', 'WordPress'];
+    $parts = ['Rules', 'Signs', 'Reading', 'Sent', 'Visitors', 'Whose', 'Leaks', 'Held', 'Store', 'Scales', 'View', 'Inert', 'Beside', 'Given', 'Logins', 'Marks', 'Signed', 'Maze', 'Input', 'Later', 'Look', 'Outgoing', 'Site', 'WordPress'];
     foreach ($parts as $part) {
         if (!is_file(__DIR__ . "/lib/$part.php")) {
             // Somebody is just copying the files here, or some were lost on the way.

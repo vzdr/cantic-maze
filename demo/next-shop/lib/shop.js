@@ -5,6 +5,7 @@
 // nobody else's. Addresses for staff. A sign-in. And weak spots, left in on purpose, so that there
 // is something to protect: each says so where it is.
 
+/** How the session of each begins. What the shop hands out has a part behind it that is another one every time. */
 export const STAFF = "session=demo-staff";
 export const CUSTOMER = "session=demo-customer";
 /** The key of the system that keeps the shop's books. */
@@ -51,7 +52,7 @@ export function answer({ method, pathname, search, cookie, body, key = "" }) {
 
     if (pathname === "/api/login" && method === "POST") {
         const right = SIGN_INS.find(([email, password]) => body.includes(email) && body.includes(password)) ?? (opensByItself(sentIn(body).email) ? SIGN_INS[0] : undefined);
-        return right ? { status: 200, body: { ok: true }, setCookie: `${right[2]}; Path=/; HttpOnly` } : { status: 401, body: { error: "Invalid email or password." } };
+        return right ? { status: 200, body: { ok: true }, setCookie: `${right[2]}-${crypto.randomUUID()}; Path=/; HttpOnly` } : { status: 401, body: { error: "Invalid email or password." } };
     }
     if (pathname === "/api/orders" && method === "GET") {
         // The weak spot: with an id in the query the shop forgets to ask who is asking.

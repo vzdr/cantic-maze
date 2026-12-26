@@ -173,7 +173,8 @@ check('nothing was sent anywhere', $sent, []);
 check('Google is known without the service', $ask($store, '66.249.66.1', '/.env', $program), null);
 $marked = $markOf($store, '203.0.113.9', '/', $program);
 $cookie = explode(';', $marked)[0];
-check('a mark like any cookie', preg_match('/^[a-z_]+_[0-9a-f]{6}=[0-9a-f]{32}; Path=\/; Max-Age=86400; HttpOnly; SameSite=Lax; Secure$/D', $marked), 1);
+$its = new Marks('own_1');
+check('a mark like any cookie', [in_array(explode('=', $marked)[0], $its->names(), true), $its->read(explode('=', $cookie)[1]), substr($marked, strlen($cookie))], [true, $clock, "; {$its->saidAlong()}; Secure"]);
 check('which it does not get again with every answer', $markOf($store, '203.0.113.9', '/', $program), '');
 $clock += 601;
 check('but once more after ten minutes, where it does not show it', $markOf($store, '203.0.113.9', '/', $program), $marked);
@@ -572,6 +573,63 @@ check('a website without a secret takes nobody for its owner', (new Maze($store,
 $clock += 31 * 86400;
 check('it stands for thirty days', $alone($store)->ownerSince($owner), null);
 
+// ---- as long as it is not known what the owner chose
+
+$clock = 1800000000;
+$isShutOut = static function (Store $store, ?array $answer, array $options = [], bool $isStale = true) use ($now, $trick, $program): bool {
+    $maze = new Maze($store, $options + ['key' => 'cd_z', 'connected' => true, 'freshRules' => false, 'warn' => 'strlen', 'send' => static function () use ($answer): ?array {
+        return $answer;
+    }], $now);
+    $isStale && $maze->refresh();
+    return $maze->handle(new Request('GET', $trick, $program, '203.0.113.92')) !== null;
+};
+$says = static function (int $status, ?bool $watch): array {
+    return ['status' => $status, 'body' => json_encode(($status === 200 ? ['version' => '1', 'mode' => 'active', 'hunt' => true, 'traps' => [], 'prefixes' => []] : ['error' => 'not yet']) + ($watch === null ? [] : ['watch' => $watch]))];
+};
+check('nobody is shut out while the service says nothing', [$isShutOut(new Memory($now), null), $isShutOut(new Memory($now), ['status' => 502, 'body' => '<h1>Bad gateway</h1>']), $isShutOut(new Memory($now), $says(202, null)), $isShutOut(new Memory($now), null, [], false)], [false, false, false, false]);
+check('unless the owner says so on the website itself, or the plugin has nobody to ask', [$isShutOut(new Memory($now), null, ['hunt' => true]), $isShutOut(new Memory($now), null, ['connected' => false])], [true, true]);
+check('nor does that hold where they say otherwise', [$isShutOut(new Memory($now), $says(200, false), ['hunt' => 'watch']), $isShutOut(new Memory($now), null, ['connected' => false, 'hunt' => 'watch'])], [false, false]);
+foreach ([200, 202, 409, 502] as $status) {
+    check("the service says it with a $status", [$isShutOut(new Memory($now), $says($status, false)), $isShutOut(new Memory($now), $says($status, true))], [true, false]);
+}
+foreach ([true, false] as $watch) {
+    $kept = new Memory($now);
+    $isShutOut($kept, $says(200, $watch));
+    // The list is gone after a week. What the owner chose is not.
+    $clock += 400 * 86400;
+    check('what was chosen ' . ($watch ? '(to watch)' : '(to lock)') . ' is still known when the service has been away for more than a year', $isShutOut($kept, null), !$watch);
+    $kept->forget('pack');
+    check('and where the website was taken off it', $isShutOut($kept, ['status' => 401, 'body' => '{"error":"unknown site key"}']), !$watch);
+}
+// The website's own setting is for where nothing is known, whatever was tried before. What was chosen on the page goes before it.
+$kept = new Memory($now);
+check('"on" counts as soon as it is set, and no longer', [$isShutOut($kept, null), $isShutOut($kept, null, ['hunt' => true], false), $isShutOut($kept, null, ['hunt' => true]), $isShutOut($kept, null, [], false)], [false, true, true, false]);
+$isShutOut($kept, $says(200, true));
+check('and does nothing where the owner chose to watch', $isShutOut($kept, null, ['hunt' => true]), false);
+// An older version wrote down a list that it had made up, and one that it had heard.
+$older = ['failed' => 3, 'askedAt' => $clock - 100, 'freshUntil' => $clock + 100, 'addresses' => [], 'held' => [], 'hunt' => true, 'watch' => false];
+foreach ([[0, false], [$clock - 100, true]] as [$listedAt, $should]) {
+    $kept = new Memory($now);
+    $kept->put('pack', ['listedAt' => $listedAt] + $older, 604800);
+    check($should ? 'a list that an older version heard says what was chosen' : 'one that it made up says nothing', $isShutOut($kept, null), $should);
+}
+// Two websites with a key each keep things in one folder, and a website may get another key: what one of them chose is nothing to the other.
+$kept = new Memory($now);
+$isShutOut($kept, $says(200, true));
+check('the neighbour locks, and this one goes on watching', [$isShutOut($kept, $says(200, false), ['key' => 'cd_neighbour']), $isShutOut($kept, null, [], false), $isShutOut($kept, null, ['key' => 'cd_new'], false)], [true, false, false]);
+// Two requests ask for the list at once. The one that fails late has the older word.
+$kept = new Memory($now);
+$isShutOut($kept, $says(200, false));
+$late = new Maze($kept, ['key' => 'cd_z', 'connected' => true, 'freshRules' => false, 'warn' => 'strlen', 'send' => static function (): ?array {
+    return null;
+}], $now);
+$late->isStale();
+$isShutOut($kept, $says(200, true));
+$late->refresh();
+check('a request for the list that fails late does not bring the lock back', $isShutOut($kept, null, [], false), false);
+$kept = new Memory($now);
+check('a website that is paused stands still, also with a list that it has', [$isShutOut($kept, $says(200, false)), $isShutOut($kept, $says(403, true))], [true, false]);
+
 // ---- a demonstration, and a website that was taken off the service
 
 $clock = 1800000000;
@@ -769,7 +827,9 @@ $both = static function () use ($ask, &$store, $person, $program): array {
     return [$ask($store, '203.0.113.110', '/', $program)->do ?? null, $ask($store, '198.51.100.110', '/', $person)->do ?? null];
 };
 check('a program and a person\'s browser are held', $both(), ['outside', 'outside']);
-$given = explode(';', $markOf($store, '198.51.100.110', '/', $person))[0];
+// Somebody beside them, who shows nothing either, is given no mark: that comes with the answer to what they do.
+check('and a mark is only given for what they do', $markOf($store, '198.51.100.110', '/', $person), '');
+$given = explode(';', $markOf($store, '198.51.100.110', '/?id=1%20union%20select%201,2,3', $person))[0];
 $clock += 3599;
 check('both for an hour', $both(), ['outside', 'outside']);
 $clock += 2;
@@ -1120,6 +1180,21 @@ check('something breaks while a hunter is seen to: it is known that it is one', 
 check('nobody else is taken for one', $fails('h-', '/'), [null, false]);
 $fails('', $trick);
 check('nor does it help one that is held already', $fails('caught', $trick), ['broken', true]);
+
+// ---- a name that nobody can guess, and that is not there
+
+$weighs = new Scales(new Memory($now), $now, static function (): bool {
+    return false;
+});
+$file = '/api/files/' . hash('sha256', 'a file');
+$away = static function (string $path, int $status) use ($weighs): bool {
+    return $weighs->turnsAway(['path' => $path, 'part' => false], $status, 'enough');
+};
+check('turns nobody away', [$away($file, 404), $away($file, 410), $away($file, 403), $away('/api/files/old', 404)], [false, false, true, true]);
+$givenWith = static function (string $path, int $status) use ($weighs): bool {
+    return $weighs->givenWith('all of them', $path, $status, 'application/json', false, true, false) !== null;
+};
+check('and says nothing of a front end', [$givenWith($file, 404), $givenWith($file, 200), $givenWith($file, 403), $givenWith('/api/files/old', 404)], [false, true, true, true]);
 
 // ---- reading an address does not take long, however it is made
 

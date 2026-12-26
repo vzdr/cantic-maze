@@ -527,25 +527,13 @@ describe("while the maze service does not answer", () => {
     const soon = <T>(answer: Promise<T>) => Promise.race([answer.then(() => "at once"), later(500).then(() => "waiting")]);
 
     it("no visitor waits for it, however long that goes on: not for a page of a website on Cloudflare either", async () => {
-        const [here, clock] = [globalThis as { HTMLRewriter?: unknown }, { at: Date.now() }];
-        here.HTMLRewriter = class {
-            on() {
-                return this;
-            }
-            transform(page: Response) {
-                return page;
-            }
-        };
-        try {
-            const worker = withMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: silent, now: () => clock.at, origin: async () => new Response("<body>shop</body>", { headers: { "content-type": "text/html" } }), ...quiet });
-            const page = (from: string) => worker.fetch(visit("/", { ...BROWSER, "cf-connecting-ip": from }), {});
-            expect(await soon(page("198.51.100.1")), "the first page").toBe("at once");
-            await later(1600);
-            clock.at += 60_000;
-            expect(await soon(page("198.51.100.2")), "a page a minute later").toBe("at once");
-        } finally {
-            delete here.HTMLRewriter;
-        }
+        const clock = { at: Date.now() };
+        const worker = withMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: silent, now: () => clock.at, origin: async () => new Response("<body>shop</body>", { headers: { "content-type": "text/html" } }), ...quiet });
+        const page = (from: string) => worker.fetch(visit("/", { ...BROWSER, "cf-connecting-ip": from }), {});
+        expect(await soon(page("198.51.100.1")), "the first page").toBe("at once");
+        await later(1600);
+        clock.at += 60_000;
+        expect(await soon(page("198.51.100.2")), "a page a minute later").toBe("at once");
     });
 
     it("nor does the website's own server, once it is known that nobody answers there", async () => {

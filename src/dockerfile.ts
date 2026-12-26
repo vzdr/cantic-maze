@@ -12,6 +12,7 @@
 //
 // Only what can be read with certainty is changed, and it can be taken out again to the letter. Everything else is said to the owner instead (whyNot).
 
+import { withWord } from "./keys.js";
 import { portIn, serverOf } from "./ports.js";
 import { type Folder, type Not, type Start, startOf, websiteIn, wordsIn } from "./starts.js";
 
@@ -20,9 +21,9 @@ export const PROGRAM = "/maze/cantic-maze";
 /** The line that brings it along, whatever version. */
 const BROUGHT = /^COPY --from=ghcr\.io\/vzdr\/cantic-maze:\S+ \/maze \/maze\r?\n/m;
 /** What stands before the words that start the website, as a list has it, as a line does, and as a list with a line for each. Whoever tidies a file up may have moved it a little. */
-const IN_A_LIST = /"\/maze\/cantic-maze"\s*,\s*"cs_[0-9a-f]{32}"\s*,\s*(?:"--(?:port|when)"\s*,\s*"(?:[^"\\]|\\.)*"\s*,\s*)*"--"\s*,\s*/;
-const IN_A_LINE = /\/maze\/cantic-maze\s+cs_[0-9a-f]{32}\s+(?:--port\s+\S+\s+)?--\s+/;
-const ON_LINES = /^([ \t]*)- ["']?\/maze\/cantic-maze["']?\r?\n\1- ["']?cs_[0-9a-f]{32}["']?\r?\n(?:\1- ["']?--port["']?\r?\n\1- \S+\r?\n)?\1- ["']?--["']?\r?\n/m;
+const IN_A_LIST = /"\/maze\/cantic-maze"\s*,\s*"cs_(?:[0-9a-f]{32}|alone(?::(?:[^"\\]|\\.)*)?)"\s*,\s*(?:"--(?:port|when)"\s*,\s*"(?:[^"\\]|\\.)*"\s*,\s*)*"--"\s*,\s*/;
+const IN_A_LINE = /\/maze\/cantic-maze\s+cs_(?:[0-9a-f]{32}|alone(?::\S*)?)\s+(?:--port\s+\S+\s+)?--\s+/;
+const ON_LINES = /^([ \t]*)- ["']?\/maze\/cantic-maze["']?\r?\n\1- ["']?cs_(?:[0-9a-f]{32}|alone(?::[^"'\s]*)?)["']?\r?\n(?:\1- ["']?--port["']?\r?\n\1- \S+\r?\n)?\1- ["']?--["']?\r?\n/m;
 
 interface Instruction {
     word: string;
@@ -201,7 +202,7 @@ export const isIn = (text: string): boolean => [BROUGHT, IN_A_LIST, IN_A_LINE, O
 export const takenOut = (text: string): string => all(text, () => "");
 
 /** The same with a newer version, and with a number that may be another one. */
-export const renewedIn = (text: string, number: string, version: string): string => all(text, (was) => was.replace(BROUGHT, bring(version)).replace(/cs_[0-9a-f]{32}/, number));
+export const renewedIn = (text: string, number: string, version: string): string => all(text, (was) => withWord(was.replace(BROUGHT, bring(version)), number));
 
 /** Everything of it in a file made something else, however often it is in there. */
 const all = (text: string, anew: (was: string) => string): string => [BROUGHT, IN_A_LIST, IN_A_LINE, ON_LINES].reduce((said, one) => said.replace(new RegExp(one.source, `g${one.flags}`), anew), text);

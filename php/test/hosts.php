@@ -12,7 +12,7 @@ $check = static function (string $what, bool $right, $shown = '') use (&$failed)
     $failed += $right ? 0 : 1;
 };
 $copy = static function (string $from, string $to) use (&$copy): void {
-    mkdir($to, 0755, true);
+    is_dir($to) || mkdir($to, 0755, true);
     foreach (array_diff(scandir($from) ?: [], ['.', '..']) as $entry) {
         is_dir("$from/$entry") ? $copy("$from/$entry", "$to/$entry") : copy("$from/$entry", "$to/$entry");
     }
@@ -112,7 +112,7 @@ $check('wherever a file was cut short, a visitor sees nothing of it', $wrong ===
 // PHP without its sessions, as some small ones are.
 [$ask, $at] = $website('sessionless', static function (): array {
     return ['disable_functions' => 'session_status,session_write_close,session_start'];
-}, ['CANTIC_SITE_KEY' => 'cd_nobody', 'CANTIC_ENDPOINT' => 'http://127.0.0.1:9', 'CANTIC_FOLDER' => "$work/kept-sessionless"]);
+}, ['CANTIC_SITE_KEY' => 'cd_nobody', 'CANTIC_ENDPOINT' => 'http://127.0.0.1:9', 'CANTIC_HUNT' => 'on', 'CANTIC_FOLDER' => "$work/kept-sessionless"]);
 $check('a PHP without sessions: a page as it is, and what hunts is shut out', $isPage($ask('198.51.100.7', '/')) && $isHeld($ask), $ask('198.51.100.7', '/'));
 $check('and what is left to do at the end is done: the service is asked for its list', is_file("$work/kept-sessionless/pack.php"), glob("$work/kept-sessionless/*"));
 $check('nor does its log complain', preg_match('/Warning|Notice|Deprecated|Fatal/', (string) file_get_contents("$at/log")) !== 1, (string) file_get_contents("$at/log"));
@@ -125,6 +125,26 @@ $isWatched = !$isHeld($ask) && $isPage($ask('203.0.113.9', '/'));
 $check('a setting with quotation marks around it is that setting all the same', $isWatched && is_file("$work/kept-quoted/pack.php") && !is_file("$work/kept-quoted/own.php"), glob("$work/kept-quoted/*"));
 $sends = preg_grep('/Cantic Maze sends GET/', file("$at/log") ?: []);
 $check('the service is told that nobody is held here, and that is written down like everything that is sent', $sends !== [] && substr_count(implode('', $sends), 'x-decoy-set: watch)') === count($sends), $sends);
+
+// Nobody can be asked what the owner chose, and they said nothing here: they may have chosen to only watch.
+foreach (['nothing' => [], 'a word that nobody knows' => ['CANTIC_HUNT' => 'observe']] as $what => $set) {
+    [$ask, $at] = $website('unknown-' . strlen($what), static function (): array {
+        return [];
+    }, $set + ['CANTIC_SITE_KEY' => 'cd_nobody', 'CANTIC_ENDPOINT' => 'http://127.0.0.1:9', 'CANTIC_FOLDER' => "$work/kept-unknown-" . strlen($what)]);
+    $check("nobody is shut out while the service cannot be asked, and $what is set", !$isHeld($ask) && $isPage($ask('203.0.113.9', '/')), $ask('203.0.113.9', '/'));
+    $check('its log says that of a word it does not know, once', substr_count((string) file_get_contents("$at/log"), 'CANTIC_HUNT is set to "observe", which it does not know') === count($set));
+}
+// One copy of the plugin for two websites of a server, with a key each: each has a folder of its own. And a list may have each entry in quotation marks.
+$folders = [];
+foreach (['cd_first', 'cd_second'] as $key) {
+    [$ask] = $website('shared', static function () use ($key): array {
+        return [];
+    }, ['CANTIC_SITE_KEY' => $key, 'CANTIC_ENDPOINT' => 'http://127.0.0.1:9', 'CANTIC_HUNT' => 'lock', 'CANTIC_NEVER' => '"/api/", "/account"', 'TMPDIR' => $work]);
+    $ask('198.51.100.7', '/');
+    $folders[] = count(glob("$work/cantic-maze-*/pack.php"));
+    $check("what stands in quotation marks one by one is left alone as well ($key)", $isHeld($ask) === false && $ask('203.0.113.9', '/api/customers')[0] === 200 && $ask('203.0.113.9', '/')[1] !== '', $ask('203.0.113.9', '/api/customers'));
+}
+$check('two websites with one copy of the plugin keep what they know apart', $folders[1] === $folders[0] + 1, $folders);
 
 // Where all of it comes from this machine: a server in front keeps to itself who asks, or the website's own programs do.
 [$ask, $at] = $website('hidden', static function (): array {
@@ -139,7 +159,7 @@ $check('and nobody is held for one', json_decode($got[0][1], true)['get'] === ['
 // What many a host forbids, by a list that goes round. The website cannot be asked anything beside a request there.
 [$ask, $at] = $website('strict', static function (): array {
     return ['disable_functions' => 'exec,passthru,shell_exec,system,proc_open,popen,curl_exec,curl_multi_exec,parse_ini_file,show_source,ini_set,set_time_limit,php_uname,getmyuid,getmypid,phpinfo,dl,symlink,link,stream_wrapper_unregister,stream_wrapper_register,stream_wrapper_restore'];
-}, ['CANTIC_SITE_KEY' => 'cd_nobody', 'CANTIC_ENDPOINT' => 'http://127.0.0.1:9', 'CANTIC_FOLDER' => "$work/kept-strict", 'PHP_CLI_SERVER_WORKERS' => '4']);
+}, ['CANTIC_SITE_KEY' => 'cd_nobody', 'CANTIC_ENDPOINT' => 'http://127.0.0.1:9', 'CANTIC_HUNT' => 'on', 'CANTIC_FOLDER' => "$work/kept-strict", 'PHP_CLI_SERVER_WORKERS' => '4']);
 $check('a host that forbids what many forbid: a page as it is, and what hunts is shut out', $isPage($ask('198.51.100.7', '/')) && $isHeld($ask), $ask('198.51.100.7', '/'));
 $got = $ask('203.0.113.9', '/seen?a=1', "Cookie: session=1\r\nAuthorization: Bearer x\r\n");
 $check('and the website sees a stranger, as far as PHP lets anybody', $got[0] === 200 && (json_decode($got[1], true)['cookie'] ?? null) === [] && json_decode($got[1], true)['said'] === [], $got);

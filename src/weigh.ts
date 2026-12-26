@@ -25,7 +25,7 @@
 // morning for what was taken away last year. The first to come by then look like somebody who guesses. Once others are told the same,
 // it is known that it was the website's doing, and whoever was held for it is let go.
 
-import { isApi, isNamedByItself, isSignIn, shapeOf, shelfOf, type Sign } from "./hunt.js";
+import { isApi, isNamedByDigest, isNamedByItself, isSignIn, shapeOf, shelfOf, type Sign } from "./hunt.js";
 import { type Enough, rules } from "./rules.js";
 import { createCommon, remember } from "./small.js";
 
@@ -42,6 +42,8 @@ export interface Asked {
     /** What stands for the sign-in or the key that it showed, however it did, and for whose it says it is where each request is signed anew. */
     mark?: number;
     guess?: number;
+    /** What stands for each thing that it showed by which the website may know who it is from (logins.ts). */
+    beside?: () => number[];
     /** Whether it is an app's, or a browser's: not something that somebody runs by hand, and no name with a password. A mobile network has thousands of telephones behind one address. */
     isAnApps?: boolean;
     /** Whether that is a system's own, for all that is known: nobody signed in from there a moment ago with a name and a password. */
@@ -53,6 +55,13 @@ export interface Asked {
     /** Something that stands for the sign-in it carried, if it carried one: the same for the same sign-in. And the same for the name and the password that were tried, where somebody signs in. */
     signIn?: number;
     tried?: number;
+    /** Whether a password was typed for it at an address that has to do with signing in, and what stands for the name that it was typed for: "" where none was said. */
+    signsIn?: boolean;
+    named?: string;
+    /** Whether whoever asks was given a page here lately. */
+    readsPages?: boolean;
+    /** Whether this is counted of one visitor, and not of all that are taken together at an address. */
+    isOnes?: boolean;
     /** Whether a program just like it was hunting here a while ago: then far less is enough. */
     suspect?: boolean;
     /** Whether a page only shows it: a picture, a script, a style. */
@@ -129,6 +138,8 @@ interface Tally {
     rejected: Map<string, number>;
     /** The different sign-ins that were wrong, by what stands for each, with when. */
     signIns: Map<number, number>;
+    /** The same by the name that each was typed for. */
+    triedFor: Map<string, Map<string, number>>;
     /** The different sign-ins it showed that the website did not know, by what stands for each. */
     unknown: Map<number, number>;
     /** The same of browsers and apps, whose sign-ins run out, all of them at once where a website forgets them. */
@@ -140,12 +151,15 @@ interface Tally {
     /** Addresses it was given what it asked for at, and by address the records it was given there. */
     served: Map<string, number>;
     given: Map<string, Map<string, number>>;
+    /** The same where it is counted how many it may be given, and only of those that it was handed: whoever has one already is told that nothing is new. */
+    handed: Map<string, Map<string, number>>;
     /** Sign-ins that were right. */
     signedIn: number[];
     /** Pages asked for, whatever the answer: how far it roams. */
     pages: Map<string, number>;
     /** The sign-ins and keys that were shown with what was turned away. */
     shown: Set<number>;
+    beside: Set<number>;
     /** Answers in a row with nothing in them. */
     clean: number;
     aloneUntil: number;
@@ -166,16 +180,23 @@ export interface Scales {
     unproven(visitor: string): boolean;
     /** The addresses a visitor was given something at lately. */
     servedAt(visitor: string): string[];
+    /** Which records it was handed at one of them lately, where that is counted (Asked.mostGiven). */
+    handedAt(visitor: string, address: string): string[];
     /** Asks, of the latest sign that a visitor's answers added up to, whether they still would by what is known now. Null where nothing can change that. */
     stillAddsUp(visitor: string): (() => boolean) | null;
     /** Whether an answer turned its visitor away, and not as the website turns everybody away there. */
     turnsAway(asked: Asked, status: number): boolean;
     /** The sign-ins and keys that a visitor showed with what it was refused. 0 stands for none. */
     shownBy(visitor: string): number[];
+    /** What else they showed with it (Asked.beside). */
+    besideOf(visitor: string): number[];
     forget(visitor: string): void;
     /** Forgets what was counted of everybody. */
     clear(): void;
 }
+
+/** Whether nothing is there under a name that nobody can guess. */
+const isGuessedAtNothing = (pathname: string, status: number): boolean => (status === 404 || status === 410) && isNamedByDigest(pathname);
 
 /** Where so much of what was not there is there after all, for somebody else, the website had a bad moment. Whoever guesses is right once in a while. */
 const A_BAD_MOMENT = 3 / 4;
@@ -194,7 +215,7 @@ export function createScales(now: () => number, whose: "enough" | "people" = "en
     function tallyOf(visitor: string): Tally {
         let tally = tallies.get(visitor);
         if (tally === undefined) {
-            tally = { missing: new Map(), missingPages: new Map(), refused: new Map(), rejected: new Map(), signIns: new Map(), unknown: new Map(), runOut: new Map(), records: new Map(), lookedUp: new Map(), served: new Map(), given: new Map(), signedIn: [], pages: new Map(), shown: new Set(), clean: 0, aloneUntil: 0 };
+            tally = { missing: new Map(), missingPages: new Map(), refused: new Map(), rejected: new Map(), signIns: new Map(), triedFor: new Map(), unknown: new Map(), runOut: new Map(), records: new Map(), lookedUp: new Map(), served: new Map(), given: new Map(), handed: new Map(), signedIn: [], pages: new Map(), shown: new Set(), beside: new Set(), clean: 0, aloneUntil: 0 };
             remember(tallies, visitor, tally, MOST_VISITORS);
         }
         return tally;
@@ -234,7 +255,7 @@ export function createScales(now: () => number, whose: "enough" | "people" = "en
             }
         }
         tally.signedIn = tally.signedIn.filter((when) => !old(when));
-        for (const byAddress of [tally.records, tally.lookedUp, tally.given]) {
+        for (const byAddress of [tally.records, tally.lookedUp, tally.given, tally.handed, tally.triedFor]) {
             for (const [address, records] of byAddress) {
                 for (const [record, when] of records) {
                     if (old(when)) {
@@ -249,7 +270,7 @@ export function createScales(now: () => number, whose: "enough" | "people" = "en
     }
 
     /** What is in a tally, leaving out every address that has since turned out to be ordinary. because is told what it goes by, where that may turn out to be ordinary later. */
-    function verdict(tally: Tally, { hasKey = false, suspect = false, mostGiven = Number.POSITIVE_INFINITY, walked = 0, pathname }: Asked, isGiven: boolean, because: (things: string[], least: number, mayBeThere?: boolean) => void): Sign | null {
+    function verdict(tally: Tally, { hasKey = false, suspect = false, mostGiven = Number.POSITIVE_INFINITY, walked = 0, pathname, isOnes = false, isAnApps, readsPages = false }: Asked, isGiven: boolean, because: (things: string[], least: number, mayBeThere?: boolean) => void): Sign | null {
         /** How much is enough: for something that looks like a hunter of a while ago, a third. */
         const usual = rules()[whose];
         const enough = (of: keyof Enough) => (suspect ? Math.max(2, Math.ceil(usual[of] / 3)) : usual[of]);
@@ -271,8 +292,21 @@ export function createScales(now: () => number, whose: "enough" | "people" = "en
         if ((tally.signIns.size + tally.unknown.size >= enough("signIns") || tally.runOut.size >= RUN_OUT_AT_ONCE) && tally.signedIn.length === 0 && served <= 1) {
             return "sign-in";
         }
+        // Whatever else somebody is given, they guess all the same. Only a front end on a server of the website's own passes on what its visitors type, and one that guesses may be among
+        // them: that is a program that is given data here, and never a page.
+        if (isOnes && !(whose === "enough" && served > 1 && !readsPages)) {
+            const passwords = [...tally.triedFor].map(([name, tried]) => ({ name, count: tried.size }));
+            // So many for one name are nobody's who knows theirs. That another sign-in was right says nothing: whoever guesses may have a name of their own here.
+            if (passwords.some(({ name, count }) => name !== "" && count >= enough("signIns"))) {
+                return "sign-in";
+            }
+            // One for each of many names: that goes for what somebody runs by hand. Where a website knows nobody for a while, a whole office of people is told that all of theirs are wrong.
+            if (isAnApps === false && tally.signedIn.length === 0 && passwords.reduce((all, { count }) => all + count, 0) >= enough("signIns")) {
+                return "sign-in";
+            }
+        }
         // What works every time is a walk all the same, where every record is another person's.
-        if (isGiven && Math.max(walked, tally.given.get(shapeOf(pathname).shape)?.size ?? 0) >= mostGiven) {
+        if (isGiven && Math.max(walked, tally.handed.get(shapeOf(pathname).shape)?.size ?? 0) >= mostGiven) {
             return "harvest";
         }
         for (const [address, records] of tally.records) {
@@ -321,8 +355,9 @@ export function createScales(now: () => number, whose: "enough" | "people" = "en
         // Fifty pictures that are not there are one address that has none.
         const record = asked.part === true ? "" : number;
         const address = asked.part === true ? shape : asked.pathname;
-        const signingIn = method === "POST" && isSignIn(asked.pathname);
-        let counted = true;
+        const signingIn = method === "POST" && (asked.signsIn === true || isSignIn(asked.pathname));
+        /** Whether it counts against its visitor, or for them. Null is for neither. */
+        let counted: boolean | null = true;
 
         if (!asked.bare && tally.refused.get(shape)?.bare === true) {
             // It came back with a sign-in, as it was told to.
@@ -332,6 +367,14 @@ export function createScales(now: () => number, whose: "enough" | "people" = "en
         if (signingIn && SIGN_IN_WRONG.has(status)) {
             // Where nobody could see what was tried, each is another one.
             remember(tally.signIns, asked.tried ?? -++unread, at, MOST_OF_A_KIND);
+            if (asked.tried !== undefined && asked.named !== undefined) {
+                const passwords = tally.triedFor.get(asked.named) ?? new Map<string, number>();
+                remember(passwords, `${asked.tried}`, at, MOST_OF_A_KIND);
+                remember(tally.triedFor, asked.named, passwords, MOST_OF_A_KIND);
+            }
+        } else if (isGuessedAtNothing(asked.pathname, status)) {
+            // Whoever sends the layers of a program, or keeps what was built, asks whether each is there already. Nobody guesses such a name, and nobody gains anything by having it wrong.
+            counted = null;
         } else if ((status === 404 || status === 410) && (asked.isProven === true || (record === "" ? asked.isOnAShelf === true || isBesideItsOwn(tally, asked.pathname) : asked.bare && !reads))) {
             // A front end on a server of its own, say: it asks for whatever its visitors ask it for, dead links and all, and every scanner is one of them. And an article
             // that is gone is no address that somebody tries. What is only sent to a thing that is not there tells its sender nothing: a box of machines sends what each of them
@@ -384,10 +427,10 @@ export function createScales(now: () => number, whose: "enough" | "people" = "en
                     tally.signedIn = tally.signedIn.slice(-2 * rules()[whose].signIns);
                 } else {
                     remember(tally.served, shape, at, MOST_OF_A_KIND);
-                    if (record !== "") {
-                        const given = tally.given.get(shape) ?? new Map<string, number>();
-                        remember(given, record, at, MOST_OF_A_KIND);
-                        remember(tally.given, shape, given, MOST_OF_A_KIND);
+                    for (const kept of record === "" ? [] : asked.mostGiven !== undefined && status < 300 ? [tally.given, tally.handed] : [tally.given]) {
+                        const records = kept.get(shape) ?? new Map<string, number>();
+                        remember(records, record, at, MOST_OF_A_KIND);
+                        remember(kept, shape, records, MOST_OF_A_KIND);
                     }
                 }
             }
@@ -404,10 +447,11 @@ export function createScales(now: () => number, whose: "enough" | "people" = "en
             if (tally.shown.size < MOST_OF_A_KIND) {
                 tally.shown.add(asked.mark ?? 0);
             }
+            (asked.beside?.() ?? []).slice(0, Math.max(0, MOST_OF_A_KIND - tally.beside.size)).forEach((one) => tally.beside.add(one));
             // One that is refused something again is worth watching again.
             tally.clean = 0;
             tally.aloneUntil = 0;
-        } else if (++tally.clean >= CLEAN_ENOUGH) {
+        } else if (counted === false && ++tally.clean >= CLEAN_ENOUGH) {
             tally.clean = 0;
             tally.aloneUntil = at + LEFT_ALONE_MS;
         }
@@ -447,10 +491,11 @@ export function createScales(now: () => number, whose: "enough" | "people" = "en
 
     function turnsAway(asked: Asked, status: number): boolean {
         const { shape } = shapeOf(asked.pathname);
-        return status >= 400 && status < 500 && ![`missing ${asked.part === true ? shape : asked.pathname}`, `missing ${shape}`, `refused ${shape}`].some(isOrdinary);
+        return status >= 400 && status < 500 && !isGuessedAtNothing(asked.pathname, status) && ![`missing ${asked.part === true ? shape : asked.pathname}`, `missing ${shape}`, `refused ${shape}`].some(isOrdinary);
     }
 
     const shownBy = (visitor: string): number[] => [...(tallies.get(visitor)?.shown ?? [])];
+    const besideOf = (visitor: string): number[] => [...(tallies.get(visitor)?.beside ?? [])];
 
     function forget(visitor: string) {
         tallies.delete(visitor);
@@ -460,6 +505,7 @@ export function createScales(now: () => number, whose: "enough" | "people" = "en
     const stillAddsUp = (visitor: string): (() => boolean) | null => grounds.get(visitor) ?? null;
 
     const servedAt = (visitor: string): string[] => [...(tallies.get(visitor)?.served.keys() ?? [])];
+    const handedAt = (visitor: string, address: string): string[] => [...(tallies.get(visitor)?.handed.get(address) ?? [])].filter(([, when]) => now() - when <= WINDOW_MS).map(([record]) => record);
 
-    return { answered, roams, knows, unproven, servedAt, stillAddsUp, turnsAway, shownBy, forget, clear: () => [tallies, grounds].forEach((kept) => kept.clear()) };
+    return { answered, roams, knows, unproven, servedAt, handedAt, stillAddsUp, turnsAway, shownBy, besideOf, forget, clear: () => [tallies, grounds].forEach((kept) => kept.clear()) };
 }

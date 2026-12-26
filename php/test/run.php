@@ -17,7 +17,7 @@ set_error_handler(static function ($level, $said, $file, $line) {
     return false;
 });
 $root = dirname(__DIR__) . '/cantic-maze';
-foreach (['Rules', 'Signs', 'Reading', 'Sent', 'Visitors', 'Whose', 'Leaks', 'Held', 'Store', 'Scales', 'View', 'Inert', 'Beside', 'Given', 'Maze', 'Input', 'Later', 'Look', 'Outgoing', 'Site'] as $part) {
+foreach (['Rules', 'Signs', 'Reading', 'Sent', 'Visitors', 'Whose', 'Leaks', 'Held', 'Store', 'Scales', 'View', 'Inert', 'Beside', 'Given', 'Logins', 'Marks', 'Signed', 'Maze', 'Input', 'Later', 'Look', 'Outgoing', 'Site'] as $part) {
     require "$root/lib/$part.php";
 }
 
@@ -171,6 +171,24 @@ foreach ($small['newer'] as [$what, $text, $should]) {
         $is = 'unreadable';
     }
     check("newer rules with $what", $is, $should);
+}
+foreach ($small['took'] as [$asked, $should]) {
+    check('whether the website took a sign-in: ' . implode(' | ', $asked), Signs::tookSignIn(...$asked), $should);
+}
+foreach ($small['leadsBack'] as [$path, $to, $should]) {
+    check("whether \"$to\" leads back to $path", Signed::leadsBack($path, $to), $should);
+}
+foreach ($small['saysWrong'] as [$type, $text, $should]) {
+    check("whether it says that a password was wrong, as $type: " . substr($text, 0, 60), Signed::saysItWasWrong($type, $text), $should);
+}
+foreach ($small['signsInAs'] as [$type, $text, $should]) {
+    check("for whom a password was typed, as $type: " . substr($text, 0, 60), Logins::signsInAs($type, $text), $should);
+}
+foreach ($small['password'] as [$type, $text, $should]) {
+    check("whether a password was typed, as $type: " . substr($text, 0, 60), Logins::typesAPassword($type, $text), $should);
+}
+foreach ($small['byDigest'] as [$path, $should]) {
+    check('by a name that nobody can guess: ' . substr($path, 0, 90), Signs::isNamedByDigest($path), $should);
 }
 foreach ($small['shapes'] as [$path, $should]) {
     check("shape of $path", Signs::shapeOf($path), $should);
@@ -363,6 +381,43 @@ foreach ($small['known']['asked'] as [$address, $should]) {
     check("known $address", Visitors::isKnown($known, $address), $should);
 }
 
+// ---- what somebody is signed in with
+
+$logins = static function (string $key): Logins {
+    $now = static function (): int {
+        return 1800000000;
+    };
+    return new Logins(new Files('/nowhere', $now), $now, $key);
+};
+$itself = $logins($vectors['siteKey']);
+/** What stands for each: by which every copy of the plugin on a website knows it. */
+$asOne = static function (array $things): array {
+    return array_map(static function (array $thing): array {
+        return [$thing['mark'], $thing['called']];
+    }, $things);
+};
+foreach ($small['signedInWith'] as [$headers, $query, $should]) {
+    // JavaScript gives all of them, and picks some later (Logins::shownIn does both).
+    check('signed in with ' . substr((string) json_encode([$headers, $query]), 0, 200), $asOne($itself->shownIn($headers, $query)), array_slice($should, 0, 16));
+}
+foreach ($small['handedOut'] as [$lines, $signsIn, $should]) {
+    check('handed out by ' . json_encode([$lines, $signsIn]), $asOne($itself->setBy($lines, $signsIn)), $should);
+}
+foreach ($small['saidBack'] as [$type, $text, $should]) {
+    check("said back as $type: $text", $asOne($itself->saidBy($type, $text)), $should);
+}
+foreach ($small['typed'] as [$type, $text, $should]) {
+    check('whether a name is said in ' . substr((string) json_encode([$type, $text]), 0, 200), Logins::saysAName($type, $text), $should);
+}
+check('a form that PHP has taken apart says the same', [Logins::saysAName('', '', ['user' => ['email' => 'Ana@Mail.net', 'password' => 'x'], 'remember' => '1']), Logins::saysAName('', '', ['password' => 'x'])], [true, false]);
+foreach ($small['markings'] as [$key, $when, $whose, $names, $saidAlong, $made, $asked]) {
+    $marks = new Marks($key);
+    check("the marks of $key", [$marks->names(), $marks->saidAlong(), $marks->made($when, $whose)], [$names, $saidAlong, $made]);
+    foreach ($asked as [$value, $should]) {
+        check("a mark of $key read: $value", $marks->read($value), $should);
+    }
+}
+
 // ---- whole days: after each request, who answered it
 
 /** Keeps everything in memory: a day at a website in no time. */
@@ -420,7 +475,7 @@ $now = static function () use (&$clock) {
 /** Stands in for the maze service. */
 $service = static function (string $method, string $address, array $headers, ?string $body) use (&$doors, &$front, &$ttl, &$elsewhere, &$light) {
     if (substr($address, -8) === '/v1/pack') {
-        return ['status' => 200, 'body' => json_encode(['version' => '1', 'mode' => 'active', 'ttlSeconds' => $ttl, 'traps' => ['/.env', '/.git/config', '/.DS_Store'], 'prefixes' => [], 'headers' => new \stdClass(), 'advertise' => ['robots' => [], 'links' => [], 'comments' => []], 'hunt' => true, 'watch' => false, 'held' => $elsewhere, 'light' => $light, 'lets' => true, 'known' => '1', 'site' => 'https://shop.example.com/', 'front' => $front, 'doors' => $doors])];
+        return ['status' => 200, 'body' => json_encode(['version' => '1', 'mode' => 'active', 'ttlSeconds' => $ttl, 'traps' => ['/.env', '/.git/config', '/.DS_Store'], 'prefixes' => [], 'headers' => new \stdClass(), 'advertise' => ['robots' => [], 'links' => [], 'comments' => []], 'hunt' => true, 'watch' => false, 'held' => $elsewhere, 'light' => $light, 'logins' => [], 'marks' => [], 'lets' => true, 'known' => '1', 'site' => 'https://shop.example.com/', 'front' => $front, 'doors' => $doors])];
     }
     if (substr($address, -8) === '/v1/door') {
         return ['status' => 200, 'body' => '{}'];
@@ -461,7 +516,7 @@ foreach ($vectors['days'] as $day => ['began' => $clock, 'doors' => $doors, 'fro
         $isSample = $isLooked && $maze->isSample($request);
         $isKept = $isLooked && $status < 300 && Leaks::isLookedThrough($type) && $maze->keepsBack($request, $type, $vectors['texts'][$text], 'shop.example.com', $isSample) !== null;
         if ($outcome === null) {
-            $maze->answered($request, $status, [], null, '', false, $step[12] ?? false, $type);
+            $maze->answered($request, $status, $step[15] ?? [], null, '', false, $step[12] ?? false, $type, $step[16] ?? '');
         }
         $is = $outcome !== null ? 'plugin' : ($isKept ? 'kept' : 'website');
         $agree += $is === $should ? 1 : 0;

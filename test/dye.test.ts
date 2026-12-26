@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 
 import { createMaze, type MazeContext, HOLD_MS, HOLD_PERSON_MS, type Pack, TEST_HEADER } from "../src/core.js";
 import { givesAway, isPeoples, isText } from "../src/leaks.js";
-import { ENDPOINT, fakeMaze, ITS_MARK, mazeCalls, OTHER_TRICKS, pack, quiet, sha256, SITE_KEY, visit, warmed, within } from "./helpers.js";
+import { markMade, markNames, markRead } from "../src/marks.js";
+import { ENDPOINT, fakeMaze, ITS_MARK, markOfSite, mazeCalls, OTHER_TRICKS, pack, quiet, sha256, SITE_KEY, visit, warmed, within } from "./helpers.js";
 
 const FIRST = "203.0.113.9";
 const LATER = "198.51.100.77";
@@ -46,7 +47,7 @@ function start(overrides: Partial<Pack> = {}, clock: { at: number } = { at: Date
     return { maze, plugin, ask, hunts, clock };
 }
 /** The mark in an answer, and none of the cookies that are the website's own. */
-const markIn = (shown: Response | null) => shown?.headers.getSetCookie().find((line) => ITS_MARK.test(line))?.split(";")[0] ?? "";
+const markIn = (shown: Response | null, itsMark = ITS_MARK) => shown?.headers.getSetCookie().find((line) => itsMark.test(line))?.split(";")[0] ?? "";
 const lastTold = (maze: ReturnType<typeof fakeMaze>) => mazeCalls(maze).at(-1)?.body;
 
 describe("something that hunted, coming back as somebody else", () => {
@@ -150,8 +151,9 @@ describe("the mark", () => {
         const { ask, hunts, clock } = start();
         const mark = await hunts(FIRST, { "user-agent": "curl/8.7" });
         const [name, value] = mark.split("=");
-        const now = Math.floor(clock.at / 1000).toString(16);
-        const others = [value.replace(/.$/, value.endsWith("0") ? "1" : "0"), `${now}${"0".repeat(24)}`, `${now}${(await sha256(`cantic-decoy-mark:cd_another:${now}`)).slice(0, 24)}`, "", "x".repeat(32), value.slice(0, 31)];
+        const now = Math.floor(clock.at / 1000);
+        const changed = `${value[0] === "a" ? "b" : "a"}${value.slice(1)}`;
+        const others = [changed, `${now.toString(16)}${"0".repeat(value.length - 8)}`, await markMade("cd_another", now, "somebody"), "", "x".repeat(value.length), value.slice(1)];
         for (const other of others) {
             expect((await ask(SOMEBODY, "/pricing", { "user-agent": "axios/1.7", cookie: `${name}=${other}` })).by, other).toBe("website");
         }
@@ -181,23 +183,51 @@ describe("the mark", () => {
     });
 
     it("has a name of its own on every website", async () => {
-        const names = new Set<string>();
+        const [names, shapes] = [new Set<string>(), new Set<string>()];
         for (let site = 0; site < 40; site++) {
             const maze = fakeMaze();
             const plugin = createMaze({ siteKey: `cd_${site}`, endpoint: ENDPOINT, fetch: maze.fetch, ...quiet });
             const context: MazeContext = { clientIp: FIRST, outside: async (pathname) => answers(pathname) };
             await plugin.handle(visit("/.env"), context);
-            const mark = markIn(await plugin.handle(visit("/pricing?x=1"), context));
+            const mark = markIn(await plugin.handle(visit("/pricing?x=1"), context), await markOfSite(`cd_${site}`));
             expect(mark).not.toBe("");
             names.add(mark.split("=")[0]);
+            shapes.add(String(mark.split("=")[1].length));
         }
-        expect(names.size).toBeGreaterThan(5);
-        expect([...names].join(" ")).not.toMatch(/cantic|plugin|maze|mark/i);
+        expect(names.size).toBeGreaterThan(30);
+        expect(shapes.size).toBeGreaterThan(2);
+        expect([...names].join(" ")).not.toMatch(/cantic|plugin|maze|mark|decoy/i);
+    });
+
+    it("says nothing to whoever has read this: no two are alike in anything, and the time is not to be seen in it", async () => {
+        const now = Math.floor(Date.now() / 1000);
+        const begins = new Set<string>();
+        for (let site = 0; site < 60; site++) {
+            const [one, other, later] = [await markMade(`cd_${site}`, now, "one"), await markMade(`cd_${site}`, now, "other"), await markMade(`cd_${site}`, now + 1, "one")];
+            expect(new Set([one, other, later].map((mark) => mark.slice(0, 6))).size, "given in the same second, or a second later").toBe(3);
+            expect(one).not.toContain(now.toString(16));
+            begins.add(one.slice(0, 2));
+            // Only this website can tell when it was.
+            expect(await markRead(`cd_${site}`, one)).toBe(now);
+            expect(await markRead(`cd_${site + 1}`, one)).toBeNull();
+        }
+        expect(begins.size).toBeGreaterThan(40);
+    });
+
+    it("is never called what a cookie of the website's own is", async () => {
+        const [first, second] = await markNames(SITE_KEY);
+        const { plugin } = start();
+        const context: MazeContext = { clientIp: FIRST, answers: true, own: async (pathname) => answers(pathname).status, outside: async (pathname) => answers(pathname) };
+        // The website gives everybody one by the very name.
+        await plugin.answered(visit("/pricing", PERSON), { ...context, clientIp: SOMEBODY }, 200, [`${first}=9f86d081884c7d659a2feaa0c55ad015; Path=/; HttpOnly`]);
+        await plugin.handle(visit(TRICK, { "user-agent": "curl/8.7" }), context);
+        const shown = await plugin.handle(visit("/pricing?x=1", { "user-agent": "curl/8.7" }), context);
+        expect(shown?.headers.getSetCookie().map((line) => line.split("=")[0])).toEqual(["session", second]);
     });
 });
 
 describe("something on the way that keeps what it must not", () => {
-    const PAIR = /^\w+=[0-9a-f]{32}$/;
+    const PAIR = /^[\w-]+=[\w-]{22,40}$/;
     const customer = (number: number, mark = "") => ({ ...PERSON, "user-agent": `${PERSON["user-agent"]} v${number}`, ...(mark === "" ? {} : { cookie: mark }) });
 
     it("never gets a mark with a page that anybody asks for", async () => {

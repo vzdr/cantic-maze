@@ -400,13 +400,36 @@ final class Plugin
             'folders' => array_filter(array_unique(array_map(static function (string $address): string {
                 return rtrim((string) wp_parse_url($address, PHP_URL_PATH), '/');
             }, [home_url(), site_url()])), 'strlen'),
-            'hunt' => $this->settings['hunt'] === 'watch' ? 'watch' : $this->settings['hunt'] !== 'off',
+            // "on" is what stands here when nobody chose anything. With the maze on it is chosen on the private page.
+            'hunt' => ['watch' => 'watch', 'off' => false][$this->settings['hunt']] ?? null,
             'never' => array_filter(array_map('trim', explode("\n", (string) $this->settings['never']))),
             'scanners' => defined('CANTIC_SCANNERS') ? array_map('trim', explode(',', (string) CANTIC_SCANNERS)) : [],
+            'tripwires' => defined('CANTIC_TRIPWIRES') ? array_map('trim', explode(',', (string) CANTIC_TRIPWIRES)) : [],
+            'isAttacker' => static function (): bool {
+                /** Says whether code of the owner's takes whoever asks for an attacker. It is asked as soon as this plugin is loaded, so it belongs into wp-content/mu-plugins. */
+                return apply_filters('cantic_maze_is_attacker', false) === true;
+            },
             'open' => $this->settings['public'],
+            'isSignIn' => static function (Request $request): bool {
+                // On its own page for that, and in the forms of a shop that is made with WooCommerce.
+                $sent = $request->form()[0] ?? [];
+                $isItsOwn = basename($request->path) === 'wp-login.php' && isset($sent['log'], $sent['pwd']) && in_array($sent['action'] ?? $_GET['action'] ?? 'login', ['', 'login'], true); // phpcs:ignore WordPress.Security.NonceVerification -- it is only asked for what this is a form
+                return $isItsOwn || isset($sent['woocommerce-login-nonce'], $sent['username'], $sent['password']);
+            },
             'isSignedIn' => static function (): bool {
                 return function_exists('wp_validate_auth_cookie') && wp_validate_auth_cookie('', 'logged_in') !== false;
             },
+            'signedInSince' => static function (): ?int {
+                // WordPress writes down itself when each sign-in was, and says so of one that is right.
+                static $since = false;
+                if ($since === false && function_exists('wp_validate_auth_cookie')) {
+                    $user = wp_validate_auth_cookie('', 'logged_in');
+                    $session = $user ? \WP_Session_Tokens::get_instance((int) $user)->get((string) (wp_parse_auth_cookie('', 'logged_in')['token'] ?? '')) : null;
+                    $since = isset($session['login']) ? (int) $session['login'] : null;
+                }
+                return $since ?: null;
+            },
+            'signIns' => array_map('constant', array_filter(['LOGGED_IN_COOKIE', 'AUTH_COOKIE', 'SECURE_AUTH_COOKIE'], 'defined')),
             'proxies' => defined('CANTIC_TRUST_PROXY') ? (int) CANTIC_TRUST_PROXY : 0,
             // What the owner says goes before what their pages have shown.
             'front' => defined('CANTIC_TRUST_PROXY') ? '' : Visitors::frontFrom($this->settings['fronts']),
@@ -482,8 +505,8 @@ final class Plugin
             return;
         }
         $this->site = new WordPressSite($this->maze, $request);
-        if (defined('LOGGED_IN_COOKIE') && isset($_COOKIE[LOGGED_IN_COOKIE]) && did_action('plugins_loaded') === 0 && $this->maze->awaitsWord($request)) {
-            // Somebody is held beside a colleague, say, who has the same browser. Whether they are signed in WordPress can say once all plugins are there.
+        if (defined('LOGGED_IN_COOKIE') && isset($_COOKIE[LOGGED_IN_COOKIE]) && did_action('plugins_loaded') === 0 && ($this->maze->awaitsWord($request) || $this->maze->awaitsWhose($request))) {
+            // Somebody is held beside a colleague, say, who has the same browser. Whether they are signed in, and since when, WordPress can say once all plugins are there.
             add_action('plugins_loaded', self::safely([$this->site, 'begin']), PHP_INT_MIN);
             return;
         }
@@ -551,14 +574,17 @@ final class Plugin
      */
     private function hearOfSignIns(): void
     {
-        $which = '';
-        add_filter('authenticate', function ($user, $name = '', $password = '') use (&$which) {
-            $which = is_string($name) && is_string($password) ? substr(hash_hmac('sha256', "sign-in\n$name\n$password", $this->settings['secret']), 0, 8) : '';
+        [$which, $whose] = ['', ''];
+        $inBrief = function (string $what): string {
+            return substr(hash_hmac('sha256', $what, $this->settings['secret']), 0, 8);
+        };
+        add_filter('authenticate', static function ($user, $name = '', $password = '') use (&$which, &$whose, $inBrief) {
+            [$which, $whose] = is_string($name) && is_string($password) ? [$inBrief("sign-in\n$name\n$password"), trim($name) === '' ? '' : $inBrief("name\n" . strtolower(trim($name)))] : ['', ''];
             return $user;
         }, PHP_INT_MAX, 3);
-        add_action('wp_login_failed', function () use (&$which): void {
+        add_action('wp_login_failed', function () use (&$which, &$whose): void {
             if ($this->site !== null) {
-                [$this->site->signingIn, $this->site->wrongSignIn] = ['wrong', $which];
+                [$this->site->signingIn, $this->site->wrongSignIn, $this->site->wrongFor] = ['wrong', $which, $whose];
             }
         });
         add_action('wp_login', function (): void {
@@ -673,13 +699,13 @@ final class Plugin
         if ($looks) {
             $words = [
                 __('To keep attackers out, this website looks at each request where it arrives: at the address that is asked for, at what is sent, and at what the browser or program says of itself.', 'cantic-maze'),
-                __('Of somebody who only reads its pages nothing is written down. A note is made when the website turns somebody away, because a page is not there or a password is wrong for example, when a request looks like an attack, and when a program asks and not a person in a browser. It holds the time, what was asked for, and a code in the place of the visitor. Where they showed a sign-in five characters stand for it, with which nobody can sign in. The code is worked out from the network address and the name of the browser or program, with a secret key. Most of these notes are kept for ten minutes, the others for a day at most.', 'cantic-maze'),
+                __('Of somebody who only reads its pages nothing is written down. A note is made when the website turns somebody away, because a page is not there or a password is wrong for example, when a request looks like an attack, and when a program asks and not a person in a browser. It holds the time, what was asked for, and a code in the place of the visitor. Where they showed a sign-in another code stands for it, with which nobody can sign in. The code is worked out from the network address and the name of the browser or program, with a secret key. Most of these notes are kept for ten minutes, the others for a day at most.', 'cantic-maze'),
                 __('Some are kept for longer, with codes of the same kind: for eight days that somebody goes on asking for something that is not there, for 30 days that a program has a password or a key of its own here, and for a year that a program was given people\'s details, each after the last time. Of the addresses where programs and scripts get their data, or that are named like people\'s records, it is noted for 30 days how they are used, with three characters in the place of each visitor that a million network addresses share.', 'cantic-maze'),
-                __('Whoever is taken for an attacker is put on a list for 30 days, with the network address, the time, the address that was asked for, and the name of the browser or program. The cookies that the website gave them are kept for two hours. They may get one more, by which their browser is known again for a day. Nobody else who visits this website gets a cookie for all this.', 'cantic-maze'),
+                __('Whoever is taken for an attacker is put on a list for 30 days, with the network address, the time, the address that was asked for, and the name of the browser or program. The cookies that the website gave them are kept for two hours. They may get one more, by which their browser is known again for a day, and so it is by a code for the sign-in that they showed. Nobody else who visits this website gets a cookie for all this.', 'cantic-maze'),
             ];
         }
         if ($sends) {
-            $words[] = ($looks ? __('What looks like an attack, and whatever else is asked for by somebody who is taken for an attacker, is also sent to a service of Cantic Ltd in the United States, with the network address and the name of the browser or program.', 'cantic-maze') : __('Requests for addresses that nobody but an attacker asks for, such as a file with passwords, are sent to a service of Cantic Ltd in the United States, with the network address and the name of the browser or program.', 'cantic-maze'))
+            $words[] = ($looks ? __('What looks like an attack, and whatever else is asked for by somebody who is taken for an attacker, is also sent to a service of Cantic Ltd in the United States, with the network address, the name of the browser or program, and a code for the sign-in that they showed.', 'cantic-maze') : __('Requests for addresses that nobody but an attacker asks for, such as a file with passwords, are sent to a service of Cantic Ltd in the United States, with the network address and the name of the browser or program.', 'cantic-maze'))
                 . ' ' . __('They are kept there for up to 30 days after whoever sent them last came.', 'cantic-maze') . ' ' . ($looks ? __('Of a program that is given people\'s details the first word of its name is sent, and a code.', 'cantic-maze') . ' ' : '') . __('Of everybody else nothing is sent.', 'cantic-maze')
                 . ($this->settings['log'] ? ' ' . __('What is sent is also written into the log of this website\'s own server.', 'cantic-maze') : '');
         }
@@ -1269,6 +1295,7 @@ final class Plugin
             'exploit' => __('Sent a known exploit', 'cantic-maze'), 'cloud-keys' => __('Reached for the server\'s own keys', 'cantic-maze'), 'header-split' => __('Tried to write into an answer', 'cantic-maze'), 'pollution' => __('Tried to change how the code works', 'cantic-maze'), 'tool' => __('Named itself as a program for breaking in', 'cantic-maze'),
             'walked' => __('Asked for one address after another that is not there', 'cantic-maze'), 'refused' => __('Kept asking for what it is refused', 'cantic-maze'), 'rejected' => __('Kept sending what was rejected', 'cantic-maze'), 'census' => __('Went through records one after another', 'cantic-maze'), 'sign-in' => __('Tried one wrong sign-in after another', 'cantic-maze'),
             'bait' => __('Asked for a file with secrets in it', 'cantic-maze'), 'loot' => __('Asked for people\'s details, or a key, without signing in', 'cantic-maze'), 'harvest' => __('Read one person\'s record after another', 'cantic-maze'), 'marked' => __('Came back as somebody else, and was known again', 'cantic-maze'), 'stolen' => __('Came with a key it took from the maze', 'cantic-maze'),
+            'tripwire' => __('Went to a trap of your own', 'cantic-maze'), 'called-out' => __('Was called an attacker by your own code', 'cantic-maze'),
         ];
         foreach ($signs as $sign) {
             if (isset($words[$sign])) {

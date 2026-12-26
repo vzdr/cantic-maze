@@ -16,6 +16,27 @@ if ($at === '/') {
 } elseif ($at === '/api/login') {
     $sent = json_decode((string) file_get_contents('php://input'), true) ?? $_POST;
     http_response_code(($sent['password'] ?? '') === 'right' ? 200 : 401);
+} elseif (strncmp($at, '/shop/', 6) === 0) {
+    // A shop with PHP's own sessions: everybody has one since they came, and signs in with it. A program may have a token instead.
+    session_save_path(sys_get_temp_dir());
+    session_start();
+    $sent = json_decode((string) file_get_contents('php://input'), true) ?? $_POST;
+    $token = sys_get_temp_dir() . '/token-' . preg_replace('/\W/', '', substr($_SERVER['HTTP_AUTHORIZATION'] ?? '', 7));
+    $who = $_SESSION['who'] ?? (strlen($token) > 40 && is_file($token) ? file_get_contents($token) : null);
+    header('Content-Type: application/json');
+    if ($at === '/shop/login' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $isRight = ($sent['password'] ?? '') === 'right';
+        http_response_code($isRight ? 200 : 401);
+        $made = $isRight && isset($sent['as']) ? 't0K' . bin2hex(random_bytes(20)) : null;
+        $made === null ? ($isRight && $_SESSION['who'] = $sent['email']) : file_put_contents(sys_get_temp_dir() . "/token-$made", $sent['email']);
+        echo json_encode($made === null ? ['ok' => $isRight] : ['token' => $made]);
+    } elseif ($at === '/shop/') {
+        header('Content-Type: text/html');
+        echo '<html><body>The shop</body></html>';
+    } else {
+        http_response_code($who === null ? 401 : 200);
+        echo json_encode($who === null ? ['error' => 'Sign in first.'] : ['of' => $who]);
+    }
 } elseif ($at === '/copies') {
     // Everything that PHP has of a request, by every way there is to it. Some of these no code can change.
     $all = [$_SERVER, $_ENV, $_GET, $_POST, $_COOKIE, $_FILES, $_REQUEST, getallheaders(), getenv(), file_get_contents('php://input')];
@@ -42,6 +63,18 @@ if ($at === '/') {
     header('X-Accel-Buffering: no');
     while (ob_get_level() > 0) { ob_end_flush(); }
     for ($n = 0; $n < 200 && !connection_aborted(); $n++) { echo "data: person$n@mail$n.net\n\n"; flush(); usleep(100000); }
+} elseif ($at === '/login.php' || $at === '/members/login') {
+    // As most of what is written by hand answers a wrong password: with the same page again, or by sending its visitor back to it. It writes down what was tried.
+    $form = '<html><body><form method="post"><input name="email"><input type="password" name="password"></form></body></html>';
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        file_put_contents(sys_get_temp_dir() . '/tried', "$at $_POST[email] $_POST[password]\n", FILE_APPEND);
+        $isRight = $_POST['password'] === 'right';
+        $isRight && setcookie('session', bin2hex(random_bytes(16)), ['httponly' => true]);
+        $at === '/login.php' || header('Location: ' . ($isRight ? '/account' : '/members/login'));
+        echo $isRight ? '<html><body>Hello</body></html>' : $form;
+    } else {
+        echo $form;
+    }
 } elseif ($at === '/slow') {
     usleep(600000);
     echo '<html><body>it takes its time</body></html>';

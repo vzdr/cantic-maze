@@ -1,0 +1,21 @@
+{
+  "name": "cantic-maze-in-front",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "@cantic/maze": "0.13.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "CANTIC_SITE_KEY": {
+        "description": "Your website's key. Type your website's address in at [maze.cantic.ai](https://maze.cantic.ai), and your private page shows it."
+      }
+    }
+  }
+}

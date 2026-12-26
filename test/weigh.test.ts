@@ -1,20 +1,22 @@
 import { describe, expect, it } from "vitest";
 
-import { isApi, isPagesDoing, isSignIn, shapeOf, signsOf } from "../src/hunt.js";
+import { createHash } from "node:crypto";
+
+import { isApi, isNamedByDigest, isPagesDoing, isSignIn, shapeOf, signsOf } from "../src/hunt.js";
 import { rules } from "../src/rules.js";
-import { CLEAN_ENOUGH, createScales, ROAMING } from "../src/weigh.js";
+import { type Asked, CLEAN_ENOUGH, createScales, ROAMING } from "../src/weigh.js";
 
 /** Scales with a clock that can be moved. */
-function scales() {
+function scales(whose: "enough" | "people" = "enough") {
     const clock = { at: 1_000_000_000 };
-    return { clock, weigh: createScales(() => clock.at) };
+    return { clock, weigh: createScales(() => clock.at, whose) };
 }
 
 const get = (pathname: string, bare = true) => ({ method: "GET", pathname, bare });
 const post = (pathname: string, bare = true) => ({ method: "POST", pathname, bare });
 
 /** The answers to a run of requests, the last of which is what the run adds up to. */
-function run(weigh: ReturnType<typeof createScales>, visitor: string, asks: ReturnType<typeof get>[], status: number) {
+function run(weigh: ReturnType<typeof createScales>, visitor: string, asks: Asked[], status: number) {
     return asks.map((asked) => weigh.answered(visitor, asked, status));
 }
 
@@ -183,6 +185,73 @@ describe("what a website tells a program, added up", () => {
         expect(run(busy, "server", Array(40).fill(post("/api/login")), 401).every((sign) => sign === null)).toBe(true);
     });
 
+    describe("asked how many wrong passwords somebody tried who is given other things as well", () => {
+        const PAGES = ["", "about", "help", "terms"].map((name) => get(`/${name}`));
+        const DATA = ["products", "categories", "banner"].map((name) => get(`/api/${name}`));
+        /** Sign-ins with the wrong password: for whom, and which. */
+        const tries = (many: number, whose: (nth: number) => string, more: Partial<Asked> = {}) =>
+            Array.from({ length: many }, (_unused, nth) => ({ ...post("/api/login"), tried: nth, named: whose(nth), isOnes: true, isAnApps: true, ...more }));
+        const none = (signs: (string | null)[]) => signs.every((sign) => sign === null);
+
+        it("takes ten for one name for guessing, also of somebody who has a name of their own here", () => {
+            const { weigh } = scales();
+            run(weigh, "guesser", PAGES, 200);
+            weigh.answered("guesser", { ...post("/api/login"), isOnes: true }, 200);
+            const said = run(weigh, "guesser", tries(12, () => "ana", { readsPages: true }), 401);
+            expect([none(said.slice(0, 9)), said[9]]).toEqual([true, "sign-in"]);
+        });
+
+        it("takes one for each of many names for it where somebody runs it by hand, and not of an app that a whole mobile network has", () => {
+            const { weigh } = scales();
+            run(weigh, "script", PAGES, 200);
+            const said = run(weigh, "script", tries(12, (nth) => `person-${nth}`, { readsPages: true, isAnApps: false }), 401);
+            expect([none(said.slice(0, 9)), said[9]]).toEqual([true, "sign-in"]);
+            const { weigh: app } = scales();
+            run(app, "app", PAGES, 200);
+            expect(none(run(app, "app", tries(60, (nth) => `person-${nth}`, { readsPages: true }), 401))).toBe(true);
+            // Nor where one of them was right.
+            const { weigh: tester } = scales();
+            run(tester, "tester", PAGES, 200);
+            tester.answered("tester", post("/api/login"), 200);
+            expect(none(run(tester, "tester", tries(60, (nth) => `person-${nth}`, { readsPages: true, isAnApps: false }), 401))).toBe(true);
+        });
+
+        it("never locks out a front end that somebody guesses through: it is given data, and no page", () => {
+            for (const isAnApps of [true, false]) {
+                const { weigh } = scales();
+                run(weigh, "front end", DATA, 200);
+                expect(none(run(weigh, "front end", tries(60, () => "ana", { isAnApps }), 401))).toBe(true);
+                expect(none(run(weigh, "front end", tries(60, (nth) => `person-${nth}`, { isAnApps }), 401))).toBe(true);
+            }
+        });
+
+        it("locks out no office whose website knows nobody for a while, and says nothing by a form that asks for no name", () => {
+            const people = scales("people").weigh;
+            run(people, "office", PAGES, 200);
+            expect(none(run(people, "office", tries(64, (nth) => `person-${nth % 40}`), 401))).toBe(true);
+            const { weigh: noNames } = scales("people");
+            run(noNames, "office", PAGES, 200);
+            expect(none(run(noNames, "office", tries(64, () => ""), 401))).toBe(true);
+            const { weigh: guesser } = scales("people");
+            run(guesser, "guesser", PAGES, 200);
+            const said = run(guesser, "guesser", tries(26, () => "ana"), 401);
+            expect([none(said.slice(0, 24)), said[24]]).toEqual([true, "sign-in"]);
+        });
+
+        it("adds nothing up for one name of what several people did who are taken together, and forgets it after ten minutes", () => {
+            const { weigh } = scales("people");
+            run(weigh, "crowd", PAGES, 200);
+            expect(none(run(weigh, "crowd", tries(60, () => "ana", { isOnes: undefined }), 401))).toBe(true);
+            const { weigh: slow, clock } = scales();
+            run(slow, "slow", PAGES, 200);
+            expect(none(run(slow, "slow", tries(9, () => "ana", { readsPages: true }), 401))).toBe(true);
+            clock.at += 10 * 60_000 + 1;
+            run(slow, "slow", PAGES, 200);
+            const others = tries(9, () => "ana", { readsPages: true }).map((asked) => ({ ...asked, tried: asked.tried + 100 }));
+            expect(none(run(slow, "slow", others, 401))).toBe(true);
+        });
+    });
+
     it("lets an app read many of its own records and be refused a few", () => {
         const { weigh } = scales();
         run(weigh, "app", Array.from({ length: 20 }, (_unused, number) => get(`/api/orders/${1000 + number}`, false)), 200);
@@ -217,6 +286,73 @@ describe("what a website tells a program, added up", () => {
             weigh.answered(visitor, get("/api/v1/removed"), 404);
         }
         expect(run(weigh, "fourth", [get("/api/v1/removed"), get("/api/a"), get("/api/b"), get("/api/c"), get("/api/d")], 404).every((sign) => sign === null)).toBe(true);
+    });
+
+    describe("asked for something by a name that nobody can guess", () => {
+        const digest = (nth: number, how = "sha256") => createHash(how).update(`${nth}`).digest("hex");
+        const uuid = (nth: number) => digest(nth).replace(/^(.{8})(.{4}).(.{3}).(.{3})(.{12}).*$/, "$1-$2-4$3-a$4-$5");
+        const base32 = (nth: number) => [...createHash("sha256").update(`${nth}`).digest()].map((byte) => "0123456789abcdfghijklmnpqrsvwxyz"[byte % 32]).join("");
+        /** What the programs ask for that keep things by their digest: each before it is made or sent. */
+        const BY_DIGEST: [string, (nth: number) => string][] = [
+            ["docker push", (nth) => `/v2/shop/web/blobs/sha256:${digest(nth)}`],
+            ["a cache of Nix", (nth) => `/${base32(nth)}.narinfo`],
+            ["a cache of Gradle", (nth) => `/cache/${digest(nth, "md5")}`],
+            ["a cache of Bazel", (nth) => `/ac/${digest(nth)}`],
+            ["restic", (nth) => `/backup/data/${digest(nth)}`],
+            ["Git LFS", (nth) => `/shop.git/info/lfs/objects/${digest(nth)}`],
+            ["Git, as files", (nth) => `/shop.git/objects/${digest(nth, "sha1").slice(0, 2)}/${digest(nth, "sha1").slice(2)}`],
+            ["what a debugger looks for", (nth) => `/buildid/${digest(nth, "sha1")}/debuginfo`],
+            ["files by a number that was drawn", (nth) => `/api/files/${uuid(nth)}.pdf`],
+        ];
+        const many = (at: (nth: number) => string, count: number) => Array.from({ length: count }, (_, nth) => at(nth));
+
+        it.each(BY_DIGEST)("counts nothing against anybody where it is not there: %s", (_, at) => {
+            for (const whose of ["enough", "people"] as const) {
+                const weigh = createScales(() => 1_000_000_000, whose);
+                for (const [method, status] of [["HEAD", 404], ["GET", 404], ["GET", 410], ["PUT", 404]] as [string, number][]) {
+                    expect(many(at, 300).map((pathname) => weigh.answered("it", { method, pathname, bare: true }, status)).some((sign) => sign !== null), `${whose} ${method} ${status}`).toBe(false);
+                }
+                expect(weigh.turnsAway({ method: "GET", pathname: at(1), bare: true }, 404)).toBe(false);
+            }
+        });
+
+        it("counts nothing for them either: whoever guesses beside it is known as soon as ever, and is not left alone", () => {
+            const { weigh } = scales();
+            run(weigh, "guesses", many(BY_DIGEST[0][1], 300).map((pathname) => get(pathname)), 404);
+            expect(weigh.unproven("guesses")).toBe(true);
+            expect(run(weigh, "guesses", many((nth) => `/api/word-${"abcdefg"[nth]}`, 5).map((pathname) => get(pathname)), 404)).toEqual([null, null, null, null, "walked"]);
+        });
+
+        it("counts as ever what is there and not for them, what is given, and whatever could be guessed", () => {
+            const forbidden = [["digests", (nth: number) => `/api/files/${digest(nth)}`], ["numbers that were drawn", (nth: number) => `/api/files/${uuid(nth)}`]] as [string, (nth: number) => string][];
+            for (const [what, at] of forbidden) {
+                const { weigh } = scales();
+                expect(run(weigh, "it", many(at, 10).map((pathname) => get(pathname)), 403).at(-1), what).toBe("census");
+                const { weigh: given } = scales();
+                expect(many(at, 10).map((pathname) => given.answered("it", { method: "GET", pathname, bare: false, mostGiven: 10 }, 200)).at(-1), what).toBe("harvest");
+            }
+            for (const [what, at, sign] of [
+                ["numbers", (nth: number) => `/api/orders/${1000 + nth}`, "census"],
+                ["short ids", (nth: number) => `/api/orders/${digest(nth).slice(0, 8)}`, "census"],
+                ["ids that count up", (nth: number) => `/api/orders/65f1a0c4e4b0a1b2c3d4${(0x1000 + nth).toString(16)}`, "census"],
+                ["numbers that look drawn, and count up", (nth: number) => `/api/orders/00000000-0000-0000-0000-${String(nth).padStart(12, "0")}`, "census"],
+                ["numbers that are made from the time", (nth: number) => `/api/orders/${(0x5f1a0c4e + nth).toString(16)}-7d0c-11ee-b962-0242ac120002`, "census"],
+                ["days", (nth: number) => `/reports/2026-12-${10 + nth}.csv`, "walked"],
+                ["names with a year in them", (nth: number) => `/wordpress2026fullsitebackup${"abcdefghijklmnopqrst"[nth]}.zip`, "walked"],
+            ] as [string, (nth: number) => string, string][]) {
+                const { weigh } = scales();
+                expect(run(weigh, "it", many(at, 20).map((pathname) => get(pathname)), 404).find((one) => one !== null), what).toBe(sign);
+            }
+        });
+
+        it("knows such a name wherever it stands, and no other", () => {
+            for (const [, at] of BY_DIGEST) {
+                expect(isNamedByDigest(at(7)), at(7)).toBe(true);
+            }
+            for (const pathname of ["/", "", "/api/orders", "/api/orders/1041", `/${digest(1)}/orders`, `/files/${digest(1).slice(0, 31)}`, `/files/${"a".repeat(64)}`, `/files/${"7".repeat(64)}`, `/files/${uuid(1)}x`, "/objects/pack"]) {
+                expect(isNamedByDigest(pathname), pathname).toBe(pathname === `/${digest(1)}/orders`);
+            }
+        });
     });
 
     it("says a program roams once it has asked for five different pages", () => {

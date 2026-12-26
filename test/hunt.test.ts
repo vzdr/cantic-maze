@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { isPublicAddress } from "../src/address.js";
-import { carriesSignIn, isAnothersDoing, isCloudflare, isLure, isOpenedLink, isSure, pathWithoutSecrets, signsInWords, signsOf, visitorNetwork, withoutSecrets } from "../src/hunt.js";
+import { carriesSignIn, isAnothersDoing, isCloudflare, isLure, isOpenedLink, isSure, leadsTo, pathWithoutSecrets, signsInWords, signsOf, tookSignIn, visitorNetwork, withoutSecrets } from "../src/hunt.js";
 import { rules } from "../src/rules.js";
 import { quickest } from "./helpers.js";
 
@@ -388,6 +388,41 @@ describe("addresses named like something worth stealing", () => {
             expect(isLure(address)).toBe(false);
         },
     );
+});
+
+describe("whether the website took a sign-in", () => {
+    it.each([
+        ["a word", 200, "application/json; charset=utf-8", "", true],
+        ["nothing at all", 204, "", "", true],
+        ["its front page", 302, "text/html", "/", true],
+        ["somebody's own page", 303, "", "/account?welcome=1", true],
+        ["the same by its whole name", 302, "", "https://shop.example.com/account", true],
+        ["another host of theirs", 302, "", "//app.example.com", true],
+        ["the page that it was typed on", 200, "text/html; charset=utf-8", "", false],
+        ["the page that it was typed on, as XHTML", 200, "application/xhtml+xml", "", false],
+        ["that page, by an address", 302, "text/html", "/login?error=1", false],
+        ["that page in another language", 302, "", "/en/login", false],
+        ["that page, by its whole name", 302, "", "https://shop.example.com/login#wrong", false],
+        ["that page, with only what it said", 302, "", "?error=1", false],
+        ["that page, with no address at all", 302, "", "", false],
+        ["that page, by the last part of its address", 303, "", "login", false],
+        ["a no", 401, "application/json", "", false],
+        ["a no, that leads on", 403, "application/json", "/account", false],
+        ["that it is broken", 500, "application/json", "", false],
+    ])("goes by what it answers: %s", (_, status, type, to, should) => {
+        expect(tookSignIn("/login", status, type, to)).toBe(should);
+    });
+
+    it("knows the way back to an address that nobody would take for one where people sign in", () => {
+        for (const [to, should] of [["/konto", false], ["https://shop.example.com/konto?falsch", false], ["konto", false], ["/konto/uebersicht", true], ["/", true]] as [string, boolean][]) {
+            expect(tookSignIn("/konto", 302, "", to), to).toBe(should);
+        }
+    });
+
+    it("reads where an answer leads, also where Next.js says it in its own words", () => {
+        const says = (said: Record<string, string>) => leadsTo((name) => said[name] ?? null);
+        expect([says({ location: "/account" }), says({ "x-action-redirect": "/account;push" }), says({ location: "/a", "x-action-redirect": "/b;replace" }), says({})]).toEqual(["/account", "/account", "/a", ""]);
+    });
 });
 
 describe("whether a request may be signed in", () => {

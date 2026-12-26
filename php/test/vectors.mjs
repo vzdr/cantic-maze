@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const from = (name) => import(path.join(root, "dist", name));
-const [hunt, core, leaks, known, held, inner, inert, sent, rules, reading, small_, whose, address_] = await Promise.all(["hunt.js", "core.js", "leaks.js", "known.js", "held.js", "inner.js", "inert.js", "sent.js", "rules.js", "reading.js", "small.js", "whose.js", "address.js"].map(from));
+const [hunt, core, leaks, known, held, inner, inert, sent, rules, reading, small_, whose, address_, logins, marking, signed] = await Promise.all(["hunt.js", "core.js", "leaks.js", "known.js", "held.js", "inner.js", "inert.js", "sent.js", "rules.js", "reading.js", "small.js", "whose.js", "address.js", "logins.js", "marks.js", "signed.js"].map(from));
 const { WAYS, TRICK } = await import(path.join(root, "demo/ways.mjs"));
 const { createHash } = await import("node:crypto");
 const { gzipSync } = await import("node:zlib");
@@ -786,6 +786,11 @@ const small = {
     proofs: each(["", "XSRF-TOKEN=abcdefgh%3D; session=1", "csrftoken=short", "a.csrf=0123456789; b_csrf-x=0123456789; c=1; d-xsrf=0123456789; e-csrf=0123456789; f-csrf=0123456789", "csrf=a b c d e f g h"], held.proofCookies),
     strangers: STRANGERS.flatMap((headers) => [[PROXY, ""], ["", ""], [PROXY, "shop.example.com"]].map(([address, site]) => { const kept = inner.strangersHeaders(H(headers), { address, site }, true); if (!("x-forwarded-for" in headers)) delete kept["x-forwarded-for"]; return [headers, address, site, kept]; })),
     signs: targets.concat(LINKS, NAMELESS, aroundIt, BEHIND, [...SAID, ...BUILT_THINGS.map((said) => ["x", said]), ...BUILT_THINGS.map((said) => ["q", said])].map(([name, value]) => `/shop?${inQuery(name)}=${inQuery(value)}`)).flatMap((target) => [["GET", {}], ["GET", { "user-agent": "curl/8.9.1" }], ["GET", { "user-agent": "curl/8.9.1", authorization: "Bearer a" }], ["GET", { ...says("same-origin"), cookie: "session=1" }], ["POST", says("same-origin")]].map(([method, headers]) => [method, target, headers])).concat(headerSets.flatMap((headers) => ["/", "/api/admin/x", "/x?id=1%27", "/search?q=x%27%20union%20select%201,2,3--"].map((target) => ["GET", target, asLatin(headers)])), IN_HEADERS.map((headers) => ["GET", "/account", asLatin(headers)]), methods.flatMap((method) => ["/", "/api/admin/x"].map((target) => [method, target, {}])), PUT_AT.flatMap((target) => [["PUT", target, {}], ["put", target, {}], ["PUT", target, { authorization: "Basic a" }], ["PUT", target, { cookie: "_ga=1" }], ["GET", target, {}], ["POST", target, {}]])).map(([method, target, headers]) => [method, target, headers, hunt.signsOf({ method, target, headers: H(headers) }).map(asFound).sort()]),
+    took: ["/login", "/konto", "/api/login", "/"].flatMap((p) => [200, 201, 204, 301, 302, 303, 304, 400, 401, 403, 500].flatMap((status) => ["", "text/html; charset=utf-8", "application/xhtml+xml", "Application/JSON"].flatMap((type) =>
+        ["", "/", "/account", "/account?login=1", "/login", "/login?error=1", "/en/login#wrong", "login", "?error=1", "#wrong", "konto", "/konto", "/konto?falsch", "/konto/uebersicht", "https://shop.example.com", "https://shop.example.com/", "https://shop.example.com/login", "https://shop.example.com/konto?x", "//app.example.com/home", "HTTPS://shop.example.com?x=/login"]
+            .filter((to) => to === "" || (status > 200 && status < 500)).map((to) => [[p, status, type, to], hunt.tookSignIn(p, status, type, to)])))),
+    byDigest: each([...paths, "", "/", `/v2/shop/web/blobs/sha256:${sha256("a layer")}`, `/v2/shop/web/blobs/sha256%3A${sha256("a layer")}`, "/p4pclmv1gyja5kzc26npqpia1qqxrf0l.narinfo", `/ac/${sha256("x")}`, `/cache/${sha256("x").slice(0, 32)}`, `/cache/${sha256("x").slice(0, 31)}`, `/objects/9f/${sha256("x").slice(0, 38)}`, `/buildid/${sha256("x").slice(0, 40)}/debuginfo`, `/${sha256("x")}/orders`,
+        "/files/3f2b8c1e-5d47-4a90-9c36-7e1f0b2d8a54", "/files/3F2B8C1E-5D47-4A90-9C36-7E1F0B2D8A54.pdf", "/files/3f2b8c1e-5d47-1a90-9c36-7e1f0b2d8a54", "/files/00000000-0000-0000-0000-000000000001", "/files/018f6b1a-5d47-7a90-9c36-7e1f0b2d8a54/pages", "/files/65f1a0c4e4b0a1b2c3d4e5f6", "/wordpress2026fullsitebackupofmonday.zip", `/${"a".repeat(64)}`, `/${"7".repeat(64)}`], (p) => hunt.isNamedByDigest(p)),
     shapes: each(paths, (p) => { const { shape, record } = hunt.shapeOf(p); return [shape, record]; }),
     lures: each(paths, hunt.isLure),
     api: each(paths, hunt.isApi),
@@ -837,6 +842,51 @@ const small = {
         return { ranges, asked: each(["66.249.64.1", "66.249.95.255", "66.249.96.0", "66.249.63.255", "157.55.39.77", "2001:4860:4801:10::1", "2001:4860:4802::1", "8.8.8.8", "10.1.2.3", "nonsense", "", "66.249.66.3", "66.249.66.200", "66.249.90.1", "157.55.39.200", "2001:4860:4801:11::1", "1.2.3.4"], (address) => list.includes(address)) };
     })(),
 };
+
+// What somebody is signed in with, and whether they said their name for it: what stands for it is the same in both languages, by which every copy of the plugin on a website knows it.
+const nameOfOne = (text) => sha256(`cantic-decoy-login:${SITE_KEY}:${text}`).slice(0, 16);
+const asOne = ({ text, called }) => [nameOfOne(text), called];
+const JWT = (said, sign = sha256(JSON.stringify(said))) => `${Buffer.from('{"alg":"HS256","typ":"JWT"}').toString("base64url")}.${Buffer.from(JSON.stringify(said)).toString("base64url")}.${sign}`;
+const [DRAWN, DRAWN_TOO] = [Buffer.from(sha256("one thing")).toString("base64url").slice(0, 32), sha256("another thing")];
+const [A_UUID, AN_HOUR] = ["3f2b8c1e-5d47-4a90-9c36-7e1f0b2d8a54", { iat: 1_800_000_000, exp: 1_800_003_600 }];
+const TOKENS = [
+    { sub: "42", ...AN_HOUR }, { sub: "42", sid: A_UUID, ...AN_HOUR }, { sid: A_UUID, ...AN_HOUR }, { sub: "company-7", email: "ana@mail.net", sid: A_UUID, ...AN_HOUR }, { sub: "abc123@clients", gty: "client-credentials", ...AN_HOUR }, { sub: "app-17", azp: "app-17", ...AN_HOUR }, { sub: 42, uid: 7, ...AN_HOUR },
+    { sub: "guest-12345", ...AN_HOUR }, { sub: "staff", ...AN_HOUR }, { sub: "user-9", iat: AN_HOUR.iat, exp: AN_HOUR.iat + 365 * 86400 }, { sub: "user-9" }, { sub: "user-9", nbf: AN_HOUR.iat, exp: String(AN_HOUR.exp) }, { iss: "https://a.example", user_id: "u1", session_id: "sess_0a1b2c3d4e5f6071", ...AN_HOUR }, { iss: "https://a.example", sub: "ünï-1", ...AN_HOUR },
+    { sub: "ana@mail", ...AN_HOUR }, { sub: "ana@mail.net", ...AN_HOUR }, { sub: ["7"], ...AN_HOUR }, { sub: null, userId: "u-7", ...AN_HOUR }, { idtyp: "app", sub: "x1", ...AN_HOUR },
+].map((said) => JWT(said));
+const SIGNED_IN_WITH = [
+    ...[DRAWN, DRAWN_TOO, `"${DRAWN}"`, encodeURIComponent(`${DRAWN}+/=`), `${DRAWN}%`, "%E0%A4%A", "short", "demo-customer-ana-is-in", "a".repeat(40), "QWErtyUIOpasDFGhjkLZXcvbNM", A_UUID, `ana|1800000000|${DRAWN}|${DRAWN_TOO}`, "x1Y".repeat(4000)].map((value) => [{ cookie: `session=${value}` }, ""]),
+    ...TOKENS.flatMap((token) => [[{ authorization: `Bearer ${token}` }, ""], [{ cookie: `theme=dark; token=${token}; lang=es` }, ""]]),
+    ...["a.b.c", `${DRAWN}.${DRAWN}.${DRAWN}`, `${btoa("[1,2,3,4]").replace(/=/g, "")}.${btoa('["a1","b2","c3"]').replace(/=/g, "")}.${DRAWN}`, `eyJhbGciOiJIUzI1NiJ9..${DRAWN}`, `eyJhbGciOiJIUzI1NiJ9.abcde.${DRAWN}`].map((token) => [{ authorization: `Bearer ${token}` }, ""]),
+    [{ cookie: `csrf_token=${DRAWN}; _ga=${DRAWN}; XSRF-TOKEN=${DRAWN}; sid = ${DRAWN_TOO} ;x; =${DRAWN}` }, ""], [{ "x-api-key": DRAWN, authorization: `Basic ${btoa(`ana:${DRAWN}`)}` }, `token=${DRAWN_TOO}&page=${DRAWN}`], [{ authorization: DRAWN }, `api_key=${DRAWN}&key=${encodeURIComponent(DRAWN_TOO)}`], [{}, ""],
+    [{ cookie: Array.from({ length: 30 }, (_, at) => `c${at}=${sha256(`cookie ${at}`)}`).join("; ") }, ""],
+];
+const [ON_THE_WAY, IN_PARTS] = ["----x7", (fields) => `${Object.entries(fields).map(([name, value]) => `------x7\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`).join("")}------x7--\r\n`];
+const TYPED_IN = [
+    ...['{"email":"ana@mail.net","password":"x"}', '{"user":{"email":"ana@mail.net","password":"x"}}', '{"data":{"attributes":{"password":"x","userEmail":"Ana@Mail.net "}}}', '{"credentials":[{"login":"ana","secret":"x"}]}', '{"nombreUsuario":"ana","contrasena":"x"}', '{"username":"eve","email":"made-up@mail.net","password":"x"}', '{"phone":600111222,"password":"x"}',
+        '{"email":"ana.lópez@mail.net"}', '{"email":" ANA.LÓPEZ@MAIL.net"}', '{"email":"ana.lo\u0301pez@mail.net"}', '{"email":"a\u200bna@mail.net"}', '{"client_id":"app-1","client_secret":"x"}', '{"password":"x"}', "[]", "{", "", '"ana"', `{"email":"${"a".repeat(400)}"}`, '{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"email":"deep@mail.net"}}}}}}}}'].map((text) => ["application/json", text]),
+    ...["email=ana%40mail.net&password=x&remember=1", "user%5Bemail%5D=ana%40mail.net&user%5Bpassword%5D=x", "log=ana&pwd=x&wp-submit=Log+In", "usuario=ana+maria&clave=x", "code=123456", "correo_electronico=ana%40mail.net"].map((text) => ["application/x-www-form-urlencoded", text]),
+    [`multipart/form-data; boundary=${ON_THE_WAY}`, IN_PARTS({ "1_email": "ana@mail.net", "1_password": "x", 0: '["$K1"]' })], [`multipart/form-data; boundary="${ON_THE_WAY}"`, IN_PARTS({ username: "ana" })],
+];
+const SAID_BACK = [
+    { token: DRAWN }, { access_token: DRAWN, refreshToken: DRAWN_TOO, token_type: "Bearer", expires_in: 3600 }, { data: { session: { sid: DRAWN, csrfToken: DRAWN_TOO }, user: { id: DRAWN_TOO } } }, [{ jwt: TOKENS[0] }], { ok: true }, { token: "short" },
+].map((said) => JSON.stringify(said));
+Object.assign(small, {
+    signedInWith: SIGNED_IN_WITH.map(([headers, query]) => [headers, query, logins.thingsIn(H(headers), new URL(`https://shop.example.com/x?${query}`)).map(asOne)]),
+    handedOut: [[`sid=${DRAWN}; Path=/; HttpOnly`], [`sid=${DRAWN}; Path=/`, `other=${DRAWN_TOO}; httponly`], ["sid=; Max-Age=0; HttpOnly", `csrf=${DRAWN}; HttpOnly`], [`token=${TOKENS[1]}; HttpOnly`]].flatMap((lines) => [true, false].map((signsIn) => [lines, signsIn, logins.thingsSet(lines, signsIn).map(asOne)])),
+    saidBack: [...SAID_BACK, "{", ""].flatMap((text) => ["application/json", "text/html"].map((type) => [type, text, logins.thingsSaid(type, text).map(asOne)])),
+    typed: TYPED_IN.map(([type, text]) => [type, text, logins.nameTyped(type, text) !== ""]),
+    password: [...TYPED_IN, ["application/x-www-form-urlencoded", "user%5Bemail%5D=a&user%5Bpassword%5D=x"], ["application/x-www-form-urlencoded", "log=ana&pwd=x"], ["application/x-www-form-urlencoded", "email=ana&password="], ["application/json", '{"user":{"login":"ana","contraseña":"x"}}'], ["application/json", '{"code":"123456"}']].filter(([type]) => !/multipart/i.test(type)).map(([type, text]) => [type, text, logins.typesAPassword(type, text)]),
+    signsInAs: [...TYPED_IN, ["application/x-www-form-urlencoded", "account=acme&email=Ana%40x.com+&password=x&csrf_token=abc"], ["application/x-www-form-urlencoded", "account=acme&email=luis%40x.com&password=x"], ["application/x-www-form-urlencoded", "user%5Bemail%5D=ANA&user%5Bpassword%5D=x&otp=1&timestamp=7&commit=Log+in"], ["application/x-www-form-urlencoded", "log=ana&pwd=x&wp-submit=Log+In&redirect_to=%2F"], ["application/x-www-form-urlencoded", "dni=123&password=x"], ["application/json", '{"user":{"login":"ana","password":"x"},"remember":true,"ts":17}'], ["application/json", '{"password":"x"}'], ["application/json", '{"email":" ","password":"x"}']].map(([type, text]) => [type, text, logins.signsInAs(type, text)]),
+    leadsBack: ["/login", "/login/", "/session", "/users/sign_in", "/konto", "/shop/login.php", "/"].flatMap((at) => ["", "/", "/account", "/login", "/login/", "login", "login.php", "?error=1", "/login?error", "/login?error=1&continue=/x", "/login?next=/welcome", "/login/success", "/login/2fa", "/login?step=2", "/users/sign_in", "/users/sign_in/otp", "/session", "/session/new", "/session/newest", "/konto", "/konto?falsch", "https://shop.example.com", "https://shop.example.com/login", "//id.example/login?failed=true", "HTTPS://SHOP.EXAMPLE.COM/Login", "/two-factor-challenge", "#wrong", "/loginpad", "/login?ok"].map((to) => [at, to, signed.leadsBack(at, to)])),
+    saysWrong: ["text/html; charset=utf-8", "application/json", "text/x-component", "text/plain"].flatMap((type) => ['<p>No</p><input name=p type="password">', "<INPUT NAME=p TYPE = 'password' >", '<input class="a"\n type=password>', "<input type=text><p>type=password</p>", '<b type="password">', "<input", '<inputs type="password">', '{"success":false}', '{"Success":"FALSE "}', '{"ok":0}', '{"status":"error"}', '{"status":200}', '{"status":"ok","error":null,"errors":[]}', '{"errors":{}}', '{"errors":["x"]}', '{"error":"Wrong"}', '{"error":""}', '{"error_code":7}', '{"is-authenticated":false}', '{"user":{"error":"x"}}', '{"url":"https://a.example/login?error=CredentialsSignin"}', '{"url":"/account"}', '{"success":false,"requires2FA":true}', '{"success":false,"message":"mfa_required"}', '{"success":false,"twoFactorEnabled":false}', '{"success":false,"message":"Invalid OTP code"}', '{"error":"OTP"}', '{"error":"2FA_REQUIRED","message":"Enter the one-time code"}', '{"success":false,"mfa":0}', '{"success":false,"mfa":{}}', '{"ok":false,"two_factor":"sms"}', "false", "true", "null", "[]", '["error"]', "", "x", "{"].map((text) => [type, text, signed.saysItWasWrong(type, text)])),
+    markings: await Promise.all(Array.from({ length: 40 }, async (_, at) => {
+        const [key, when] = [`cd_${sha256(`website ${at}`)}`, 1_800_000_000 + at * 7919];
+        const [made, others] = [await marking.markMade(key, when, `visitor ${at}`), await marking.markMade(`cd_${at}`, when, "x")];
+        const asked = [made, others, `${made}x`, made.slice(1), made.replace(/.$/, (last) => (last === "0" ? "1" : "0")), "", "f".repeat(32)];
+        return [key, when, `visitor ${at}`, await marking.markNames(key), await marking.saidAlong(key), made, await Promise.all(asked.map(async (value) => [value, await marking.markRead(key, value)]))];
+    })),
+});
 
 // ---------------------------------------------------------------- whole days
 
@@ -1061,7 +1111,7 @@ async function lived(began, steps, next, { says, doors, front, ttl = 3600, held:
     const maze = core.createMaze({
         siteKey: SITE_KEY, endpoint: "https://maze.test", kind: "custom", now: () => clock, warn: () => undefined, freshRules: false, sessionCookies: leftOut,
         fetch: async (url, init) => {
-            if (String(url).endsWith("/v1/pack")) return Response.json({ version: "1", mode: "active", ttlSeconds: ttl, traps: ["/.env", "/.git/config", "/.DS_Store"], prefixes: [], headers: {}, advertise: { robots: [], links: [], comments: [] }, hunt: true, watch: false, held, light, lets: true, known: "1", site: "https://shop.example.com/", front, doors });
+            if (String(url).endsWith("/v1/pack")) return Response.json({ version: "1", mode: "active", ttlSeconds: ttl, traps: ["/.env", "/.git/config", "/.DS_Store"], prefixes: [], headers: {}, advertise: { robots: [], links: [], comments: [] }, hunt: true, watch: false, held, light, logins: [], marks: [], lets: true, known: "1", site: "https://shop.example.com/", front, doors });
             if (String(url).includes("/v1/known/")) return Response.json({ version: "1", ranges: ["66.249.64.0/19"] });
             const said = JSON.parse(init.body);
             return Response.json(said.observe ? { pass: true } : { pass: false, status: said.held && said.method !== "GET" ? 403 : 200, headers: [["content-type", "text/plain"]], bodyBase64: "eA==" });
@@ -1079,8 +1129,8 @@ async function lived(began, steps, next, { says, doors, front, ttl = 3600, held:
             await maze.matches("/");
             await new Promise((resolve) => setTimeout(resolve, 5));
         }
-        // isChallenge is whether the website asks for a sign-in in the words of HTTP.
-        const [status, type, text, isChallenge = false] = says(method, target, headers, body);
+        // isChallenge is whether the website asks for a sign-in in the words of HTTP, cookies are the lines of the answer that set one, and to is where it sends its visitor on to.
+        const [status, type, text, isChallenge = false, cookies = [], to = ""] = says(method, target, headers, body);
         const plain = Object.fromEntries(Object.entries({ ...headers, ...(body === null ? {} : { "content-length": String(Buffer.byteLength(body)) }) }).filter(([, value]) => value !== ""));
         const request = new Request(`https://shop.example.com${target}`, { method, headers: plain, body: method === "POST" ? (body ?? "{}") : undefined });
         // How the website answers a stranger there. Whoever shows nothing is told that already.
@@ -1096,11 +1146,11 @@ async function lived(began, steps, next, { says, doors, front, ttl = 3600, held:
         // Of a sample it is only to be known what it says: it has gone out already.
         const kept = look?.isSample === true ? null : said;
         if (shown === null) {
-            await maze.answered(request, context, kept?.status ?? status, [], isChallenge, type);
+            await maze.answered(request, context, kept?.status ?? status, cookies, isChallenge, type, to);
         } else {
             marks.push(...shown.headers.getSetCookie().map((line) => line.split(";")[0]));
         }
-        out.push([Math.floor(clock / 1000), name, address, method, target, plain, status, shown === null ? (kept === null ? "website" : "kept") : "plugin", body, type, text === null ? null : placeOfText(text), ...(heldNow === null && !isChallenge && strangers === status && shownStatus === status && shownType === type ? [] : [heldNow, isChallenge, strangers, [shownStatus, shownType || "text/html"]])]);
+        out.push([Math.floor(clock / 1000), name, address, method, target, plain, status, shown === null ? (kept === null ? "website" : "kept") : "plugin", body, type, text === null ? null : placeOfText(text), ...(heldNow === null && !isChallenge && cookies.length === 0 && to === "" && strangers === status && shownStatus === status && shownType === type ? [] : [heldNow, isChallenge, strangers, [shownStatus, shownType || "text/html"], cookies, to])]);
     }
     return { began: Math.floor(began / 1000), doors: doors ?? null, front: front ?? null, ttl, held: heldFirst, light, leftOut, steps: out };
 }
@@ -1530,8 +1580,169 @@ const COMPANY = Object.fromEntries([
     ["three different ones", { says: saysOnly({ "*": [] }), steps: [...TRICKS.slice(0, 3).map((trick) => [0, "198.51.100.7", page, `/shop?item=${inQuery(trick)}`]), [0, "198.51.100.7", page, "/account"], [HOUR + 1000, "198.51.100.7", page, "/account"]] }],
     ["what a payment service passes on, three times, and then an order that was paid", { says: saysOnly({ "*": [] }), steps: [...TRICKS.slice(0, 4).map((email) => [0, "198.51.100.170", { "user-agent": "Stripe/1.0", ...JSON_SENT }, "/api/webhooks/pay", "POST", JSON.stringify({ id: 1, email })]), [0, "198.51.100.170", { "user-agent": "Stripe/1.0", ...JSON_SENT }, "/api/webhooks/pay", "POST", '{"id":1,"email":"ana@mail.net"}'], [0, "198.51.100.170", { "user-agent": "Stripe/1.0" }, "/api/products"]] }],
 ]);
-for (const [name, { says = saysCompany, steps, ...how }] of [...Object.entries(PLAYED), ...Object.entries(COMPANY).map(([name, day]) => [name, { doors: KNOWS, ...day }])]) {
-    days.push(await lived(START + 5000 * 86_400_000, steps.length, (step) => [steps[step][0], name, steps[step].slice(1, 6), steps[step][6]], { says, ...how }));
+// ---- a shop that hands out another session at every sign-in, as a cookie or as a token: whoever is held is held by that, from any address
+
+/** What the shop hands out to somebody the first time, the second, and so on. */
+const sessionOf = (who, time = 0, as = "cookie") => (as === "jwt" ? JWT({ sub: `${who}-1`, time, ...AN_HOUR }) : Buffer.from(sha256(`session ${time} of ${who}`)).toString("base64url").slice(0, 40));
+const HERS_ARE_RIGHT = new Set(["ana", "ben", "cleo", "dora", "eve", "f", "g", "h", "service"].flatMap((who) => Array.from({ length: 70 }, (_, time) => ["cookie", "jwt"].map((as) => sessionOf(who, time, as))).flat()));
+const INVOICE = (number) => JSON.stringify({ number, email: `c${number}@mail.net` });
+function saysSessions(method, target, headers, body) {
+    // Whoever asks says what else the website hands out with its answer: whatever it is, it is to be the same in both languages.
+    const more = (headers["x-hands"] ?? "").split("|").filter((pair) => pair !== "").map((pair) => `${pair}; Path=/; HttpOnly`);
+    const shown = [(headers.authorization ?? "").replace("Bearer ", ""), ...(headers.cookie ?? "").split("; ").map((pair) => pair.slice(pair.indexOf("=") + 1))];
+    const isIn = shown.some((one) => HERS_ARE_RIGHT.has(one));
+    if (target === "/api/login" && method === "POST" && body !== null) {
+        const { email, password, time = 0, as = "cookie" } = JSON.parse(body);
+        const session = sessionOf((email ?? "nobody").trim().toLowerCase().split("@")[0], time, as);
+        // Many a website says in another way than by its status that a password was wrong: with the page that it was typed on, or by sending its visitor back there.
+        const [status = 0, type = "", to = ""] = (headers["x-says"] ?? "").split("|");
+        if (status > 0) return [Number(status), type, status === "204" ? null : "<h1>The shop</h1>", false, [`sid=${session}; Path=/; HttpOnly`], to];
+        if (password !== "right") return [401, "application/json", '{"error":"Wrong."}'];
+        // "kept": whoever signs in goes on with the number that they have.
+        return as === "cookie" || as === "kept" ? [200, "application/json", '{"ok":true}', false, [...(as === "kept" ? [] : [`sid=${session}; Path=/; HttpOnly`]), ...more]] : [200, "application/json", JSON.stringify({ token: session }), false, more];
+    }
+    if (target === "/api/token" && method === "POST") return isIn ? [200, "application/json", JSON.stringify({ token: sessionOf(JSON.parse(body).for) })] : [401, "application/json", "{}"];
+    const invoice = /^\/api\/invoices\/(\d+)$/.exec(target)?.[1];
+    if (invoice !== undefined || target === "/api/orders") return isIn ? [200, "application/json", INVOICE(invoice ?? 1), false, more] : [401, "application/json", '{"error":"Sign in first."}'];
+    return target.endsWith("-gone") || hunt.isNamedByDigest(target) || target.startsWith("/api/files/") ? [404, "application/json", '{"error":"There is no such thing."}'] : [200, "text/html", "<h1>The shop</h1>", false, more];
+}
+const showsIt = (who, time = 0, as = "cookie") => (as === "cookie" ? { cookie: `sid=${sessionOf(who, time)}` } : { authorization: `Bearer ${sessionOf(who, time, as === "jwt" ? "jwt" : "cookie")}` });
+const inFrom = (later, from, looks, who, time = 0, as = "cookie", email = `${who}@mail.net`) => [later, from, { ...looks, ...JSON_SENT }, "/api/login", "POST", JSON.stringify({ email, password: "right", time, ...(as === "cookie" ? {} : { as }) })];
+const [TOOL_, CHROME_, OWN_HOME, THEIR_OFFICE] = [{ "user-agent": "python-requests/2.32" }, browsers(), "198.51.100.20", "198.51.100.30"];
+const APP_LOOKS = { "user-agent": "ShopApp/4.2 (iOS)" };
+const roams = (at) => `203.0.${100 + Math.floor(at / 200)}.${1 + (at % 200)}`;
+const CLIMBS = ["/x?file=..%2F..%2F..%2Fetc%2Fpasswd", "/x?id=1+union+select+1,2,3--", "/x?u=%24%7Bjndi:ldap://x.example/a%7D"];
+// The website is known to turn strangers away there, and that it hands out another cookie each time.
+const [ASKED_BEFORE, SEEN_BEFORE] = [[1000, "198.51.100.9", CHROME_, "/api/orders"], ["ben", "cleo", "dora"].map((who, at) => inFrom(1000, `198.51.101.${1 + at}`, CHROME_, who))];
+const readsOn = (looks, shown, many = 16, first = 0) => Array.from({ length: many }, (_, at) => [1000, roams(first + at), { ...looks, ...(typeof shown === "function" ? shown(at) : shown) }, `/api/invoices/${3001 + at}`]);
+const SPELLED = ["eve@mail.net", "EVE@mail.net", " eve@mail.net", "Eve@Mail.Net "];
+/** Whoever comes with some cookies, and what the website is to hand out along with its answer. */
+const withThese = (looks, cookies, hands = []) => ({ ...looks, ...(cookies.length === 0 ? {} : { cookie: cookies.join("; ") }), ...(hands.length === 0 ? {} : { "x-hands": hands.join("|") }) });
+const signs = (later, from, looks, who, { shows = [], hands = [], time = 0, as = "cookie", email = `${who}@mail.net` } = {}) => [later, from, { ...withThese(looks, shows, hands), ...JSON_SENT }, "/api/login", "POST", JSON.stringify({ email, password: "right", time, ...(as === "cookie" ? {} : { as }) })];
+const sid = (who, time = 0) => `sid=${sessionOf(who, time)}`;
+const other = (name, which) => `${name}=${sha256(`${name} ${which}`)}`;
+/** Each of some people looks at their orders, or sends something, from wherever they are. */
+const looksIn = (...all) => all.flatMap(([from, looks, cookies]) => [[1000, from, withThese(looks, cookies), "/api/orders"], [0, from, { ...withThese(looks, cookies), ...JSON_SENT }, "/api/contact", "POST", '{"text":"Hello"}']]);
+const huntsFrom = (from, looks, cookies) => CLIMBS.map((climbs, at) => [1000, typeof from === "function" ? from(at) : from, withThese(looks, cookies), climbs]);
+const FIREFOX_ = { ...CHROME_, "user-agent": "Mozilla/5.0 (Windows NT 10.0; rv:145.0) Gecko/20100101 Firefox/145.0" };
+const [KEY_OF_ALL, CHOICE] = [sha256("the key of the page"), other("_choices", "agreed")];
+const guesses = (later, from, looks, many, first = 0) => Array.from({ length: many }, (_, at) => [later, from, { ...looks, ...JSON_SENT }, "/api/login", "POST", JSON.stringify({ email: "luis@mail.net", password: `guess-${first + at}` })]);
+/** Somebody is caught in an office, with what they were signed in with. */
+const CAUGHT_THERE = [ASKED_BEFORE, ...SEEN_BEFORE, signs(1000, THEIR_OFFICE, CHROME_, "eve"), ...huntsFrom(THEIR_OFFICE, CHROME_, [sid("eve")])];
+/** A colleague of theirs with the very same browser, who signs in only then (plugin/test/follow.test.ts). */
+const SIGNS_IN_LATER = [
+    ["is let off, and nobody else is", [
+        ...CAUGHT_THERE, [1000, THEIR_OFFICE, CHROME_, "/x"], ...guesses(1000, THEIR_OFFICE, CHROME_, 1), signs(1000, THEIR_OFFICE, CHROME_, "ana"), ...looksIn([THEIR_OFFICE, CHROME_, [sid("ana")]], [THEIR_OFFICE, CHROME_, []], [THEIR_OFFICE, CHROME_, [sid("eve")]], [roams(5), FIREFOX_, [sid("ana")]]),
+        [1000, THEIR_OFFICE, withThese(CHROME_, [sid("ana")]), CLIMBS[1]], [1000, THEIR_OFFICE, withThese(CHROME_, [sid("ana")]), CLIMBS[2]], ...looksIn([THEIR_OFFICE, CHROME_, [sid("ana")]]), [1000, THEIR_OFFICE, withThese(CHROME_, [sid("ana")]), CLIMBS[0]], ...looksIn([THEIR_OFFICE, CHROME_, [sid("ana")]], [roams(5), FIREFOX_, [sid("ana")]]),
+        signs(1000, THEIR_OFFICE, CHROME_, "ben", { time: 7 }), [HOUR + 1000, THEIR_OFFICE, CHROME_, "/x"], signs(1000, THEIR_OFFICE, CHROME_, "ben", { time: 7 }), ...looksIn([THEIR_OFFICE, CHROME_, [sid("ben", 7)]]),
+    ]],
+    ["has three tries in an hour", [...CAUGHT_THERE, ...guesses(1000, THEIR_OFFICE, CHROME_, 4), signs(1000, THEIR_OFFICE, CHROME_, "ana"), signs(3_600_000, THEIR_OFFICE, CHROME_, "ana"), ...looksIn([THEIR_OFFICE, CHROME_, [sid("ana")]])]],
+    ["has none where somebody guessed passwords", [ASKED_BEFORE, ...SEEN_BEFORE, ...guesses(1000, THEIR_OFFICE, CHROME_, 30), signs(1000, THEIR_OFFICE, CHROME_, "ana"), ...huntsFrom(THEIR_OFFICE, CHROME_, []), signs(1000, THEIR_OFFICE, CHROME_, "ana"), [3_000_000, THEIR_OFFICE, CHROME_, "/x"], ...huntsFrom(THEIR_OFFICE, CHROME_, []), signs(900_000, THEIR_OFFICE, CHROME_, "ana")]],
+    ["had signed in before whoever did it did so once more, and stays in", [
+        ...CAUGHT_THERE, signs(1000, THEIR_OFFICE, CHROME_, "ana"), signs(1000, THEIR_OFFICE, CHROME_, "eve", { time: 3 }), ...huntsFrom(THEIR_OFFICE, CHROME_, [sid("eve", 3)]), ...looksIn([THEIR_OFFICE, CHROME_, [sid("eve", 3)]], [THEIR_OFFICE, CHROME_, [sid("ana")]]), signs(1000, THEIR_OFFICE, CHROME_, "ben", { time: 7 }),
+        signs(1000, roams(6), APP_LOOKS, "cleo", { time: 7 }), ...looksIn([THEIR_OFFICE, CHROME_, [sid("cleo", 7)]]),
+    ]],
+    ["had signed in at home since", [...CAUGHT_THERE, signs(1000, roams(6), APP_LOOKS, "cleo", { time: 7 }), ...looksIn([THEIR_OFFICE, CHROME_, [sid("cleo", 7)]])]],
+    ["shows the number that they have as a visitor, or that the one who did it has", [
+        ASKED_BEFORE, ...[1, 2, 3, 4].map((nth) => [1000, `198.51.104.${nth}`, withThese(FIREFOX_, [], [other("visit", nth)]), "/"]), ...["eve", "ana"].map((who) => [1000, THEIR_OFFICE, withThese(CHROME_, [], [other("visit", who)]), "/"]), ...huntsFrom(THEIR_OFFICE, CHROME_, [other("visit", "eve")]),
+        ...["eve", "ana"].map((who) => signs(1000, THEIR_OFFICE, CHROME_, who, { shows: [other("visit", who)] })), ...looksIn([THEIR_OFFICE, CHROME_, [other("visit", "ana"), sid("ana")]], [THEIR_OFFICE, CHROME_, [other("visit", "eve")]]),
+    ]],
+    ["shows what the other one had, or a mark, or is no person in a browser, or sends something else", [
+        ...CAUGHT_THERE, signs(1000, THEIR_OFFICE, CHROME_, "ana", { shows: [sid("eve")] }), [1000, THEIR_OFFICE, withThese(CHROME_, [sid("eve")]), "/x?file=..%2F..%2F..%2Fetc%2Fshadow"], (marks) => signs(1000, THEIR_OFFICE, CHROME_, "ana", { shows: marks.slice(-1) }), signs(1000, THEIR_OFFICE, { "user-agent": CHROME_["user-agent"] }, "ana"),
+        signs(1000, THEIR_OFFICE, says("cross-site", "document"), "ana"), [1000, THEIR_OFFICE, { ...CHROME_, ...JSON_SENT }, "/api/login", "POST", JSON.stringify({ email: "ana@mail.net", password: "right", remember: "' OR '1'='1" })], [1000, THEIR_OFFICE, { ...CHROME_, ...JSON_SENT }, "/api/contact", "POST", '{"email":"ana@mail.net","password":"right"}'],
+    ]],
+    ...[["200|text/html; charset=utf-8|", "the page again"], ["302||/login?error=1", "back to where it was typed"], ["302||https://shop.example.com/en/login", "back there, by its whole name"], ["302||?again=1", "to the same address"], ["302||/account", "on to the account"], ["303||https://shop.example.com/", "to the front page"], ["200|application/json|", "a word"], ["204||", "nothing"]]
+        .map(([answer, what]) => [`is answered with ${what}`, [...CAUGHT_THERE, signs(1000, THEIR_OFFICE, { ...CHROME_, "x-says": answer }, "ana"), ...looksIn([THEIR_OFFICE, CHROME_, [sid("ana")]])]]),
+    ["goes on with the number that they have had since they came, or is handed another one with every answer", [
+        ASKED_BEFORE, ...SEEN_BEFORE, ...[1, 2, 3, 4].map((nth) => [1000, `198.51.103.${nth}`, withThese(FIREFOX_, [], [sid("guest", nth)]), "/"]), [1000, THEIR_OFFICE, withThese(CHROME_, [], [sid("eve")]), "/"], [0, THEIR_OFFICE, withThese(CHROME_, [], [sid("ana")]), "/"], signs(1000, THEIR_OFFICE, CHROME_, "eve", { as: "kept", shows: [sid("eve")] }), ...huntsFrom(THEIR_OFFICE, CHROME_, [sid("eve")]),
+        signs(1000, THEIR_OFFICE, CHROME_, "ana", { as: "kept", shows: [sid("ana")] }), ...looksIn([THEIR_OFFICE, CHROME_, [sid("ana")]], [THEIR_OFFICE, CHROME_, [sid("eve")]]), signs(1000, THEIR_OFFICE, CHROME_, "ben", { time: 9 }), [61_000, THEIR_OFFICE, withThese(CHROME_, [sid("ben", 9)], [sid("ben", 10)]), "/api/orders"], ...looksIn([THEIR_OFFICE, CHROME_, [sid("ben", 10)]]),
+    ]],
+];
+/** Programs that keep things by their digest, and ask for each before it is made, with nothing that says who they are. And what guesses beside that. */
+const BY_DIGEST = [
+    ...[["docker/27.3.1", (at) => `/v2/shop/web/blobs/sha256:${sha256(`layer ${at}`)}`, "HEAD"], ["curl/8.7 Nix/2.24", (at) => `/${sha256(`nix ${at}`).replace(/e/g, "z").slice(0, 32)}.narinfo`, "GET"], ["Gradle/8.10", (at) => `/cache/${sha256(`gradle ${at}`).slice(0, 32)}`, "GET"], ["Go-http-client/2.0", (at) => `/backup/data/${sha256(`restic ${at}`)}`, "HEAD"]]
+        .map(([name, at, method]) => [`"${name}" asks for forty things by their digest, and then for some by words`, [
+            ...Array.from({ length: 40 }, (_, nth) => [1000, "203.0.113.150", { "user-agent": name }, `${at(nth)}`, method]), ...Array.from({ length: 18 }, (_, nth) => [1000, "203.0.113.150", { "user-agent": name }, `/api/${word(nth)}-gone`]), [1000, "203.0.113.150", { "user-agent": name }, "/x"],
+        ]]),
+    ["a front end that is asked for files by numbers that were drawn, beside what it is given", [...Array.from({ length: 30 }, (_, nth) => [1000, "203.0.113.151", { "user-agent": "axios/1.7" }, nth % 3 === 0 ? "/x" : `/api/files/${A_UUID.replace(/^.{8}/, sha256(`file ${nth}`).slice(0, 8))}`]), [1000, "203.0.113.151", { "user-agent": "axios/1.7" }, "/x"]]],
+    ["numbers that look drawn, and count up", [...Array.from({ length: 14 }, (_, nth) => [1000, "203.0.113.152", { "user-agent": "curl/8.7" }, `/api/files/00000000-0000-0000-0000-${String(nth).padStart(12, "0")}`]), [1000, "203.0.113.152", { "user-agent": "curl/8.7" }, "/x"]]],
+];
+/** People who did nothing, beside or after somebody who did (plugin/test/beside.test.ts). */
+const PEOPLE_BESIDE = [
+    ...BY_DIGEST,
+    ...SIGNS_IN_LATER.map(([what, steps]) => [`a colleague who ${what}`, steps]),
+    ...[[], [other("company", "f")]].flatMap((stays) => [[TOOL_, roams(70)], [CHROME_, THEIR_OFFICE]].map(([looks, from], at) => [`a company's cookie that comes with the session, and ${stays.length === 0 ? "nobody signs in twice" : "is said once more when somebody signs in anew"} (${at})`, [
+        ASKED_BEFORE, ...["f", "g", "h"].map((which, nth) => signs(1000, `198.51.102.${nth}`, CHROME_, which, { hands: [other("company", which)] })), ...(stays.length === 0 ? [] : [signs(1000, "198.51.102.0", CHROME_, "f", { time: 1, shows: [sid("f"), ...stays], hands: stays })]),
+        signs(1000, from, looks, "eve", { hands: [other("company", "acme")] }), ...looksIn([from, looks, [sid("eve"), other("company", "acme")]], [OWN_HOME, CHROME_, [sid("ana"), other("company", "acme")]]), ...huntsFrom(from, looks, [other("company", "acme"), sid("eve")]),
+        ...looksIn([OWN_HOME, CHROME_, [sid("ana"), other("company", "acme")]], [roams(71), FIREFOX_, [other("company", "acme")]], [roams(72), APP_LOOKS, [other("company", "acme"), sid("eve")]], [roams(73), APP_LOOKS, [sid("eve"), other("company", "made up")]], [from, looks, [sid("eve")]]),
+    ]])),
+    ...[["a cookie for the device", [other("device", "of ana")], "cookie"], ["a number that stays when somebody signs in", [], "kept"]].map(([what, hands, as]) => [`somebody who signs in anew, with ${what}`, [
+        ASKED_BEFORE, ...SEEN_BEFORE, ...[1, 2, 3, 4].map((nth) => [1000, `198.51.103.${nth}`, withThese(FIREFOX_, [], [sid("guest", nth)]), "/"]), [1000, OWN_HOME, withThese(CHROME_, [], as === "kept" ? [sid("ana")] : []), "/"],
+        signs(1000, OWN_HOME, CHROME_, "ana", { as, shows: as === "kept" ? [sid("ana")] : [], hands }), ...huntsFrom((at) => roams(60 + at), TOOL_, [sid("ana"), ...hands]), ...looksIn([OWN_HOME, CHROME_, [sid("ana"), ...hands]], [roams(66), TOOL_, [sid("ana"), ...hands]]),
+        signs(1000, OWN_HOME, CHROME_, "ana", { as, time: as === "kept" ? 0 : 1, shows: [sid("ana"), ...hands] }), ...looksIn([OWN_HOME, CHROME_, [sid("ana", as === "kept" ? 0 : 1), ...hands]], [roams(61), TOOL_, [sid("ana"), ...hands]], [roams(67), TOOL_, [sid("ana"), ...hands]]),
+        signs(1000, OWN_HOME, CHROME_, "ben", { shows: hands }), ...looksIn([OWN_HOME, CHROME_, [sid("ben"), ...hands]]),
+    ]]),
+    ...[[CHROME_, APP_LOOKS], [TOOL_, TOOL_]].map(([first, second], at) => [`a demo where whoever signs in is given the same (${at})`, [
+        ASKED_BEFORE, ...SEEN_BEFORE, inFrom(1000, roams(50), first, "dora", 5, "token"), [1000, roams(50), { ...first, ...showsIt("dora", 5, "token") }, "/api/orders"], [20_000, roams(51), second, "/x"], inFrom(0, roams(51), second, "dora", 5, "token"),
+        ...CLIMBS.map((climbs) => [1000, roams(51), { ...second, ...showsIt("dora", 5, "token") }, climbs]), [1000, roams(50), { ...first, ...showsIt("dora", 5, "token") }, "/api/orders"], [1000, roams(52), { ...FIREFOX_, ...showsIt("dora", 5, "token") }, "/api/orders"],
+    ]]),
+    ["an office with one browser, where everybody shows the same key and the same choice", [
+        ASKED_BEFORE, ...SEEN_BEFORE, ...["ana", "ben"].map((who) => signs(1000, THEIR_OFFICE, { ...CHROME_, "x-api-key": KEY_OF_ALL }, who, { time: 2, shows: [CHOICE] })), ...looksIn([THEIR_OFFICE, { ...CHROME_, "x-api-key": KEY_OF_ALL }, [CHOICE, sid("ana", 2)]]),
+        signs(60_000, THEIR_OFFICE, { ...CHROME_, "x-api-key": KEY_OF_ALL }, "eve", { shows: [CHOICE] }), ...huntsFrom(THEIR_OFFICE, { ...CHROME_, "x-api-key": KEY_OF_ALL }, [CHOICE, sid("eve")]),
+        ...looksIn(...["ana", "ben", "eve"].map((who) => [THEIR_OFFICE, { ...CHROME_, "x-api-key": KEY_OF_ALL }, [CHOICE, sid(who, who === "eve" ? 0 : 2)]]), [THEIR_OFFICE, { ...CHROME_, "x-api-key": KEY_OF_ALL }, [CHOICE]], [roams(40), { ...FIREFOX_, "x-api-key": KEY_OF_ALL }, [CHOICE]]),
+    ]],
+    ["a tool that is handed another session with every answer, and somebody beside it", [
+        ASKED_BEFORE, ...SEEN_BEFORE, inFrom(1000, roams(30), TOOL_, "eve"), ...Array.from({ length: 12 }, (_, at) => [1000, roams(30), withThese(TOOL_, [sid("eve", at)], [sid("eve", at + 1)]), "/api/orders"]), ...huntsFrom((at) => roams(31 + at), TOOL_, [sid("eve", 12)]),
+        ...looksIn([roams(35), APP_LOOKS, [sid("eve", 12)]], [roams(36), CHROME_, [sid("eve", 9)]], [roams(37), CHROME_, [sid("eve", 1)]], [roams(38), CHROME_, [sid("eve", 40)]]),
+    ]],
+    ["tokens that somebody has made for others, and one who works with one of them", [
+        ASKED_BEFORE, ...SEEN_BEFORE, signs(1000, OWN_HOME, CHROME_, "ana", { as: "token" }), ...["ben", "cleo"].map((who) => [1000, OWN_HOME, { ...CHROME_, authorization: `Bearer ${sessionOf("ana")}`, ...JSON_SENT }, "/api/token", "POST", JSON.stringify({ for: who, email: `${who}@mail.net` })]),
+        ...CLIMBS.map((climbs) => [1000, roams(20), { ...TOOL_, ...showsIt("ben", 0, "token") }, climbs]), ...[[OWN_HOME, CHROME_, "ana"], [roams(21), APP_LOOKS, "ben"], [roams(22), TOOL_, "cleo"], [roams(20), TOOL_, "ben"]].map(([from, looks, who]) => [1000, from, { ...looks, ...showsIt(who, 0, "token") }, "/api/orders"]),
+    ]],
+    ["whoever sits down next at a public computer", [
+        ASKED_BEFORE, ...SEEN_BEFORE, signs(1000, THEIR_OFFICE, CHROME_, "eve"), ...huntsFrom(THEIR_OFFICE, CHROME_, [sid("eve")]), [1000, THEIR_OFFICE, withThese(CHROME_, [sid("eve")]), "/x?a=1"],
+        ...[[0, "eve", 0], [HOUR + 1000, "eve", 0], [0, "ana", 1]].map(([later, who, time]) => (marks) => [later, THEIR_OFFICE, withThese(CHROME_, [sid(who, time), ...marks.slice(-1)]), "/api/orders"]), (marks) => signs(1000, THEIR_OFFICE, CHROME_, "ana", { time: 1, shows: [sid("eve"), ...marks.slice(-1)] }),
+        (marks) => [1000, THEIR_OFFICE, withThese(CHROME_, [sid("ana", 1), ...marks.slice(-1)]), "/api/orders"], (marks) => [1000, roams(10), withThese(CHROME_, [sid("eve"), ...marks.slice(-1)]), "/api/orders"],
+    ]],
+    ...[["axios/1.7", 1], ["", 4], ["Java/21", 2], ["curl/8.7", 1], ["python-requests/2.32", 1], ["Go-http-client/2.0", 1]].map(([name, many]) => [`${many} with "${name}" who work through their orders`, [
+        ASKED_BEFORE, ...SEEN_BEFORE, ...Array.from({ length: many }, (_, at) => inFrom(1000, roams(at), { "user-agent": name }, "ana", at)), ...Array.from({ length: 15 }, (_, at) => [4000, roams(at % many), { "user-agent": name, ...showsIt("ana", at % many) }, `/api/invoices/${3001 + at}`]),
+        inFrom(1000, roams(0), { "user-agent": name }, "ana", 9), [1000, roams(0), { "user-agent": name, ...showsIt("ana", 9) }, "/api/invoices/3099"],
+    ]]),
+    ["a server that signs in itself, and shows that beside the sign-in of each customer", [
+        ASKED_BEFORE, ...SEEN_BEFORE, signs(1000, roams(0), TOOL_, "service"), ...["ana", "ben"].map((who) => inFrom(1000, roams(0), TOOL_, who, 3)), ...huntsFrom(roams(1), CHROME_, ["service=" + sessionOf("service"), sid("ana", 3)]), ...looksIn([roams(2), APP_LOOKS, [sid("ana", 3)]], [roams(3), APP_LOOKS, [sid("ben", 3)]], [roams(4), APP_LOOKS, [sid("service")]]),
+    ]],
+    ["somebody who presses twice, and a password that everybody has who knows it", [
+        ASKED_BEFORE, inFrom(1000, OWN_HOME, CHROME_, "ana", 0, "jwt"), inFrom(1000, OWN_HOME, CHROME_, "ana", 0, "jwt"), ...CLIMBS.map((climbs, at) => [1000, roams(at), { ...TOOL_, ...showsIt("ana", 0, "jwt") }, climbs]), [1000, OWN_HOME, { ...CHROME_, ...showsIt("ana", 0, "jwt") }, "/api/orders"],
+        [1000, roams(9), { ...TOOL_, ...JSON_SENT }, "/api/login", "POST", '{"password":"right"}'], ...huntsFrom((at) => roams(10 + at), TOOL_, [sid("nobody")]), [1000, roams(15), withThese(CHROME_, [sid("nobody")]), "/x"], [1000, roams(16), { ...withThese(CHROME_, [sid("nobody")]), ...JSON_SENT }, "/api/contact", "POST", "{}"],
+    ]],
+];
+const SESSIONS = Object.fromEntries([
+    ...PEOPLE_BESIDE,
+    ...["cookie", "token", "jwt"].flatMap((as) => [
+        [`a program that signed in, from another address each time (${as})`, [ASKED_BEFORE, ...SEEN_BEFORE, inFrom(1000, roams(90), TOOL_, "eve", 0, as), ...readsOn(TOOL_, showsIt("eve", 0, as))]],
+        [`a program that signs in again before every record (${as})`, [ASKED_BEFORE, ...SEEN_BEFORE, ...Array.from({ length: 16 }, (_, at) => [inFrom(1000, roams(200 + at), TOOL_, "eve", at, as, SPELLED[at % 4]), [1000, roams(at), { ...TOOL_, ...showsIt("eve", at, as) }, `/api/invoices/${3001 + at}`]]).flat()]],
+        [`a program that was caught with it, and what else shows it (${as})`, [ASKED_BEFORE, ...SEEN_BEFORE, inFrom(1000, roams(90), TOOL_, "eve", 0, as), ...CLIMBS.map((climbs, at) => [1000, roams(80 + at), { ...TOOL_, ...showsIt("eve", 0, as) }, climbs]), ...readsOn(TOOL_, showsIt("eve", 0, as), 4), ...readsOn(CHROME_, showsIt("eve", 0, as), 2, 20), [1000, roams(30), TOOL_, "/x"], [1000, roams(1), TOOL_, "/x"]]],
+        [`a browser that was caught with it, and whoever was signed in beside it before (${as})`, [
+            ASKED_BEFORE, ...SEEN_BEFORE, inFrom(1000, THEIR_OFFICE, CHROME_, "ana", 0, as), [1000, THEIR_OFFICE, { ...CHROME_, ...showsIt("ana", 0, as) }, "/api/orders"], inFrom(1000, THEIR_OFFICE, CHROME_, "eve", 0, as), ...CLIMBS.map((climbs) => [1000, THEIR_OFFICE, { ...CHROME_, ...showsIt("eve", 0, as) }, climbs]),
+            [1000, THEIR_OFFICE, { ...CHROME_, ...showsIt("ana", 0, as) }, "/api/orders"], [1000, THEIR_OFFICE, { ...CHROME_, ...showsIt("eve", 0, as) }, "/api/orders"], [1000, THEIR_OFFICE, CHROME_, "/x"], [1000, roams(5), { ...CHROME_, ...showsIt("eve", 0, as) }, "/api/orders"], [1000, roams(6), { ...CHROME_, ...showsIt("ana", 0, as) }, "/api/orders"],
+            inFrom(1000, roams(7), CHROME_, "ben", 1, as), [1000, THEIR_OFFICE, { ...CHROME_, ...showsIt("ben", 1, as) }, "/api/orders"], [HOUR + 1000, THEIR_OFFICE, { ...CHROME_, ...showsIt("ben", 1, as) }, "/api/orders"],
+        ]],
+        [`somebody whose sign-in was stolen, and who signs in anew (${as})`, [
+            ASKED_BEFORE, ...SEEN_BEFORE, inFrom(1000, OWN_HOME, CHROME_, "ana", 0, as), [1000, OWN_HOME, { ...CHROME_, ...showsIt("ana", 0, as) }, "/api/orders"], ...CLIMBS.map((climbs, at) => [1000, roams(80 + at), { ...TOOL_, ...showsIt("ana", 0, as) }, climbs]), [1000, OWN_HOME, { ...CHROME_, ...showsIt("ana", 0, as) }, "/api/orders"],
+            inFrom(1000, OWN_HOME, { ...CHROME_, ...showsIt("ana", 0, as) }, "ana", 1, as), [1000, OWN_HOME, { ...CHROME_, ...showsIt("ana", 1, as) }, "/api/orders"], [1000, roams(9), { ...TOOL_, ...showsIt("ana", 0, as) }, "/api/orders"],
+        ]],
+    ]),
+    ["somebody whose password was stolen, at home and with a tool of the thief's", [ASKED_BEFORE, ...SEEN_BEFORE, ...Array.from({ length: 13 }, (_, at) => [inFrom(1000, roams(200 + at), TOOL_, "ana", 1 + at), [1000, roams(at), { ...TOOL_, ...showsIt("ana", 1 + at) }, `/api/invoices/${3001 + at}`]]).flat(), inFrom(1000, OWN_HOME, CHROME_, "ana", 40), [1000, OWN_HOME, { ...CHROME_, ...showsIt("ana", 40) }, "/api/orders"]]],
+    ["pictures that somebody planted, for a browser that is signed in", [ASKED_BEFORE, ...SEEN_BEFORE, inFrom(1000, OWN_HOME, CHROME_, "ana"), ...CLIMBS.map((climbs) => [1000, OWN_HOME, { ...says("same-origin", "image"), "sec-fetch-mode": "no-cors", ...showsIt("ana") }, climbs]), ...CLIMBS.map((climbs) => [1000, OWN_HOME, { ...says("cross-site", "document"), ...showsIt("ana") }, climbs]), [1000, OWN_HOME, { ...CHROME_, ...showsIt("ana") }, "/api/orders"], [1000, roams(3), { ...CHROME_, ...showsIt("ana") }, "/api/orders"]]],
+    ["a token that somebody wrote down in Ana's name, beside their own sign-in", [ASKED_BEFORE, ...SEEN_BEFORE, inFrom(1000, OWN_HOME, CHROME_, "ana", 0, "jwt"), [1000, OWN_HOME, { ...CHROME_, ...showsIt("ana", 0, "jwt") }, "/api/orders"], inFrom(1000, roams(90), TOOL_, "eve"), ...CLIMBS.map((climbs, at) => [1000, roams(80 + at), { ...TOOL_, cookie: `sid=${sessionOf("eve")}; token=${sessionOf("ana", 0, "jwt").replace(/[^.]*$/, sha256("made up"))}` }, climbs]), [1000, OWN_HOME, { ...CHROME_, ...showsIt("ana", 0, "jwt") }, "/api/orders"], [1000, roams(80), { ...TOOL_, ...showsIt("eve") }, "/api/orders"]]],
+    ["what the website refused a program that shows what it is signed in with, and that elsewhere", [ASKED_BEFORE, ...SEEN_BEFORE, inFrom(1000, roams(90), TOOL_, "eve"), ...Array.from({ length: 12 }, (_, at) => [1000, roams(80), { ...TOOL_, ...showsIt("eve") }, `/api/${word(at)}-gone`]), [1000, roams(80), { ...TOOL_, ...showsIt("eve") }, "/x"], [1000, roams(81), { ...TOOL_, ...showsIt("eve") }, "/api/orders"]]],
+    ["what the website refused a program, and what it is signed in with elsewhere", [ASKED_BEFORE, ...SEEN_BEFORE, inFrom(1000, roams(90), TOOL_, "eve"), ...Array.from({ length: 12 }, (_, at) => [1000, roams(80), TOOL_, `/api/${word(at)}-gone`]), [1000, roams(81), { ...TOOL_, ...showsIt("eve") }, "/api/orders"]]],
+].map(([name, steps]) => [name, { says: saysSessions, steps, doors: { knows: true } }]));
+
+for (const [name, { says = saysCompany, steps, ...how }] of [...Object.entries(SESSIONS), ...Object.entries(PLAYED), ...Object.entries(COMPANY).map(([name, day]) => [name, { doors: KNOWS, ...day }])]) {
+    // What somebody was marked with is only known once it was given.
+    const stepOf = (step, marks) => (typeof steps[step] === "function" ? steps[step](marks) : steps[step]);
+    days.push(await lived(START + 5000 * 86_400_000, steps.length, (step, marks) => { const one = stepOf(step, marks); return [one[0], name, one.slice(1, 6), one[6]]; }, { says, ...how }));
 }
 fs.writeFileSync(path.join(root, "php/test/vectors.json"), JSON.stringify({ siteKey: SITE_KEY, small, texts, days }, (_name, value) => (typeof value === "string" ? value.toWellFormed() : value)));
 const all = days.flatMap(({ steps }) => steps);

@@ -13,6 +13,7 @@ interface Program {
     cwd: () => string;
     argv: string[];
     pid: number;
+    ppid: number;
 }
 /** What Node says of the program, where that is to be had. Written like this Next.js finds no word in it that it would warn of while a website is built. */
 const program = (): Program | undefined => Reflect.get(globalThis, "process") as Program | undefined;
@@ -47,6 +48,12 @@ export function shelfHere({ fs, os, path }: Parts = partsHere()): Shelf | undefi
         const { mode, uid } = fs.lstatSync(folder());
         return node.getuid === undefined || (uid === node.getuid() && (mode & 0o077) === 0);
     };
+    /** Where something is written before it is put in its place. One that lies there was left when a disk was full, or the machine stopped: in a container each start has the same number. */
+    const halfOf = (file: string): string => {
+        const half = `${file}.${node.pid}`;
+        fs.rmSync(half, { force: true });
+        return half;
+    };
     return {
         read(number) {
             try {
@@ -64,11 +71,34 @@ export function shelfHere({ fs, os, path }: Parts = partsHere()): Shelf | undefi
                 }
                 const file = path.join(folder(), number);
                 // Written beside it first: another process never reads half a key.
-                const half = `${file}.${node.pid}`;
+                const half = halfOf(file);
                 fs.writeFileSync(half, key, { mode: 0o600, flag: "wx" });
                 fs.renameSync(half, file);
             } catch {
                 // Then every process gets it by itself.
+            }
+        },
+        share(key) {
+            try {
+                fs.mkdirSync(folder(), { recursive: true, mode: 0o700 });
+                const file = path.join(folder(), `by-itself-${node.ppid}`);
+                if (!isOurs()) {
+                    return null;
+                }
+                const half = halfOf(file);
+                fs.writeFileSync(half, key, { mode: 0o600, flag: "wx" });
+                try {
+                    // It is there whole or not at all, and never in the place of another one.
+                    fs.linkSync(half, file);
+                } catch {
+                    // Another process was first.
+                } finally {
+                    fs.unlinkSync(half);
+                }
+                const there = fs.readFileSync(file, "utf8").trim();
+                return there === "" ? null : there;
+            } catch {
+                return null;
             }
         },
     };

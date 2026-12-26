@@ -4,7 +4,7 @@
 
 It doesn't go by a list of bad addresses. Three things give an attacker away.
 
-**How your site answers them.** Guessing pages that don't exist. Being refused again and again. Opening records one by one. Trying one wrong password after another. It doesn't matter what the pages are called, so there's nothing to learn by heart and avoid.
+**How your site answers them.** Guessing pages that don't exist. Being refused again and again. Opening records one by one. Trying one wrong password after another, also where your site only shows the login page again. It doesn't matter what the pages are called, so there's nothing to learn by heart and avoid.
 
 **What they send.** A database command in an address, or code in an email field, never reaches your site. This works from the very first request, from any address. We replayed 73,924 recorded attack requests. 96 in 100 were recognised from that one request alone.
 
@@ -20,13 +20,16 @@ This code is open, so we assume attackers have read it. Saying "I'm a browser" o
 
 An IP address is not a visitor. A family, an office or a whole phone network can share one, and a bot can use thousands.
 
-So a visitor is three things together: the address, the browser, and whether it really is a browser. A bot that only says "I'm Chrome" counts as a program. The customer behind the same address, with the real Chrome, stays logged in.
+So the plugin goes by the login first. When your site logs someone in, it hands them a cookie or a token. The plugin learns which of those your site gives to one person only, and knows that login again from any address, under any browser name.
 
-- **A program** is locked out at the first clear attack. It does nothing it wasn't told to.
+Someone without a login is three things together: the address, the browser, and whether it really is a browser. A bot that only says "I'm Chrome" counts as a program.
+
+- **A program** is locked out at the first clear attack. It does nothing it wasn't told to. If it shows a login that your site knows, it takes three, because your own server may be passing on what a customer typed. Then that login is locked out too, from every address.
 - **A person in a browser** gets more room, because someone else may be behind it: a link in an email, or a picture in a review. It takes three different attacks within ten minutes.
-- **People aren't locked out for sharing an address** with an attacker. One case is left: exactly the same real browser at the same address. That person can see your site logged out for up to an hour.
+- **People aren't locked out for sharing an address** with an attacker. A customer who is logged in stays logged in, even with exactly the same browser on the same network. If your site was restarted since, or if they weren't logged in, [they log in](limits.md#who-it-can-hit-by-mistake).
+- **If a login is stolen,** and the thief attacks with it, that login stops working for both of them. The owner logs in again and carries on. Logging in again always helps, so that nobody stays out for somebody else.
 
-**When someone comes back from another address,** they're recognised if they kept their cookies, or if they use a fake key from the maze. If they threw everything away, they start as a stranger, without a login. An attack they send is still refused, like anyone's.
+**When someone without a login comes back from another address,** they're recognised if they kept their cookies, or if they use a fake key from the maze. If they threw everything away, they start as a stranger. An attack they send is still refused, like anyone's.
 
 What's still open is in [What it can't do](limits.md#what-can-get-past-it).
 

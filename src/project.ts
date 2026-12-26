@@ -651,6 +651,7 @@ export function detect(dir: string, isStaying = true): Project {
         throwIfAbove(dir, true);
         throw new Error(
             `There is no website in ${dir} that is known here. Run it in the folder with your website's code, whatever language that is in.\n` +
+                `To see it at work on this computer first, with nothing to set up:\n  ${RUN} demo\n` +
                 `WordPress and PHP have a plugin of their own: ${DEFAULT_ENDPOINT}\nIf your website's code is somewhere else, this says how to put the plugin in front of it:\n  ${RUN} yourwebsite.com --in-front`,
         );
     }

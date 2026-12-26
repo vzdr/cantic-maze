@@ -16,16 +16,17 @@ import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeStream } from "node:stream/web";
 import * as zlib from "node:zlib";
 
-import { asksForASignIn, cookiesSetBy, typeOf } from "./answers.js";
+import { asksForASignIn, cookiesSetBy, typeOf, whereTo } from "./answers.js";
 import { BODY_LIMIT, createMaze, endpointFrom, type Maze, type MazeContext, type MazeOptions, type Follow, huntSetting, KEPT_BACK_MS, listed, proxiesInFront, reachedFrom, visitorBehind, visitorConnected } from "./core.js";
-import { createKeys, runsInCopies, ticketIn } from "./keys.js";
+import { createKeys, memoryOn, runsInCopies, ticketIn } from "./keys.js";
 import { numberHere, shelfHere } from "./shelf.js";
 import { INNER_HEADER, outsideAnswer, ownStatus, readOwnRobots, sentAnswer, strangersHeaders } from "./inner.js";
 import { hold, watch } from "./outgoing.js";
 import { isNoText } from "./reading.js";
 import { askSelf, asWritten, type Listens, pressesOf, writtenIn } from "./self.js";
 import { LOOKED_AT } from "./sent.js";
-import { type Beginning, inProgram, isSeen, noteSeen, sentWithinMs, withoutKey } from "./small.js";
+import { type Beginning, inProgram, isOne, isSeen, noteSeen, sentWithinMs, withoutKey } from "./small.js";
+import { createStreet, isInTheStreet } from "./street.js";
 import { originOf, type Stranger, type Website } from "./view.js";
 
 export interface NodeMazeOptions extends Partial<MazeOptions> {
@@ -220,16 +221,18 @@ const REQUEST_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"
 
 export function mazeNode(options: NodeMazeOptions = {}) {
     let plugin: Maze | null = null;
-    /** Whether that one guards until the website has its key. */
-    let isPluginAlone = false;
+    const street = createStreet();
+    /** What it was made for: with a key, until there is one, or by itself for good. */
+    let madeFor = "";
     const sayWithoutKey = withoutKey(options.warn);
+    const shelf = shelfHere({ fs, os, path });
     const keys = createKeys({
         siteKey: () => options.siteKey ?? process.env.CANTIC_SITE_KEY,
         site: options.site ?? numberHere({ fs, path }),
         endpoint: endpointFrom(options.endpoint ?? process.env.CANTIC_ENDPOINT),
         fetch: options.fetch ?? ((input, init) => fetch(input, init)),
-        shelf: shelfHere({ fs, os, path }),
-        log: options.log ?? process.env.CANTIC_LOG === "1",
+        shelf,
+        log: options.log ?? isOne(process.env.CANTIC_LOG),
         warn: options.warn,
         isAtHome: process.env.NODE_ENV === "development",
         isInCopies: runsInCopies((name) => process.env[name]),
@@ -278,19 +281,24 @@ export function mazeNode(options: NodeMazeOptions = {}) {
                 }
                 return false;
             }
-            if (plugin === null || isAlone !== isPluginAlone) {
-                isPluginAlone = isAlone;
+            const { isByItself } = keys;
+            const wanted = `${isAlone} ${isByItself}`;
+            if (plugin === null || wanted !== madeFor) {
+                madeFor = wanted;
                 plugin = createMaze({
                     kind: "node",
                     ...options,
                     siteKey: isAlone ? keys.meanwhile : siteKey,
                     isAlone,
+                    isByItself,
+                    memory: isAlone ? undefined : memoryOn(shelf, siteKey),
                     endpoint: options.endpoint ?? process.env.CANTIC_ENDPOINT,
                     never: options.never ?? listed(process.env.CANTIC_NEVER),
                     sessionCookies: options.sessionCookies ?? listed(process.env.CANTIC_SESSION_COOKIES),
                     scanners: options.scanners ?? listed(process.env.CANTIC_SCANNERS),
-                    hunt: options.hunt ?? huntSetting(process.env.CANTIC_HUNT),
-                    log: options.log ?? process.env.CANTIC_LOG === "1",
+                    tripwires: options.tripwires ?? listed(process.env.CANTIC_TRIPWIRES),
+                    hunt: options.hunt ?? huntSetting(process.env.CANTIC_HUNT, options.warn),
+                    log: options.log ?? isOne(process.env.CANTIC_LOG),
                 });
             }
             // It may be another one before this request is over.
@@ -343,7 +351,14 @@ export function mazeNode(options: NodeMazeOptions = {}) {
             // goes by who connected.
             const proxies = proxiesInFront(options.trustProxy ?? process.env.CANTIC_TRUST_PROXY);
             const connected = req.socket.remoteAddress ?? "";
-            const from = proxies > 0 ? visitorBehind(reachedFrom(headers.get("x-forwarded-for"), proxies), headers) : visitorConnected(connected, headers);
+            const from =
+                proxies > 0
+                    ? visitorBehind(reachedFrom(headers.get("x-forwarded-for"), proxies), headers)
+                    : !isByItself
+                      ? visitorConnected(connected, headers)
+                      : isInTheStreet(options.trustProxy ?? process.env.CANTIC_TRUST_PROXY)
+                        ? visitorBehind(connected, headers)
+                        : street(connected, headers);
 
             const website: Website & Pick<MazeContext, "own"> =
                 self === null
@@ -385,7 +400,7 @@ export function mazeNode(options: NodeMazeOptions = {}) {
                 }
                 // The website answers it itself: how it answered is told to the plugin, which counts it for a program.
                 const told = guard;
-                res.once("finish", () => void told.answered(asked, context, res.statusCode, cookiesSetBy(res), asksForASignIn(res), typeOf(res)));
+                res.once("finish", () => void told.answered(asked, context, res.statusCode, cookiesSetBy(res), asksForASignIn(res), typeOf(res), whereTo(res)));
                 return false;
             }
             isHeld = true;

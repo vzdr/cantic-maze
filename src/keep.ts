@@ -11,7 +11,7 @@ import { type ChildProcess, fork, spawn } from "node:child_process";
 import * as net from "node:net";
 import * as os from "node:os";
 
-import { isNumber } from "./keys.js";
+import { aloneWith, isNumber } from "./keys.js";
 import { placeFrom } from "./place.js";
 import { portIn, portSet, settingsWith, withPort } from "./ports.js";
 import { ownAddress, relayTo } from "./relay.js";
@@ -35,6 +35,8 @@ export const KEEPING = `Put in front of a website in any language
 
   cantic-maze <your website's number> <where it listens>       for example 3000, or app:3000
   cantic-maze <your website's number> -- <what starts it>      for example -- bundle exec puma
+
+  cs_alone in place of the number: only the lock, and nothing is ever sent to us
 
   --port <number>      where to listen: 8080, or what PORT says. With PORT:3000 it is what the setting PORT says, or 3000
   --host <address>     at which address of this machine: all of them
@@ -62,7 +64,7 @@ export function keepingFrom(argv: string[]): Keeping {
             } else {
                 throw new Error(`--port needs a number, and "${value}" is none`);
             }
-        } else if (isNumber(one)) {
+        } else if (isNumber(one) || aloneWith(one) !== null) {
             asked.site = one;
         } else if (one.startsWith("-") || asked.place !== "") {
             throw new Error(`"${one}" is nothing that this knows`);

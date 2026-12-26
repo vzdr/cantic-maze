@@ -4,9 +4,10 @@ import { EventEmitter } from "node:events";
 import { createServer, type IncomingMessage, request as httpRequest, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 
 import { areaMark, type Maze, entranceMark, type Pack, SET_HEADER, VERSION, weekOf } from "../src/core.js";
+import { markNames, saidAlong } from "../src/marks.js";
 import { mazeNode } from "../src/node.js";
 import { inProgram } from "../src/small.js";
 
@@ -108,8 +109,9 @@ export const mazeCalls = (maze: FakeMaze) => maze.calls.filter((call) => call.pa
 export const NAME = expect.stringMatching(/^[0-9a-f]{16}$/);
 export const BAIT = { held: false, tripped: ["bait"], lure: false, visitor: NAME, address: NAME, watch: false };
 export const quiet = { warn: () => undefined };
-/** All that an answer to a held visitor may set: the plugin's own mark, by one of the names a website gives a cookie of its own. */
-export const ITS_MARK = /^[a-z_]+_[0-9a-f]{6}=[0-9a-f]{32}; Path=\/; Max-Age=86400; HttpOnly; SameSite=Lax(?:; Secure)?$/;
+/** All that an answer to a held visitor may set: the plugin's own mark, by one of the names that this website has for it, written as it writes them. */
+export const markOfSite = async (siteKey: string): Promise<RegExp> => new RegExp(`^(?:${(await markNames(siteKey)).join("|")})=[\\w-]{22,40}; ${(await saidAlong(siteKey)).replace(/[/=;]/g, "\\$&")}(?:; Secure)?$`);
+export const ITS_MARK = await markOfSite(SITE_KEY);
 
 /**
  * A plugin has no list for a moment after it starts, and lets through what a visitor asks for
@@ -225,3 +227,6 @@ export function quickest(work: () => void): number {
     }
     return least;
 }
+
+/** Waits until something is so. A machine that is busy gets ten seconds for it, and not the one second that vitest gives it. */
+export const inTime = <T>(check: () => T | Promise<T>): Promise<T> => vi.waitFor(check, { timeout: 10_000, interval: 25 });

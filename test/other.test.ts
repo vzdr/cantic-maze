@@ -52,6 +52,7 @@ function around(cwd: string) {
         isWatched: false,
         node: "24.1.0",
         wait: async () => undefined,
+        stay: async () => undefined,
         ask: async () => it.answer,
         git: () => null,
         tool: () => null,
@@ -239,6 +240,66 @@ describe("a website in another language that is made into a container", () => {
         const text = it.text();
         expect(text).toContain(`Add these settings where it runs:\n       CANTIC_SITE_KEY=${KEY}\n       CANTIC_ENDPOINT=https://maze.own.example`);
         expect(text).not.toContain("there is no key to set");
+    });
+});
+
+describe("a website in another language that is to guard by itself", () => {
+    it("is set up, brought up to date, signed up and taken out again, and tells nobody of it until it is signed up", async () => {
+        const dir = folder(DJANGO);
+        const it = around(dir);
+        expect(await main(["alone"], it)).toBe(0);
+        const alone = said(dir, "Dockerfile");
+        expect(alone).toContain('CMD ["/maze/cantic-maze", "cs_alone", "--", "gunicorn", "-b", "0.0.0.0:8000", "shop.wsgi"]');
+        expect(it.calls).toEqual([]);
+        const text = it.text();
+        expect(text).toContain("Nobody was signed up, and nothing is ever sent to us or to anybody else.");
+        expect(text).toMatch(/2 STEPS LEFT:\n  1\. Say what stands in front of your website\.[^]+CANTIC_TRUST_PROXY=1\n[^]+\n  2\. Deploy your website the way you always do\. It does nothing before that\.$/);
+
+        const again = around(dir);
+        expect(await main(["update"], again)).toBe(0);
+        expect([said(dir, "Dockerfile"), again.calls]).toEqual([alone, []]);
+        expect(again.text()).not.toContain("CANTIC_TRUST_PROXY");
+        const asked = around(dir);
+        expect(await main(["check"], asked)).toBe(0);
+        expect(asked.text()).toContain("This website guards by itself.");
+        expect(asked.calls).toEqual([]);
+
+        const signed = around(dir);
+        expect(await main(["shop.acme-store.com"], signed)).toBe(0);
+        expect(said(dir, "Dockerfile")).toBe(alone.replace("cs_alone", NUMBER));
+        expect(signed.text()).toContain("It guarded by itself until now.");
+
+        expect(await main(["alone"], around(dir))).toBe(0);
+        const gone = around(dir);
+        expect(await main(["remove"], gone)).toBe(0);
+        expect(said(dir, "Dockerfile")).toBe(DJANGO.Dockerfile);
+        expect(gone.text()).not.toContain("private page");
+    });
+
+    it("keeps its owner's own text behind the word, in every way that it is written, and is taken out with it", async () => {
+        for (const words of ['["/maze/cantic-maze", "cs_alone:a-text", "--", "gunicorn", "shop.wsgi"]', "/maze/cantic-maze cs_alone:a-text -- gunicorn shop.wsgi"]) {
+            const dir = folder({ ...DJANGO, Dockerfile: `FROM python:3.13-slim\nCOPY . .\nEXPOSE 8000\nCOPY --from=ghcr.io/vzdr/cantic-maze:0.1.0 /maze /maze\nCMD ${words}\n` });
+            expect(await main(["update"], around(dir))).toBe(0);
+            expect(said(dir, "Dockerfile")).toContain("cs_alone:a-text");
+            expect(said(dir, "Dockerfile")).not.toContain("0.1.0");
+            expect(await main(["remove"], around(dir))).toBe(0);
+            expect(said(dir, "Dockerfile")).not.toContain("maze");
+        }
+    });
+
+    it("that was signed up and is started by hand is told the lines with the word in them, and not only a newer version", async () => {
+        const dir = folder({ "manage.py": "", "requirements.txt": "Django==5.2\n" });
+        await main(["shop.acme-store.com"], around(dir));
+        const it = around(dir);
+        expect(await main(["alone"], it)).toBe(0);
+        expect(it.text()).toContain("cs_alone");
+    });
+
+    it("is told the lines for its Compose file with the word in them", async () => {
+        const it = around(folder({ "manage.py": "", "requirements.txt": "Django==5.2\n", "compose.yaml": 'services:\n  web:\n    image: ghcr.io/acme/shop\n    ports: ["80:8000"]\n' }));
+        expect(await main(["alone"], it)).toBe(0);
+        expect(it.text()).toContain("command: cs_alone web:8000");
+        expect(it.calls).toEqual([]);
     });
 });
 

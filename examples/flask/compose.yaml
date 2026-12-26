@@ -1,0 +1,25 @@
+# The same shop twice. Nobody but this computer can reach it.
+services:
+  without:
+    build: .
+    environment:
+      CANTIC_SITE_KEY: "off"
+    networks: [inside]
+  with:
+    build: .
+    environment:
+      # One server stands in front of it: nginx, below.
+      CANTIC_TRUST_PROXY: "1"
+    networks: [inside]
+  # Stands where your own nginx would, and is what your browser talks to.
+  street:
+    image: nginx:alpine
+    volumes: ["./street.conf:/etc/nginx/conf.d/default.conf:ro"]
+    ports: ["127.0.0.1:4001:4001", "127.0.0.1:4002:4002"]
+    depends_on: [without, with]
+    networks: [inside, default]
+networks:
+  default:
+  # There is no way out of this one: nothing in it can reach us, or anybody else.
+  inside:
+    internal: true

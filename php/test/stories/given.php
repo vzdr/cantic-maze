@@ -486,7 +486,7 @@ foreach ([['cookie' => 'session=good'], ['authorization' => 'Bearer good']] as $
 $site = $shop();
 $site->customers($browser, ['/api/invoices/7']);
 $signsIn($site, '203.0.113.9', $browser);
-check('where somebody signs in with a browser and goes on with a tool PHP does not see that: it would have to write down who signs in', [$walk($site, '203.0.113.9', ['cookie' => 'session=good'] + $tool), preg_grep('/^i-/', array_keys($site->store->kept))], [80, []]);
+check('a sign-in that somebody could guess stands for nobody: what a tool reads with one that a browser was given is not counted', [$walk($site, '203.0.113.9', ['cookie' => 'session=good'] + $tool), preg_grep('/^i-/', array_keys($site->store->kept))], [80, []]);
 $site = $shop(['doors' => ['knows' => true, 'guarded' => ['/api/invoices/#']]]);
 $site->customers($browser, ['/api/invoices/7']);
 $signsIn($site, '203.0.113.9', $tool);

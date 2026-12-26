@@ -19,7 +19,9 @@
 //   <?php return ['key' => 'cd_...'];
 //
 // That file takes the other settings as well: hunt ('watch' only watches, false leaves your own
-// addresses alone), never (a list of addresses that are never touched), sessionCookies, proxies
+// addresses alone), never (a list of addresses that are never touched), tripwires (a list of addresses that
+// nobody has any business at: whoever asks for one is caught), isAttacker (a function of yours that says true
+// for whoever your own code takes for an attacker), sessionCookies, proxies
 // (how many servers of your own stand in front), folder (where it keeps what it has to remember: the
 // system's folder for such things, or one beside this file, as long as you name no other), log (true
 // writes everything that is sent into PHP's error log) and endpoint.
@@ -33,7 +35,7 @@
     if (@is_file(dirname($script) . '/wp-load.php') || preg_match('~/wp-(?:admin|includes|content)/~', $script) === 1 || (basename($script) === 'index.php' && strpos((string) @file_get_contents($script, false, null, 0, 1000), 'wp-blog-header.php') !== false)) {
         return;
     }
-    $parts = ['Rules', 'Signs', 'Reading', 'Sent', 'Visitors', 'Whose', 'Leaks', 'Held', 'Store', 'Scales', 'View', 'Inert', 'Beside', 'Given', 'Maze', 'Input', 'Later', 'Look', 'Outgoing', 'Site'];
+    $parts = ['Rules', 'Signs', 'Reading', 'Sent', 'Visitors', 'Whose', 'Leaks', 'Held', 'Store', 'Scales', 'View', 'Inert', 'Beside', 'Given', 'Logins', 'Marks', 'Signed', 'Maze', 'Input', 'Later', 'Look', 'Outgoing', 'Site'];
     foreach ($parts as $part) {
         if (!is_file(__DIR__ . "/lib/$part.php")) {
             return; // Somebody is just copying the files here.
@@ -52,21 +54,28 @@
             return trim((string) preg_replace('/^(["\'])(.*)\\1$/Ds', '$2', $value));
         };
         $listed = static function (string $text): array {
-            return array_values(array_filter(array_map('trim', explode(',', $text))));
+            // Each of them may stand in quotation marks as well.
+            return array_values(array_filter(array_map(static function (string $entry): string {
+                return trim($entry, " \t\r\n\"'");
+            }, explode(',', $text))));
         };
         $settings = is_file(__DIR__ . '/config.php') ? (array) require __DIR__ . '/config.php' : [];
         if (is_file(__DIR__ . '/site-key.php') && $said('CANTIC_SITE_KEY') === '') {
             $settings += (array) require __DIR__ . '/site-key.php';
         }
         $hunt = strtolower($said('CANTIC_HUNT'));
+        $words = array_fill_keys(['off', 'false', '0', 'no'], false) + array_fill_keys(['on', 'true', '1', 'yes', 'lock', 'locks', 'active', 'enable', 'enabled', 'block'], true) + ['watch' => 'watch', '' => null];
         $settings += [
-            'key' => $said('CANTIC_SITE_KEY'), 'endpoint' => $said('CANTIC_ENDPOINT'), 'never' => $listed($said('CANTIC_NEVER')), 'sessionCookies' => $listed($said('CANTIC_SESSION_COOKIES')), 'scanners' => $listed($said('CANTIC_SCANNERS')),
-            'hunt' => $hunt === 'watch' ? 'watch' : !in_array($hunt, ['off', 'false', '0', 'no'], true), 'proxies' => (int) ($said('CANTIC_TRUST_PROXY') === 'true' ? 1 : $said('CANTIC_TRUST_PROXY')), 'log' => $said('CANTIC_LOG') === '1',
+            'key' => $said('CANTIC_SITE_KEY'), 'endpoint' => $said('CANTIC_ENDPOINT'), 'never' => $listed($said('CANTIC_NEVER')), 'sessionCookies' => $listed($said('CANTIC_SESSION_COOKIES')), 'scanners' => $listed($said('CANTIC_SCANNERS')), 'tripwires' => $listed($said('CANTIC_TRIPWIRES')),
+            // Whoever says anything else had something in mind that this does not know: nobody is shut out on a guess, and the log says so.
+            'hunt' => array_key_exists($hunt, $words) ? $words[$hunt] : 'watch', 'proxies' => (int) ($said('CANTIC_TRUST_PROXY') === 'true' ? 1 : $said('CANTIC_TRUST_PROXY')), 'log' => $said('CANTIC_LOG') === '1',
             'folder' => $said('CANTIC_FOLDER'),
         ];
         // The system's folder for such things may be shut to this website, or be everybody's on this server:
-        // then a neighbour could have made ours first. The one beside this file is nobody else's.
-        $name = 'cantic-maze-' . substr(hash('sha256', __DIR__), 0, 24);
+        // then a neighbour could have made ours first. The one beside this file is nobody else's. One copy of the plugin
+        // may stand in front of several websites, with a key each: what one of them chose is nothing to the others.
+        $connected = strncmp((string) $settings['key'], 'cd_', 3) === 0;
+        $name = 'cantic-maze-' . substr(hash('sha256', __DIR__ . ($connected ? "\n" . $settings['key'] : '')), 0, 24);
         $store = null;
         foreach ($settings['folder'] !== '' ? [$settings['folder']] : [sys_get_temp_dir() . "/$name", __DIR__ . "/$name"] as $folder) {
             $there = new \Cantic\Maze\Files($folder);
@@ -78,7 +87,10 @@
         if ($store === null) {
             return;
         }
-        $connected = strncmp((string) $settings['key'], 'cd_', 3) === 0;
+        if (!array_key_exists($hunt, $words) && $store->get('toldHunt') === null) {
+            $store->put('toldHunt', ['at' => time()], 86400);
+            error_log('Cantic Maze only watches, and shuts out nobody: CANTIC_HUNT is set to "' . substr((string) preg_replace('/[^\x20-\x7e]/', '?', $hunt), 0, 40) . '", which it does not know. Set it to on, watch or off.');
+        }
         if (!$connected) {
             // A key of the website's own: what it does without the maze service needs one as well.
             $own = $store->get('own') ?? [];

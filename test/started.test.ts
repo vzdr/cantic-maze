@@ -144,7 +144,7 @@ server.listen(0, "127.0.0.1", async () => {
 });
 
 describe("a website that runs in several processes, before it has its key", () => {
-    it("asks itself nothing: whichever of them took the question would take it for a visitor's", async () => {
+    it("asks itself what a stranger gets, as one process does, because all of them guard with the same. Where nothing can be kept for the others it asks nothing: whichever took the question would take it for a visitor's", async () => {
         fs.writeFileSync(
             path.join(shop, "several.mjs"),
             `import cluster from "node:cluster";
@@ -167,7 +167,7 @@ if (cluster.isPrimary) {
     await serve((url) => process.send(url));
 }
 function serve(note) {
-    const plugin = mazeNode({ site: "cs_" + "ab".repeat(16), trustProxy: true, warn() {} });
+    const plugin = mazeNode({ site: "cs_" + "ab".repeat(16), trustProxy: true, hunt: true, warn() {} });
     const server = http.createServer((req, res) => plugin(req, res, () => {
         note(req.url);
         res.writeHead(req.url === "/pricing" ? 200 : 404).end("its own");
@@ -176,16 +176,17 @@ function serve(note) {
 }
 `,
         );
-        const given = (how: string): string[] => {
-            const { stdout, stderr } = spawnSync(process.execPath, ["several.mjs", how], { cwd: shop, encoding: "utf8", env: { PATH: process.env.PATH, TMPDIR: top, CANTIC_ENDPOINT: "http://127.0.0.1:9" }, timeout: 20_000 });
+        const given = (how: string, folder = top): string[] => {
+            const { stdout, stderr } = spawnSync(process.execPath, ["several.mjs", how], { cwd: shop, encoding: "utf8", env: { PATH: process.env.PATH, TMPDIR: folder, CANTIC_ENDPOINT: "http://127.0.0.1:9" }, timeout: 20_000 });
             expect(stderr).toBe("");
             return JSON.parse(stdout) as string[];
         };
-        const [alone, several] = [given("alone"), given("several")];
+        const [alone, together, several] = [given("alone"), given("several"), given("several", path.join(shop, "several.mjs"))];
         const asked = (address: string, all: string[]) => all.filter((one) => one === address).length;
         // One process by itself shows a held visitor what the website shows a stranger, and has to ask it for that. Six were held.
         expect(alone.length).toBeGreaterThan(several.length);
-        expect([...several, ...alone].filter((address) => address.includes("passwd"))).toEqual([]);
+        expect(together).toHaveLength(alone.length);
+        expect([...several, ...together, ...alone].filter((address) => address.includes("passwd"))).toEqual([]);
         expect(several.filter((address) => address.startsWith("/orders"))).toHaveLength(6);
         expect(asked("/pricing", several)).toBeLessThanOrEqual(6);
         expect(new Set(several.map((address) => address.replace(/-\d$/, "")))).toEqual(new Set([...(asked("/pricing", several) > 0 ? ["/pricing"] : []), "/orders-of-last-year"]));
