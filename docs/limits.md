@@ -13,7 +13,10 @@ We'd rather tell you ourselves.
 - **A system with its own valid key.** It can ask for as much as it likes.
 - **An attack hidden in a whole sentence,** in a message, a title or a search. Otherwise people who write about attacks would get locked out.
 - **Public pages with only names on them.** The plugin holds back data it recognises: keys, backups, email lists, orders, customer records, common error messages. A plain page of names goes out.
-- **An attacker who starts over** with a new address, a new browser name and nothing kept. They're treated as new until the next sign.
+- **An attacker who starts over** with a new address and nothing kept. They're a stranger again, without a login, until they try something.
+- **A bot with a real login that changes its address on every request** and throws our cookie away. It looks new each time, so what it reads is never added up. We're fixing this one.
+- **Someone patient with many accounts.** Only your own code can check whose record it is.
+- **An attacker who has read this code** can tell that they were caught, by the cookie they get. That doesn't let them back in.
 
 An AI agent can work out that the maze is fake. That doesn't let it back in.
 

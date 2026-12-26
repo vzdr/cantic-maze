@@ -2,37 +2,51 @@
 
 ## 1. Spotting an attacker
 
-Three things give an attacker away.
+It doesn't go by a list of bad addresses. Three things give an attacker away.
 
-**What they send.** A database command in an address, or code in an email field, never reaches your site. This works from the very first request. We replayed 73,924 recorded attack requests. 96 in 100 were recognised from that one request alone.
+**How your site answers them.** Guessing pages that don't exist. Being refused again and again. Opening records one by one. Trying one wrong password after another. It doesn't matter what the pages are called, so there's nothing to learn by heart and avoid.
 
-**What they touch.** The maze puts out bait, such as a file that looks like leaked settings. Normal visitors never ask for it.
+**What they send.** A database command in an address, or code in an email field, never reaches your site. This works from the very first request, from any address. We replayed 73,924 recorded attack requests. 96 in 100 were recognised from that one request alone.
 
-**How your site answers them.** Guessing addresses that don't exist. Being refused again and again. Opening records one by one. Trying one wrong password after another. This part needs no bait at all.
+**What they touch.** The maze puts out bait, such as a file that looks like leaked settings. Normal visitors never ask for it. This is the smallest part, because an attacker can learn to leave bait alone.
 
 Attackers also hide things in forms. So the plugin reads a form in every way your site could read it. We wrote the same attack in 123 ways: compressed, in other encodings, behind 200,000 other characters, or sent late. [None got through](../RESULTS.md).
 
-A program is judged more strictly than a person in a browser. That keeps real people safe. In our tests the slowest attacker was caught after 26 requests.
+In our tests the slowest attacker was caught after 26 requests.
 
 This code is open, so we assume attackers have read it. Saying "I'm a browser" or "I'm Google" doesn't get anyone past the lock. [These tests](../test/claims.test.ts) try every such claim we know of.
 
-## 2. Locking them out
+## 2. Telling visitors apart
 
-A locked-out visitor gets exactly what a logged-out stranger gets from your site.
+An IP address is not a visitor. A family, an office or a whole phone network can share one, and a bot can use thousands.
+
+So a visitor is three things together: the address, the browser, and whether it really is a browser. A bot that only says "I'm Chrome" counts as a program. The customer behind the same address, with the real Chrome, stays logged in.
+
+- **A program** is locked out at the first clear attack. It does nothing it wasn't told to.
+- **A person in a browser** gets more room, because someone else may be behind it: a link in an email, or a picture in a review. It takes three different attacks within ten minutes.
+- **People aren't locked out for sharing an address** with an attacker. One case is left: exactly the same real browser at the same address. That person can see your site logged out for up to an hour.
+
+**When someone comes back from another address,** they're recognised if they kept their cookies, or if they use a fake key from the maze. If they threw everything away, they start as a stranger, without a login. An attack they send is still refused, like anyone's.
+
+What's still open is in [What it can't do](limits.md#what-can-get-past-it).
+
+## 3. Locking them out
+
+A locked-out visitor gets exactly what a logged-out stranger gets. The plugin takes the login off what they sent and asks your site again, so it's your site's own answer.
 
 - Anything they try to change never reaches your site.
 - If your site shows strangers something it shouldn't, such as a list of customers, the plugin holds back what it recognises.
-- Changing their network address doesn't help. They carry a mark that looks like any other cookie. And if they use a fake key from the maze, that gives them away too.
+- The addresses they went for are guarded more tightly for a day, whoever comes next.
 
 The lock lasts between an hour and a day.
 
-## 3. The maze
+## 4. The maze
 
 Behind the bait is a whole made-up company. Its orders, invoices, documents and logs agree with each other. Every site gets its own maze, and it looks like it was built with the same tools as your site.
 
 A smart AI agent can work out that the maze is fake. That's fine. It's already locked out, whatever it believes.
 
-## 4. Doors you left open
+## 5. Doors you left open
 
 Often nobody has to break in. An address such as `/api/customers` gives everything to anyone who asks, because a login check was forgotten.
 
@@ -43,7 +57,7 @@ Some of this happens by itself:
 - **After one day,** tools that aren't signed in get nothing from such an address.
 - **After one week,** a list named after customers or orders is held back if no browser was ever given it. You're told when someone asks for it. If it's meant to be public, one press opens it.
 
-## 5. How your site gets its key
+## 6. How your site gets its key
 
 Your site and our service recognise each other by a key. You never have to copy it anywhere.
 
@@ -64,7 +78,7 @@ This usually takes a few seconds. Until then attackers are already locked out, b
 
 The installer prints the key when you need it.
 
-## 6. How it stays up to date
+## 7. How it stays up to date
 
 **What to look for** updates by itself. New rules arrive as one signed file, [`rules.json`](../rules.json).
 
@@ -77,7 +91,7 @@ You can switch this off with `freshRules: false`.
 
 **The code** only changes when you change it: run `npx @cantic/maze@latest update`, then deploy.
 
-## 7. What's open and what's closed
+## 8. What's open and what's closed
 
 Everything that runs on your site is in this repository. The service that makes up the fake company is not. If we published it, attackers would know what to look for.
 

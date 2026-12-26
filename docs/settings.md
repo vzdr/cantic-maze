@@ -7,7 +7,7 @@ You don't need any of these to start. Set them where your site runs, like any ot
 | `CANTIC_HUNT=watch` | Shows you who it would lock out, but locks out nobody |
 | `CANTIC_HUNT=off` | Never locks anyone out. Only the bait is left |
 | `CANTIC_SITE_KEY=off` | Switches the plugin off |
-| `CANTIC_SITE_KEY=…` | Your site's key, if [your site can't get it by itself](how-it-works.md#5-how-your-site-gets-its-key). Keep it on the server |
+| `CANTIC_SITE_KEY=…` | Your site's key, if [your site can't get it by itself](how-it-works.md#6-how-your-site-gets-its-key). Keep it on the server |
 | `CANTIC_NEVER=/api/,/account` | Addresses the plugin leaves alone, whatever happens |
 | `CANTIC_SCANNERS=203.0.113.7,198.51.100.0/24` | The network addresses of your own security scanner. It sees your site as it really is |
 | `CANTIC_TRUST_PROXY=1` | How many of your own servers stand in front of your site. The plugin usually finds this out itself. Until it knows, it refuses attacks but locks out nobody |
