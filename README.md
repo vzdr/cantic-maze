@@ -49,7 +49,8 @@ You get a link to a private page where you can watch what walks in. Press **Chec
 | Next.js, Express or another Node server | The command above. It adds the package and a few lines |
 | Python, Ruby, Java, Go, .NET or anything else | The same command. It adds two lines to your Dockerfile. [No Dockerfile?](docs/any-language.md) |
 | WordPress or PHP | [Download the plugin](https://maze.cantic.ai/cantic-maze.zip), upload it under Plugins, Add New, and press Activate |
-| On Vercel, Netlify, AWS Lambda or Cloudflare Workers | The same command, plus one setting. The installer shows you which |
+| On Vercel, Netlify or AWS Lambda | The same command, plus one setting. The installer shows you which |
+| Behind Cloudflare, whatever it's made with | [One line in a Worker](docs/cloudflare.md), and nothing in your own code |
 
 - **Look first:** add `--dry-run`. It shows every change and makes none.
 - **Start carefully:** set `CANTIC_HUNT=watch`. It lists who it would lock out, and locks out nobody.
@@ -96,6 +97,7 @@ No. Fred Cohen gave attackers false answers on real systems [more than twenty ye
 - [How it works, and how it tells visitors apart](docs/how-it-works.md)
 - [Is it safe for my site?](docs/safety.md)
 - [Python, Ruby, Java, Go, .NET and other languages](docs/any-language.md)
+- [In front of any website, with Cloudflare](docs/cloudflare.md)
 - [Other Node servers, and sites with their own middleware](docs/node.md)
 - [Settings](docs/settings.md)
 
