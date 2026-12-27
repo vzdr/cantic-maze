@@ -25,7 +25,7 @@ Your page says how many visitors it would have locked out, and how many of them 
 
 Start with the site where a mistake costs least. First do two things:
 
-- **Tell it where to write to you,** under **Settings**: Slack, Teams or your own system. You get a message when somebody in a browser is locked out, a few a day at most.
+- **Tell it where to write to you,** under **Settings**: Slack, Teams or [your own system](your-own-system.md). You get a message when somebody in a browser is locked out, a few a day at most.
 - **Tell your support team.** Nobody who is locked out sees an error. They'll say "I keep getting logged out". Then look for their network address on your page, and press **Let it go**. They're back within a minute.
 
 Then press **Lock attackers out** on that site's page.

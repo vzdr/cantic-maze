@@ -16,7 +16,7 @@ This is everything our service is told:
 
 Cookies and your visitors' logins are never sent.
 
-**Where it goes:** to servers in the United States. What an attacker did is deleted thirty days after we last saw them. You can delete everything yourself, on your page.
+**Where it goes:** to servers in the United States. What an attacker did is deleted thirty days after we last saw them. If you have us [write to a system of your own](your-own-system.md), we also keep its address and the headers it wants, until you disconnect it. A copy from before an update of our server may stay for some weeks more. You can delete everything yourself, on your page.
 
 **Don't want any of that?** [Run it without our server](alone.md). Then nothing is ever sent.
 
