@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { createMaze, type MazeContext, type Pack, VERSION } from "../src/core.js";
-import { knownBuiltIn, knownFrom } from "../src/known.js";
+import { knownBuiltIn, knownFrom, knownReady } from "../src/known.js";
 import { mazeProxy } from "../src/next.js";
 import { ENDPOINT, fakeMaze, mazeCalls, OTHER_TRICKS, pack, settled, sha256, SITE_KEY, visit, warmed } from "./helpers.js";
 
@@ -593,6 +593,59 @@ describe("a list of ranges", () => {
         }
         const { status, stderr } = spawnSync("node", [fileURLToPath(new URL("../scripts/rules.mjs", import.meta.url)), "--check"], { encoding: "utf8" });
         expect([status, stderr]).toEqual([0, ""]);
+    });
+
+    it("may come ready to be looked through, and then says the same", () => {
+        const number = (address: string) => address.split(".").reduce((sum, part) => sum * 256 + Number(part), 0);
+        const ready = knownReady({
+            version: "7",
+            four: [number("66.249.66.0"), number("66.249.66.31"), number("157.55.39.0"), number("157.55.39.255")],
+            six: ["20014860480100100000000000000000", "2001486048010010ffffffffffffffff"],
+        } as object);
+        const read = knownFrom(RANGES);
+        expect(ready?.size).toBe(read.size);
+        for (const address of ["66.249.65.255", "66.249.66.0", SEARCH_ENGINE, "66.249.66.31", "66.249.66.32", "157.55.38.255", "157.55.39.0", "157.55.39.255", "157.55.40.0", SEARCH_ENGINE_SIX, "2001:4860:4801:f:ffff::", "2001:4860:4801:11::", "::ffff:66.249.66.1", "0.0.0.0", "255.255.255.255", "::", "", "nonsense"]) {
+            expect(ready?.includes(address), address).toBe(read.includes(address));
+        }
+        // An older service has none, and what is no such list is none.
+        for (const none of [{}, { ranges: RANGES }, { four: [1, 2] }, { six: [] }, { four: [1], six: [] }, { four: ["a", "b"], six: [] }, { four: [], six: [1, 2] }, { four: "12", six: "" }, { four: many(10_002, String), six: [] }]) {
+            expect(knownReady(none as object), JSON.stringify(none).slice(0, 40)).toBeNull();
+        }
+        expect(knownReady({ four: [], six: [] })?.includes("1.2.3.4")).toBe(false);
+        // One that is far too wide lets nobody pass who would not have been let pass before.
+        const wide = knownReady({ four: [0, 2 ** 32 - 1], six: ["0".repeat(32), "f".repeat(32)] });
+        for (const address of ["1.2.3.4", "2001:db8::1"]) {
+            expect(wide?.includes(address), address).toBe(false);
+        }
+        expect(knownReady({ four: [number("10.1.0.0"), number("10.1.255.255")], six: [] })?.includes("10.1.7.7")).toBe(true);
+        expect(knownReady({ four: [number("10.1.0.0"), number("10.2.0.0")], six: [] })?.includes("10.1.7.7")).toBe(false);
+        // Should there ever be more than are read, the first of them count, as in a list that is not ready: a plugin that is out there cannot be changed any more.
+        const long = knownReady({ four: Array.from({ length: 6000 }, (_, nth) => [number("20.0.0.0") + nth * 512, number("20.0.0.0") + nth * 512 + 255]).flat(), six: [] });
+        expect([long?.size, long?.includes("20.0.0.7"), long?.includes("20.0.1.7")]).toEqual([5000, true, false]);
+    });
+
+    it("is fetched once for all websites that one Worker stands in front of", async () => {
+        const asked: string[] = [];
+        const doFetch = ((service: string) => async (input: RequestInfo | URL) => {
+            const address = String(input);
+            asked.push(address);
+            return Response.json(address.includes("/v1/known/") ? { version: "7", four: [], six: ["20014860480100100000000000000000", "2001486048010010ffffffffffffffff"], ranges: service } : address.endsWith("/v1/pack") ? pack({ known: "7" }) : { pass: true });
+        })("one") as typeof fetch;
+        const at = (siteKey: string, endpoint = ENDPOINT, way = doFetch) => createMaze({ siteKey, endpoint, fetch: way, warn: () => {} });
+        const lists = () => asked.filter((address) => address.includes("/v1/known/"));
+        for (const key of ["1", "2", "3"]) {
+            const plugin = at(`cd_${key.repeat(64)}`);
+            // From a search engine's own address the maze is not shown, from the very first request on where the list is there already.
+            await plugin.handle(visit("/.env"), { clientIp: SEARCH_ENGINE_SIX });
+            await settled();
+            expect(await plugin.handle(visit("/.env"), { clientIp: SEARCH_ENGINE_SIX }), key).toBeNull();
+        }
+        expect(lists()).toEqual([`${ENDPOINT}/v1/known/7?as=ready`]);
+        // Another service has a list of its own, and so has whoever fetches things in a way of their own.
+        await at(`cd_${"4".repeat(64)}`, "https://another.example").handle(visit("/.env"), { clientIp: HOME });
+        await at(`cd_${"5".repeat(64)}`, ENDPOINT, ((input: RequestInfo | URL) => doFetch(input)) as typeof fetch).handle(visit("/.env"), { clientIp: HOME });
+        await settled();
+        expect(lists()).toEqual([`${ENDPOINT}/v1/known/7?as=ready`, "https://another.example/v1/known/7?as=ready", `${ENDPOINT}/v1/known/7?as=ready`]);
     });
 
     it("is searched no slower for being long", () => {

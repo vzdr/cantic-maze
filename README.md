@@ -96,7 +96,7 @@ If our service is down, your site carries on, and so does the lock. If something
 Not for being on the same network as an attacker. If they have exactly the same browser too, their login still counts, and without one they can log in. If an attacker steals someone's login, that login stops working for both, and the owner logs in again. If we ever lock out the wrong person, you let them back in with one click.
 
 **How do I hear that someone was caught?**
-On your private page, and wherever you like: Slack, Discord, Teams, Google Chat, Telegram, ntfy on your phone, or a webhook of your own. If somebody in a browser is locked out, you always get a message, because it might be a customer.
+On your private page, and wherever you like: Slack, Discord, Teams, Google Chat, Telegram, ntfy on your phone, or [a system of your own](docs/your-own-system.md). If somebody in a browser is locked out, you always get a message, because it might be a customer.
 
 **Does it slow my site down?**
 A page takes 0.05 to 0.3 milliseconds longer.
@@ -120,6 +120,7 @@ No. Fred Cohen gave attackers false answers on real systems [more than twenty ye
 - [Other Node servers, and sites with their own middleware](docs/node.md)
 - [Without our server](docs/alone.md)
 - [Your own traps, and your own code](docs/your-own-traps.md)
+- [Send alerts to your own system, such as Amazon CloudWatch](docs/your-own-system.md)
 - [Settings](docs/settings.md)
 
 ## Help us make it better

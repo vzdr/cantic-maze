@@ -13,7 +13,7 @@ npx @cantic/maze@latest yourwebsite.com
 It adds one line to your Dockerfile and changes another:
 
 ```dockerfile
-COPY --from=ghcr.io/vzdr/cantic-maze:0.13.0 /maze /maze
+COPY --from=ghcr.io/vzdr/cantic-maze:0.14.0 /maze /maze
 CMD ["/maze/cantic-maze", "cs_<your website's number>", "--", "gunicorn", "-b", "0.0.0.0:8000", "shop:app"]
 ```
 
@@ -29,7 +29,7 @@ If it can't go inside your container, it can run next to it. The installer print
 
 ```yaml
 maze:
-  image: ghcr.io/vzdr/cantic-maze:0.13.0
+  image: ghcr.io/vzdr/cantic-maze:0.14.0
   command: cs_<your website's number> web:8000
   ports:
     - "80:8080"

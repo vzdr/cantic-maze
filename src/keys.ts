@@ -98,6 +98,32 @@ export function aloneWith(word: string | undefined): string | null {
     return said === null ? null : (said[1] ?? "").trim();
 }
 
+/** Where the keys of many websites stand. Cloudflare takes five kilobytes in one variable, which is some fifty websites, so there are more: CANTIC_SITE_KEY_2 and so on. */
+const KEYS_IN = ["CANTIC_SITE_KEY", ...Array.from({ length: 8 }, (_, at) => `CANTIC_SITE_KEY_${at + 2}`)];
+/** So long a line fits into one of them, with some room to spare, and so many websites fit into all of them whatever they are called. */
+const MOST_IN_ONE = 4_900;
+export const MOST_AT_ONE_WORKER = 250;
+
+/** What is set in all of them together. */
+export function keysSetIn(env: Record<string, unknown>): string {
+    const set = KEYS_IN.map((name) => unquoted(env[name] as string | undefined)).filter((said) => said !== "");
+    return set.length > 1 ? set.join(",") : (set[0] ?? "");
+}
+
+/** Shares out the keys of many websites, each written with its name, to as many of them as it takes: what goes into which. */
+export function keysInLines(entries: string[]): { name: string; line: string }[] {
+    const lines: string[] = [];
+    for (const entry of entries) {
+        const last = lines.at(-1);
+        if (last !== undefined && last.length + 1 + entry.length <= MOST_IN_ONE) {
+            lines[lines.length - 1] = `${last},${entry}`;
+        } else {
+            lines.push(entry);
+        }
+    }
+    return lines.map((line, at) => ({ name: KEYS_IN[at], line }));
+}
+
 /** The start of a setting that names the website each key is for, and of each word in it that does. */
 const FOR_ONE_OF_MANY = /^(?:https?:\/\/)?[a-z0-9._-]+(?::\d+)?\/?=/i;
 /**

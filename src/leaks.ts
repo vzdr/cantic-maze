@@ -116,14 +116,13 @@ function valuesIn(value: unknown, most: number, depth = 0): number {
  * only somebody's business where it is of one record. An answer that says next to nothing is none.
  */
 export function isPeoples(pathname: string, api: boolean, record: string, type: string, text: string, goBy: Rules = rules()): boolean {
-    if (!goBy.leaks.peoples.test(pathname)) {
+    // What costs nothing is asked first. The list of names is long, and to get it ready takes a copy that has only just started as much time as all the rest together.
+    const page = isPage(type);
+    if ((page ? api || record === "" : !api) || !goBy.leaks.peoples.test(pathname)) {
         return false;
     }
-    if (isPage(type)) {
-        return !api && record !== "";
-    }
-    if (!api) {
-        return false;
+    if (page) {
+        return true;
     }
     try {
         return valuesIn(JSON.parse(text), A_RECORD) >= A_RECORD;

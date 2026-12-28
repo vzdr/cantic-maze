@@ -4,7 +4,7 @@ Tags: security, honeypot, firewall, login, bots
 Requires at least: 5.8
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.13.0
+Stable tag: 0.14.0
 License: Apache-2.0
 License URI: https://www.apache.org/licenses/LICENSE-2.0
 
@@ -114,6 +114,10 @@ Yes. Name addresses that nobody needs in wp-config.php: `define('CANTIC_TRIPWIRE
 Yes, in the settings.
 
 == Changelog ==
+
+= 0.14.0 =
+* With the maze on, somebody whose time was over could be shut out once more, for one request, on a website that had had no visitors for a while: the plugin still went by its old list. Now this one visitor waits a moment for the new one. Nobody else does.
+* On your private page, alerts can go to a system of your own that asks for a token, and it can be told of everybody who is caught.
 
 = 0.13.0 =
 * You can set traps of your own: addresses that nobody needs, named in wp-config.php (CANTIC_TRIPWIRES). Code of yours that spots bots can have them shut out as well, with the filter cantic_maze_is_attacker.

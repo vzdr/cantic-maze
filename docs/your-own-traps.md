@@ -18,9 +18,39 @@ Whoever asks for one of these is caught. `/old-admin/`, with a slash at the end,
 
 Pick addresses that nothing on your website leads to. If you put one into your `robots.txt` as well, tools that read it will find it.
 
+## What they see then
+
+- **At the trap:** what your website says there to someone who isn't logged in. Usually that's "not found", or an empty answer.
+- **On your real pages:** your website, logged out.
+- **At the usual bait,** such as `/.env` or `/.git/config`: a made-up file. That's where the maze begins.
+
+So a trap doesn't lead into the maze by itself. In a Cloudflare Worker you can have it do that. Whoever walks into the trap gets the made-up settings file right there, and that file leads on:
+
+```js
+import { withMaze } from "@cantic/maze/cloudflare";
+
+const maze = withMaze();
+
+export default {
+    async fetch(request, env, ctx) {
+        // Here they are caught.
+        const answer = await maze.fetch(request, env, ctx);
+        if (!new URL(request.url).pathname.startsWith("/old-admin/")) {
+            return answer;
+        }
+        // And this is what they get: the same as at /.env.
+        return maze.fetch(new Request(new URL("/.env", request.url), { headers: request.headers }), env, ctx);
+    },
+};
+```
+
+Only do that at an address that no customer ever opens. And don't send anyone to the maze's folder by its name. That name is different on every website, and it can change.
+
 ## Your own code knows better
 
 Give the plugin a function. When it says `true`, that visitor is locked out from this very request on. In a browser too: that takes only your word.
+
+**Don't use it for addresses.** In a browser one visit is enough here, and someone may only have clicked an old link in an email. Everyone with the same browser at the same network address is locked out with them for an hour, unless the plugin saw them log in. In an office that can be everyone. Put addresses into `CANTIC_TRIPWIRES`: there it takes three different ones.
 
 In a Cloudflare Worker:
 

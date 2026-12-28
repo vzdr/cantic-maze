@@ -23,7 +23,8 @@ An AI agent can work out that the maze is fake. That doesn't let it back in.
 
 ## Who it can hit by mistake
 
-- **Someone on the same network as an attacker, with exactly the same browser, who isn't logged in.** If the attacker uses a real browser, both see your site logged out for up to an hour, and can't send an order or a form. Logging in with a name and a password ends that for them. A login through Google or by a link may not, until the hour is over.
+- **Someone on the same network as an attacker, with exactly the same browser, who isn't logged in.** If the attacker uses a real browser, both see your site logged out for up to an hour, and can't send an order or a form. Logging in with a name and a password ends that for them. A login through Google, by a link, or [around the plugin](cloudflare.md#if-some-addresses-go-around-the-plugin) may not, until the hour is over.
+- **The next person at a shared computer,** in the browser that an attack came from. There your site can stay logged out for up to a day, until someone logs in with a name and a password. If your login goes around the plugin, deleting that browser's cookies ends it after the first hour.
 
 ## Where it sees less
 

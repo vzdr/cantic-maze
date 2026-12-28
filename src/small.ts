@@ -159,9 +159,11 @@ export const isSeen = (request: unknown): boolean => (request as { [SEEN]?: bool
 export const noteSeen = (request: object): void => void Object.defineProperty(request, SEEN, { value: true, configurable: true });
 
 /**
- * The lines of an answer that set a cookie. Remix 2 puts a Headers of its own in the place of Node's, for all that runs in the program, and that has another word for them.
+ * The lines of an answer that set a cookie. Remix 2 puts a Headers of its own in the place of Node's, for all that runs in the program, and that has another word for them. So has
+ * Cloudflare in a Worker whose compatibility date is from before March 2023.
  */
-export const cookiesIn = (headers: Headers & { raw?(): Record<string, string[] | undefined> }): string[] => headers.getSetCookie?.() ?? headers.raw?.()["set-cookie"] ?? [];
+export const cookiesIn = (headers: Headers & { getAll?(name: string): string[]; raw?(): Record<string, string[] | undefined> }): string[] =>
+    headers.getSetCookie?.() ?? headers.getAll?.("set-cookie") ?? headers.raw?.()["set-cookie"] ?? [];
 
 /** Next.js says some things twice, and both come as one to whoever reads its answers: they go on as they were meant. */
 export function saidOnce(headers: Headers) {

@@ -7,16 +7,28 @@
 //   export default withMaze({ origin: (request, env, ctx) => site.fetch(request, env, ctx) });
 
 import { createMaze, DEFAULT_ENDPOINT, type Maze, type MazeContext, type MazeOptions, type Follow, huntSetting, KEPT_BACK_MS, listed } from "./core.js";
-import { aloneWith, createKeys, isOff, keyOfItsOwn, keysOfMany, type Memory, numberOf, SAY_SO_IN_COPIES } from "./keys.js";
+import { aloneWith, createKeys, isOff, keyOfItsOwn, keysOfMany, keysSetIn, type Memory, numberOf, SAY_SO_IN_COPIES } from "./keys.js";
 import { leadsTo } from "./hunt.js";
 import { INNER_HEADER, ownAddress, sentAnswer, strangersHeaders } from "./inner.js";
 import { lookedAt } from "./leaks.js";
-import { isNo, isOne, piecesFrom, unquoted, withoutKey } from "./small.js";
+import { cookiesIn, isNo, isOne, piecesFrom, unquoted, withoutKey } from "./small.js";
 import { dropped } from "./view.js";
 
 export interface WorkerEnv {
-    /** The website's key. Where one Worker stands in front of several, one for each: "www.yoursite.com=cd_..., app.yoursite.com=cd_...". */
+    /**
+     * The website's key. Where one Worker stands in front of several, one for each: "www.yoursite.com=cd_..., app.yoursite.com=cd_...". Cloudflare takes five kilobytes in one
+     * variable, so there may be more of them: CANTIC_SITE_KEY_2 to CANTIC_SITE_KEY_9. They are named one by one, because TypeScript takes nobody's own interface for something
+     * with an index signature.
+     */
     CANTIC_SITE_KEY?: string;
+    CANTIC_SITE_KEY_2?: string;
+    CANTIC_SITE_KEY_3?: string;
+    CANTIC_SITE_KEY_4?: string;
+    CANTIC_SITE_KEY_5?: string;
+    CANTIC_SITE_KEY_6?: string;
+    CANTIC_SITE_KEY_7?: string;
+    CANTIC_SITE_KEY_8?: string;
+    CANTIC_SITE_KEY_9?: string;
     CANTIC_ENDPOINT?: string;
     /** Addresses that are never handed over, separated by commas: "/api/,/account". */
     CANTIC_NEVER?: string;
@@ -146,78 +158,130 @@ export function withMaze(options: WorkerMazeOptions = {}) {
     const each = new Map<string, ReturnType<typeof inFrontOf>>();
     const said = new Set<string>();
     let [read, keys]: [string, Map<string, string> | null] = ["", null];
+
+    /** What stands in front of the website that a request is for. */
+    function inFront(request: Request, env: WorkerEnv): ReturnType<typeof inFrontOf> {
+        const set = options.siteKey === undefined ? keysSetIn(env as Record<string, unknown>) : unquoted(options.siteKey);
+        if (set !== read) {
+            [read, keys] = [set, keysOfMany(set)];
+            each.clear();
+        }
+        if (keys === null) {
+            return itself;
+        }
+        const { hostname } = new URL(request.url);
+        const siteKey = keys.get(hostname.toLowerCase());
+        if (siteKey === undefined && !said.has(hostname) && said.size < SAID_OF) {
+            said.add(hostname);
+            (options.warn ?? console.warn)(`Cantic Maze does nothing for ${hostname}: CANTIC_SITE_KEY has keys for ${[...keys.keys()].join(", ")}, and none for this one.`);
+        }
+        if (siteKey !== undefined && !each.has(hostname)) {
+            each.set(hostname, inFrontOf({ ...options, siteKey }));
+        }
+        return each.get(hostname) ?? leftAlone;
+    }
+
     return {
         async fetch(request: Request, env: WorkerEnv = {}, ctx?: WorkerContext): Promise<Response> {
-            const set = unquoted(options.siteKey ?? env.CANTIC_SITE_KEY);
-            if (set !== read) {
-                [read, keys] = [set, keysOfMany(set)];
-                each.clear();
+            return inFront(request, env).fetch(request, env, ctx);
+        },
+        /**
+         * Whether whoever sent a request is locked out right now, for addresses that your own code keeps away from the plugin, such as a sign-in by SAML:
+         *
+         *   if (await maze.isHeld(request, env, ctx)) return new Response(null, { status: 404 });
+         *
+         * It is only looked up. The request is not judged, not counted and not sent anywhere, and nobody is locked out for it. Give it the request as it came. Somebody in a browser who
+         * is only locked out for what your website refused them, such as wrong passwords, or for what was done with their login elsewhere, is not: signing in is how they get back. Where
+         * anything goes wrong the answer is false.
+         */
+        async isHeld(request: Request, env: WorkerEnv = {}, ctx?: WorkerContext): Promise<boolean> {
+            try {
+                return await inFront(request, env).isHeld(request, env, ctx);
+            } catch {
+                return false;
             }
-            if (keys === null) {
-                return itself.fetch(request, env, ctx);
-            }
-            const { hostname } = new URL(request.url);
-            const siteKey = keys.get(hostname.toLowerCase());
-            if (siteKey === undefined && !said.has(hostname) && said.size < SAID_OF) {
-                said.add(hostname);
-                (options.warn ?? console.warn)(`Cantic Maze does nothing for ${hostname}: CANTIC_SITE_KEY has keys for ${[...keys.keys()].join(", ")}, and none for this one.`);
-            }
-            if (siteKey !== undefined && !each.has(hostname)) {
-                each.set(hostname, inFrontOf({ ...options, siteKey }));
-            }
-            return (each.get(hostname) ?? leftAlone).fetch(request, env, ctx);
         },
     };
 }
 
+/** Said where a Worker's own code calls the plugin and leaves something out. */
+const withoutCtx = (called: string): string =>
+    `Cantic Maze was called without ctx, so Cloudflare ends whatever it still does as soon as an answer is out, and it may never know who is a search engine or who was caught elsewhere. Pass on all three: maze.${called}(request, env, ctx).`;
+
 /** The plugin in front of one website. */
 function inFrontOf(options: WorkerMazeOptions) {
     let plugin: Maze | null = null;
+    let isToldOfCtx = false;
     const sayWithoutKey = withoutKey(options.warn);
     /** What the plugin guards with here where it does so by itself, as long as this copy of the Worker runs. */
     let ownKey = "";
     /** What is set for this Worker, as the last request brought it along. */
     let set = "";
     const keys = createKeys({ siteKey: () => set, endpoint: "", fetch, warn: options.warn });
+
+    /** The plugin by what is set now, made with the first request that takes one. Null where there is to be none: it is switched off, or was given no key. */
+    function pluginFor(env: WorkerEnv): Maze | null {
+        set = unquoted(options.siteKey ?? env.CANTIC_SITE_KEY);
+        if (isOff(set)) {
+            return null;
+        }
+        /** Set where the plugin is to guard by itself, and talk to nobody. */
+        const text = aloneWith(set === "" ? options.site : set);
+        const siteKey = keys.now();
+        if (text === null && siteKey === "") {
+            sayWithoutKey();
+            return null;
+        }
+        if (text !== null && ownKey === "") {
+            ownKey = keyOfItsOwn(text);
+            if (text === "") {
+                (options.warn ?? console.warn)(SAY_SO_IN_COPIES);
+            }
+        }
+        plugin ??= createMaze({
+            kind: "cloudflare",
+            ...options,
+            siteKey: text === null ? siteKey : ownKey,
+            isByItself: text !== null,
+            memory: text === null ? memoryNear(siteKey) : undefined,
+            endpoint: options.endpoint ?? env.CANTIC_ENDPOINT,
+            never: options.never ?? listed(env.CANTIC_NEVER),
+            sessionCookies: options.sessionCookies ?? listed(env.CANTIC_SESSION_COOKIES),
+            scanners: options.scanners ?? listed(env.CANTIC_SCANNERS),
+            tripwires: options.tripwires ?? listed(env.CANTIC_TRIPWIRES),
+            hunt: options.hunt ?? huntSetting(env.CANTIC_HUNT, options.warn),
+            log: options.log ?? isOne(env.CANTIC_LOG),
+        });
+        return plugin;
+    }
+
+    /** Whose request it is, which a Worker is told by Cloudflare itself, and what has the plugin's work go on once the answer is out. called is what it is that a Worker's own code calls. */
+    function cameBy(request: Request, ctx: WorkerContext | undefined, called: "fetch" | "isHeld"): MazeContext {
+        const clientIp = request.headers.get("cf-connecting-ip") ?? "";
+        const waitUntil = typeof ctx?.waitUntil === "function" ? (task: Promise<unknown>) => ctx.waitUntil?.(task) : undefined;
+        if (waitUntil === undefined && !isToldOfCtx) {
+            isToldOfCtx = true;
+            (options.warn ?? console.warn)(withoutCtx(called));
+        }
+        return { clientIp, vouched: clientIp !== "", waitUntil };
+    }
+
     return {
+        async isHeld(request: Request, env: WorkerEnv, ctx?: WorkerContext): Promise<boolean> {
+            const maze = pluginFor(env);
+            return maze !== null && maze.isHeld(request, cameBy(request, ctx, "isHeld"));
+        },
         async fetch(request: Request, env: WorkerEnv = {}, ctx?: WorkerContext): Promise<Response> {
             const origin = async (incoming: Request): Promise<Response> => (options.origin === undefined ? fetch(incoming) : options.origin(incoming, env, ctx));
-            set = unquoted(options.siteKey ?? env.CANTIC_SITE_KEY);
-            if (isOff(set)) {
-                return origin(request);
-            }
-            /** Set where the plugin is to guard by itself, and talk to nobody. */
-            const text = aloneWith(set === "" ? options.site : set);
-            const siteKey = keys.now();
-            if (text === null && siteKey === "") {
-                sayWithoutKey();
-                // A Worker runs in many places at once, and in each only for a while: it has to be given its key.
-                return (await keys.answer(new URL(request.url).pathname, null)) ?? origin(request);
-            }
-            if (text !== null && ownKey === "") {
-                ownKey = keyOfItsOwn(text);
-                if (text === "") {
-                    (options.warn ?? console.warn)(SAY_SO_IN_COPIES);
-                }
-            }
+            let maze: Maze | null = null;
             let mazeResponse: Response | null = null;
             let context: MazeContext = {};
             try {
-                plugin ??= createMaze({
-                    kind: "cloudflare",
-                    ...options,
-                    siteKey: text === null ? siteKey : ownKey,
-                    isByItself: text !== null,
-                    memory: text === null ? memoryNear(siteKey) : undefined,
-                    endpoint: options.endpoint ?? env.CANTIC_ENDPOINT,
-                    never: options.never ?? listed(env.CANTIC_NEVER),
-                    sessionCookies: options.sessionCookies ?? listed(env.CANTIC_SESSION_COOKIES),
-                    scanners: options.scanners ?? listed(env.CANTIC_SCANNERS),
-                    tripwires: options.tripwires ?? listed(env.CANTIC_TRIPWIRES),
-                    hunt: options.hunt ?? huntSetting(env.CANTIC_HUNT, options.warn),
-                    log: options.log ?? isOne(env.CANTIC_LOG),
-                });
-                const waitUntil = typeof ctx?.waitUntil === "function" ? (task: Promise<unknown>) => ctx.waitUntil?.(task) : undefined;
+                maze = pluginFor(env);
+                if (maze === null) {
+                    // A Worker runs in many places at once, and in each only for a while: it has to be given its key.
+                    return (isOff(set) ? null : await keys.answer(new URL(request.url).pathname, null)) ?? origin(request);
+                }
                 // The website is behind this Worker: it is asked directly.
                 const own = async (pathname: string, search = "") => {
                     try {
@@ -251,10 +315,8 @@ function inFrontOf(options: WorkerMazeOptions) {
                         headers.delete(INNER_HEADER);
                         return origin(new Request(address, { ...init, headers }));
                     }) as typeof fetch);
-                // A Worker is told whose request it is by Cloudflare itself.
-                const clientIp = request.headers.get("cf-connecting-ip") ?? "";
-                context = { clientIp, vouched: clientIp !== "", waitUntil, own, outside, send, answers: true };
-                mazeResponse = await plugin.handle(request, context);
+                context = { ...cameBy(request, ctx, "fetch"), own, outside, send, answers: true };
+                mazeResponse = await maze.handle(request, context);
             } catch {
                 // Whatever goes wrong here, the site itself must keep working.
                 return origin(request);
@@ -268,7 +330,7 @@ function inFrontOf(options: WorkerMazeOptions) {
             // "It is as it was when you last asked" is said of the website's own file, and not of what is added to it.
             const plain = new Headers(request.headers);
             ["if-none-match", "if-modified-since", "range"].forEach((name) => plain.delete(name));
-            const follow = (options.follow ?? !isNo(env.CANTIC_FOLLOW)) ? plugin.follow(context) : null;
+            const follow = (options.follow ?? !isNo(env.CANTIC_FOLLOW)) ? maze.follow(context) : null;
             const followed = follow === null || request.body === null ? null : followedBy(request, follow);
             const response = await origin(isRobots ? new Request(request, { headers: plain }) : (followed?.request ?? request)).catch((error: unknown) => {
                 if (followed?.wasEnded() === true) {
@@ -277,12 +339,12 @@ function inFrontOf(options: WorkerMazeOptions) {
                 throw error;
             });
             // It has not gone out yet: where it is the maze's to answer after all, it does.
-            const instead = await plugin.instead(request, context, response.status);
+            const instead = await maze.instead(request, context, response.status);
             if (instead !== null) {
                 dropped(response.body);
                 return instead;
             }
-            const look = plugin.lookAt(context);
+            const look = maze.lookAt(context);
             const looked = look === null ? null : lookedAt(response, look).catch(() => null);
             if (looked !== null && look?.isSample === true) {
                 // It is only to be known what it says: nobody waits for that.
@@ -294,13 +356,13 @@ function inFrontOf(options: WorkerMazeOptions) {
                 return other;
             }
             // How the website answered is told to the plugin, which counts it for a program.
-            const told = plugin.answered(request, context, response.status, response.headers.getSetCookie(), response.headers.has("www-authenticate"), response.headers.get("content-type") ?? "", leadsTo((name) => response.headers.get(name)));
+            const told = maze.answered(request, context, response.status, cookiesIn(response.headers), response.headers.has("www-authenticate"), response.headers.get("content-type") ?? "", leadsTo((name) => response.headers.get(name)));
             ctx?.waitUntil?.(told);
             // Whatever else the website says of it, that it moved or that it cannot be had, is said as it is.
             if (isRobots && (response.status === 200 || response.status === 404 || response.status === 410)) {
                 // A site without a robots.txt still gets one that points into the maze.
                 const original = response.ok ? await response.text() : "";
-                const merged = await plugin.robots(original);
+                const merged = await maze.robots(original);
                 if (merged === original) {
                     return response.ok ? new Response(original, response) : response;
                 }

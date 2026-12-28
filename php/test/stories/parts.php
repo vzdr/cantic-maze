@@ -335,6 +335,48 @@ $clock += 60;
 $listed(['held' => [$both[1]], 'letGo' => $clock - 60])->refresh();
 check('also with the list after that', [$try([], '203.0.113.51'), $try([], '203.0.113.52')], [null, 'outside']);
 
+// ---- a list from long ago
+
+// All three ways to be on one: by one's own name, by an address that somebody else hunted from, and by a sign-in, wherever that is shown.
+$session = 'Zk3vQ8xW1pLr6TnY4sBd';
+$digest = static function (string $what, string $of): string {
+    return substr(hash('sha256', "cantic-decoy-$what:cd_x:$of"), 0, 16);
+};
+$names = ['ttlSeconds' => 60, 'held' => [$name('203.0.113.61', 'curl/8'), $digest('address', '203.0.113.62')], 'logins' => [$digest('login', $session)]];
+/** Somebody comes while the service would say this: what becomes of them, and for how many answers of its they waited. */
+$comes = static function (string $from, array $headers, array $says) use ($listed, &$asked): array {
+    $asked = [];
+    return [$listed($says)->handle(new Request('GET', '/pricing', $headers, $from))->do ?? null, count($asked)];
+};
+foreach (['their own name' => ['203.0.113.61', $program], 'the address of somebody who hunted' => ['203.0.113.62', ['user-agent' => 'monitor/1.0']], 'what they are signed in with' => ['203.0.113.64', $person + ['cookie' => "sid=$session"]]] as $by => [$from, $headers]) {
+    $store->kept = [];
+    $listed($names)->refresh();
+    $clock += 90;
+    check("held by $by: nobody waits for another list than that of a moment ago", $comes($from, $headers, []), ['outside', 0]);
+    $clock += 3 * 3600;
+    check('hours later somebody whom it does not name waits for nothing', $comes('203.0.113.65', $person, []), [null, 0]);
+    check("whoever is held by $by alone waits for the next, and stays held where that still says so", $comes($from, $headers, $names), ['outside', 1]);
+    $clock += 3 * 3600;
+    check('and goes through at once where it is over', $comes($from, $headers, []), [null, 1]);
+    // Where none is to be had.
+    $listed($names)->refresh();
+    $since = $clock;
+    $clock += 3 * 3600;
+    check("held by $by where the service is away: by the old list", $comes($from, $headers, ['down' => true]), ['outside', 1]);
+    check('and the next one does not wait for it again', $comes($from, $headers, ['down' => true]), ['outside', 0]);
+    $clock = $since + 86399;
+    check('for a day', $comes($from, $headers, ['down' => true])[0], 'outside');
+    $clock = $since + 86401;
+    check('and no longer', $comes($from, $headers, ['down' => true])[0], null);
+}
+// One who hunted here is held by what this copy saw itself.
+$store->kept = [];
+$listed($names)->refresh();
+$clock += 3 * 3600;
+$try([], '203.0.113.66', $trick);
+$clock += 60;
+check('whoever is held here waits for no list', $comes('203.0.113.66', $program, []), ['outside', 0]);
+
 // ---- a service that does not answer
 
 $store->kept = [];

@@ -27,7 +27,7 @@ import { alsoAt, type Other, otherIn, stepsFor } from "./other.js";
 import { asItWas, withNumber, withoutNumber } from "./manifest.js";
 import { codeFiles, detect, fileOfTool, hasTunnels, hostsNaming, inCode, installedVersion, isTooOldForParts, keepsParts, layoutsOf, NEXT_CONFIGS, type Project, RUN, RunsOnPhp, styleHere, toolsIn, uploadsIn } from "./project.js";
 import { FIRST, NEEDS_THE_PACKAGE, pluginAnew, pluginFirst, pluginGone, scriptsOf } from "./scripts.js";
-import { ALONE, isNumber, withWord, wordIn } from "./keys.js";
+import { ALONE, isNumber, keysInLines, MOST_AT_ONE_WORKER, withWord, wordIn } from "./keys.js";
 import { unquoted } from "./small.js";
 import {
     AROUND_THE_APP,
@@ -1181,6 +1181,17 @@ const isGone = async (around: Surroundings, endpoint: string, key: string): Prom
  * service, with its own key and its own page. Nothing in the folder is edited: a Worker is put together by hand. Those from before keep their keys, whether they
  * are named again or not: the line has to have all of them, because it takes the place of the one from before.
  */
+/** What somebody is told to do with the keys of many websites: one line, or as many as Cloudflare needs for them. */
+function keysToPaste(entries: string[]): string {
+    const lines = keysInLines(entries);
+    const put = (name: string) => `       npx wrangler secret put ${name}\n`;
+    if (lines.length === 1) {
+        return `Give it all the keys at once. Run this in its folder:\n${put(lines[0].name)}     and paste this one line when it asks:\n       ${lines[0].line}`;
+    }
+    const each = lines.map(({ name, line }) => `${put(name)}     and paste this one line when it asks:\n       ${line}`);
+    return `Give it all the keys. Cloudflare takes no more than 5 KB in one secret, so there are ${lines.length} of them. Run this in its folder:\n${each.join("\n     Then:\n")}`;
+}
+
 async function initMany(options: Options, around: Surroundings, dir: string, project: Project): Promise<number> {
     const work: Work = { options, around, dir, project, changes: changesIn(dir, options.dryRun), tell: options.dryRun ? () => undefined : around.out, left: [], number: "" };
     const { tell, left } = work;
@@ -1189,6 +1200,9 @@ async function initMany(options: Options, around: Surroundings, dir: string, pro
     let endpoint = (options.endpoint || (many.length > 0 ? serviceOf(many[0]) : DEFAULT_ENDPOINT)).replace(/\/+$/, "");
     let spec = options.package || specAt(endpoint);
     tell(seenAs(work));
+    if (new Set([...many.map(({ site }) => site), options.site, ...options.others]).size > MOST_AT_ONE_WORKER) {
+        throw new Error(`One Worker takes the keys of ${MOST_AT_ONE_WORKER} websites at the most. Make another Worker, in a folder of its own, for the others.`);
+    }
     const isOneOfThese = (at: string) => many.some(({ site }) => site === at);
     // Whoever types shop.com means www.shop.com where that is what it sends its visitors on to.
     const named: string[] = [];
@@ -1248,7 +1262,7 @@ async function initMany(options: Options, around: Surroundings, dir: string, pro
         left.push(
             `Put the plugin into your Worker's file. A Worker that only stands in front of your websites is this line alone:\n${underAStep(`export { default } from "${PACKAGE}/cloudflare";`)}\n     Where your Worker is the website itself, leave its code as it is, and put the plugin around its answers, in place of export default app:\n${underAStep(AROUND_THE_APP)}\n     Then put this into its settings, in wrangler.jsonc:\n       "compatibility_flags": ["nodejs_compat"]`,
             deploys,
-            `Give it all the keys at once. Run this in its folder:\n       npx wrangler secret put ${KEY_NAME}\n     and paste this one line when it asks:\n       ${sites.map(({ siteKey }, at) => `${names[at]}=${siteKey}`).join(",")}${endpoint === DEFAULT_ENDPOINT ? "" : `\n     And set ${ENDPOINT_NAME} to ${endpoint}, as a variable of the Worker.`}`,
+            `${keysToPaste(sites.map(({ siteKey }, at) => `${names[at]}=${siteKey}`))}${endpoint === DEFAULT_ENDPOINT ? "" : `\n     And set ${ENDPOINT_NAME} to ${endpoint}, as a variable of the Worker.`}`,
             `In Cloudflare's dashboard, under Workers Routes, send your websites to this Worker: ${names.map((name) => `${name}/*`).join(", ")}\n     Choose "Fail open" there. On the free plan a Worker answers 100,000 requests a day, and after that your visitors get your websites without the plugin. Otherwise they'd get an error.`,
         );
     }

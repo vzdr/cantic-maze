@@ -1158,23 +1158,6 @@ export function keysIn(headers: Headers, url: URL, longest: number): string[] {
 
 // ---- Who a request is from.
 
-/** An address as a number, to tell whether it lies in a range. Null for what is no address. */
-export function addressBits(address: string): { six: boolean; bits: bigint } | null {
-    const ip = bare(address);
-    const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip)?.slice(1).map(Number);
-    if (parts !== undefined) {
-        return parts.some((part) => part > 255) ? null : { six: false, bits: BigInt(asNumber(ip)) };
-    }
-    if (!/^[0-9a-f:]+$/.test(ip) || !ip.includes(":")) {
-        return null;
-    }
-    const groups = groupsOf(ip);
-    if (groups.length !== 8 || groups.some((group) => group.length > 4 || group === "")) {
-        return null;
-    }
-    return { six: true, bits: groups.reduce((sum, group) => (sum << 16n) + BigInt(parseInt(group, 16)), 0n) };
-}
-
 /** The eight groups of an IPv6 address, each without leading zeros. */
 function groupsOf(ip: string): string[] {
     const [head, tail = ""] = ip.split("::");

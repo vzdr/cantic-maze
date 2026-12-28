@@ -63,6 +63,7 @@ Then give each website its route to the same Worker.
 
 - **One more website later?** Run the same line with its address added. The others keep their keys.
 - **Leave one alone for now?** Write `test.yoursite.com=off` in that line.
+- **More than about fifty?** Cloudflare takes 5 KB in one secret. So the installer makes more lines of it, for `CANTIC_SITE_KEY`, `CANTIC_SITE_KEY_2` and so on.
 - **See all of them at once:** `npx @cantic/maze@latest open` opens every private page. From then on **All websites** shows them in one list. There you can also have Slack, Teams or [your own system](your-own-system.md) tell you about all of them at once.
 
 A website that isn't in the line is passed on as it is, and the Worker's log says so.
@@ -83,11 +84,75 @@ Our server visits your website to make the maze and to check it. It only comes f
 
 Let everybody else through to `/.env`, `/.git/config` and the maze's folder as well. Attackers find bait there and nothing of yours. If the firewall stops them first, they never reach it.
 
+## If you write your own code around the plugin
+
+Four things decide whether it works:
+
+```js
+import { withMaze } from "@cantic/maze/cloudflare";
+
+// 1. Make it once, up here. Made inside fetch(), it has forgotten everybody by the next request, and locks nobody out.
+const maze = withMaze();
+
+export default {
+    async fetch(request, env, ctx) {
+        // Your own code can go here.
+
+        // 2. Pass on all three. Without ctx the plugin can't finish its work once the answer is out.
+        // 3. Give back what it answers, also for /.env. Your own website would only say "not found" there.
+        return maze.fetch(request, env, ctx);
+    },
+};
+```
+
+4. Do you give it a time limit? Its first request after a start takes longer, because it has to ask our server first. Give it two seconds.
+
+Then press "Check the maze" on your private page. It tells you if the plugin starts anew all the time, or if its answers get lost.
+
+## If some addresses go around the plugin
+
+Some companies let nothing else see their sign-in, SAML for example. Then send it past the plugin. But someone who is locked out can still use it there. So have your Worker ask first:
+
+```js
+import { withMaze } from "@cantic/maze/cloudflare";
+
+const maze = withMaze();
+
+export default {
+    async fetch(request, env, ctx) {
+        if (new URL(request.url).pathname.startsWith("/saml/")) {
+            // Someone who is locked out stops here. Everyone else goes straight to your website.
+            if (await maze.isHeld(request, env, ctx)) {
+                return new Response(null, { status: 404 });
+            }
+            return fetch(request);
+        }
+        return maze.fetch(request, env, ctx);
+    },
+};
+```
+
+`isHeld` answers with `true` or `false`. It only looks up what the plugin knows already:
+
+- It doesn't check the request, and doesn't count it. Nobody is locked out because you asked.
+- Nothing about the request leaves your Worker.
+- It knows when a lock runs out, and when you let someone go on your private page.
+- Someone who was caught at one copy of your Worker is known at all the others within a minute.
+- If anything goes wrong, it says `false`. So your sign-in keeps working.
+
+**One exception:** someone in a browser may only be locked out for wrong passwords or missing pages, or because somebody else misused their login. For them it says `false`, because signing in is how they get back.
+
+Give it the request as it came. Now and then a visitor there waits for the plugin's newest list from our server. That takes a moment, and never more than a second and a half.
+
+Your private page may still say that the plugin isn't asked at `/saml`. That's true, and nothing to fix.
+
 ## If your own Worker takes things off a request first
 
 The plugin reads each request inside your Worker, and sends us [nothing about a normal visitor](privacy.md). So you don't have to hide anything from it.
 
-If you do, leave requests for the maze's folder whole. Without what comes after the `?`, page 2 of every list in there is page 1 again, and an attacker notices. The folder can move, but eight characters in it always stay the same. Go by those.
+**If you take the login cookie off, colleagues look like one person.** The plugin tells people at the same network address apart by their browser and their login. In an office where everyone has the same browser, only the login is left. Without it, one person who is caught locks out all of them for an hour. It's the same if people sign in at an address that goes around the plugin.
+
+If you take anything else off, leave requests for the maze's folder whole. Without what comes after the `?`, page 2 of every list in there is page 1 again, and an attacker notices. The folder can move, but eight characters in it always stay the same. Go by those.
 
 ## What Cloudflare already does
 

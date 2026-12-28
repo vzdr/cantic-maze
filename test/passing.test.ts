@@ -122,7 +122,8 @@ describe("what a website hears of a request", () => {
 
     it("has what was sent along in it, as long as it was and in pieces where it came in pieces", async () => {
         const site = await website((said, socket) => {
-            if (said.includes("6\r\n") ? /0\r\n(?:X-Sum: 1\r\n)?\r\n$/.test(said) : true) {
+            // On a busy machine the pieces come after the head: what comes in pieces is only answered with its last one.
+            if (said.includes("chunked") ? /0\r\n(?:X-Sum: 1\r\n)?\r\n$/.test(said) : true) {
                 socket.end("HTTP/1.1 201 Created\r\nContent-Length: 2\r\n\r\nok");
             }
         });

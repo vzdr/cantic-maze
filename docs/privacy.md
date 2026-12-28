@@ -28,11 +28,13 @@ The rules it follows are at the top of [`src/core.ts`](../src/core.ts).
 
 ## Does anyone have to wait?
 
-Normal visitors never wait for our service. Three short waits can happen on your own machine:
+Normal visitors never wait for our service, unless your own code asks for it. Where it uses [`isHeld`](cloudflare.md#if-some-addresses-go-around-the-plugin), they sometimes wait for the plugin's newest list, a second and a half at most.
+
+Three short waits can happen on your own machine:
 
 - **When someone sends something,** it's checked before your site gets it. That takes no time you'd notice, unless it arrives slowly. Then your site gets the first part after half a second, or after three seconds if the sender said how much is coming.
 - **When a tool that isn't signed in gets data,** the answer is checked first. A streamed answer, such as a chat, starts a tenth of a second later.
-- **Right after your site starts,** robots.txt and suspicious requests can wait up to a second and a half.
+- **Right after your site starts,** robots.txt and suspicious requests can wait up to a second and a half. So can someone who was locked out before, if your site had no visitors for a while.
 
 ## On Vercel, and with an older `middleware` file
 

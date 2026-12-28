@@ -16,7 +16,7 @@ No order and no payment is ever sent twice.
 
 ## Does it slow us down?
 
-A page takes about 0.05 milliseconds longer on Node, 0.15 in front of another language, and 0.3 on Next.js. Normal visitors never wait for our service.
+A page takes about 0.05 milliseconds longer on Node, 0.15 in front of another language, and 0.3 on Next.js. Normal visitors never wait for our service, [unless your own code asks for it](privacy.md#does-anyone-have-to-wait).
 
 *Check it:* `npm run compare`
 
@@ -87,7 +87,9 @@ Nothing. There are no other packages, and no scripts run during the install.
 
 ## What will our own logs show?
 
-When you sign up, and once a week after that, our service asks your site for about seventy addresses, such as `/.git/config`. It wants to know which ones are free. It calls itself `site-setup-check/1.0`. A firewall may call that a scan.
+When you sign up, once a week after that, and after an update of our service, it asks your site for about seventy addresses, such as `/.git/config`. It wants to know which ones are free. It calls itself `site-setup-check/1.0`. A firewall may call that a scan.
+
+Does your firewall turn it away at `/.env` or `/.git/`? Then it asks for those few again, four times on the first day and once a day after that. [Let our questions through](cloudflare.md#if-you-have-firewall-rules), and your site gets its bait there too.
 
 ## Does it affect our Google ranking?
 

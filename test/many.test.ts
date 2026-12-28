@@ -82,3 +82,34 @@ it("goes by the keys that are set now", async () => {
     await ask(worker, "anything.example", "/", "cd_one");
     await vi.waitFor(() => expect(asked).toContain("cd_one /v1/pack"));
 });
+
+it("reads the keys out of as many variables as there are, for more websites than Cloudflare takes in one", async () => {
+    const worker = withMaze({ warn: () => undefined });
+    const env = { CANTIC_SITE_KEY: `"www.ana.example=${ANAS}"`, CANTIC_SITE_KEY_2: `shop.ben.example=${BENS}`, CANTIC_SITE_KEY_9: "last.example=cd_last", CANTIC_SITE_KEY_10: "never.example=cd_never", CANTIC_ENDPOINT: ENDPOINT };
+    for (const host of ["www.ana.example", "shop.ben.example", "last.example", "never.example"]) {
+        await worker.fetch(new Request(`https://${host}/`), env);
+    }
+    await vi.waitFor(() => expect(asked.filter((one) => one.endsWith("/v1/pack")).sort()).toEqual([`${ANAS} /v1/pack`, `${BENS} /v1/pack`, "cd_last /v1/pack"]));
+    // What stands in the first one alone goes for all of it: that is how the plugin is switched off.
+    asked.length = 0;
+    expect(await (await worker.fetch(new Request("https://shop.ben.example/?q=1+union+select+1,2,3--"), { ...env, CANTIC_SITE_KEY: "off" })).text()).toBe("sign in first");
+    expect(asked).toEqual([]);
+});
+
+it("says once where a Worker's own code leaves out ctx: without it the plugin is stopped in the middle of its work", async () => {
+    const warned: string[] = [];
+    const worker = withMaze({ warn: (said) => said.includes("ctx") && warned.push(said) });
+    const env = { CANTIC_SITE_KEY: BOTH, CANTIC_ENDPOINT: ENDPOINT };
+    const tasks: Promise<unknown>[] = [];
+    await worker.fetch(new Request("https://www.ana.example/"), env, { waitUntil: (task) => void tasks.push(task) });
+    expect(tasks.length).toBeGreaterThan(0);
+    await Promise.all(tasks);
+    expect(warned).toEqual([]);
+    for (let nth = 0; nth < 3; nth++) {
+        await worker.fetch(new Request("https://www.ana.example/"), env);
+    }
+    expect(warned).toEqual([expect.stringContaining("Pass on all three: maze.fetch(request, env, ctx).")]);
+    // One that is switched off has nothing to finish.
+    await worker.fetch(new Request("https://uat.ben.example/"), env);
+    expect(warned).toHaveLength(1);
+});

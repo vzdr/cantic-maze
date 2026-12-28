@@ -10,6 +10,7 @@ You don't need any of these to start. Set them where your site runs, like any ot
 | `CANTIC_SITE_KEY=off` | Switches the plugin off |
 | `CANTIC_SITE_KEY=alone` | Only the lock. The plugin [never contacts us](alone.md) |
 | `CANTIC_SITE_KEY=…` | Your site's key, if [your site can't get it by itself](how-it-works.md#6-how-your-site-gets-its-key). Keep it on the server |
+| `CANTIC_SITE_KEY_2=…` to `_9` | More keys, for a Cloudflare Worker in front of [more websites than fit into one](cloudflare.md#one-worker-for-many-websites) |
 | `CANTIC_NEVER=/api/,/account` | Addresses the plugin leaves alone, whatever happens. The maze stays out of them too |
 | `CANTIC_TRIPWIRES=/old-admin/,/export.csv` | Addresses that nobody needs. Whoever asks for one is caught. [More](your-own-traps.md) |
 | `CANTIC_SCANNERS=203.0.113.7,198.51.100.0/24` | The network addresses of your own security scanner. It sees your site as it really is |

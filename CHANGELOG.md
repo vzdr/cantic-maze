@@ -1,5 +1,37 @@
 # Changes
 
+## 0.14.0
+
+**Fixed on every kind of website**
+
+- Someone whose lock had run out could be locked out once more, for one request. It happened at a copy of your site that had had no visitors for some time, because that one still went by an old list. Now this one visitor waits a moment for the new list. Nobody else does.
+
+**Cloudflare**
+
+- **Your own code can ask whether someone is locked out:** `await maze.isHeld(request, env, ctx)`. That's for addresses that go around the plugin, such as a sign-in with SAML. The request isn't checked, counted or sent anywhere. [How to use it](docs/cloudflare.md#if-some-addresses-go-around-the-plugin)
+- **Fixed: every page was an error** in a Worker whose compatibility date is from before March 2023. If you put the plugin into an old Worker, take this version.
+- A Worker starts faster, above all one that stands in front of many websites. Each website after the first now takes about half the processor time it took before.
+- A Worker can have keys for more than fifty websites. Cloudflare takes 5 KB in one secret, so there can be more of them: `CANTIC_SITE_KEY_2` and so on. The installer splits them for you.
+- If your own code calls the plugin and leaves out `ctx`, the Worker's log says so. Without it, Cloudflare stops the plugin in the middle of its work.
+- **Check the maze** tells you if your plugin starts from nothing with every request. Then it forgets at once whom it has caught, and locks nobody out. [What to look out for](docs/cloudflare.md)
+
+**Your own traps**
+
+- The docs now say [what someone sees at a trap](docs/your-own-traps.md#what-they-see-then), and how to have it lead into the maze.
+- They also say why addresses belong into `CANTIC_TRIPWIRES`, and not into `isAttacker`: in an office, one visit in a browser could lock out everyone with the same browser.
+
+**Your private page**, for every version of the plugin
+
+- Alerts to [your own system](docs/your-own-system.md) can carry headers, such as a token for Amazon CloudWatch.
+- Your own system can get a message for everybody who is caught, with fields it can read.
+- If someone in a browser tries one attack, that's refused, but it doesn't lock them out yet: they may only have opened a bad link. The message called them a program and didn't say why they weren't locked out. Now it does, and so does your private page.
+- A long list of websites can be scrolled and searched.
+
+**Our server**, for every version of the plugin
+
+- If your firewall turned our server away at `/.env` when you signed up, your site had no bait there for up to a week. Now the bait comes back by itself once the firewall lets our questions through, or right away with **Check the maze**. The check says so too. Before, it blamed your website.
+- If you have many websites, we ask only a few of them at a time. After an update of our server, we used to ask all of them at once.
+
 ## 0.13.0
 
 Nearly all of this comes from people who wrote to us in the first days, here and on Reddit. Thank you. (0.12.0 never went out: this has all of it.)

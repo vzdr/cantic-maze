@@ -1,6 +1,6 @@
 # Test results
 
-Version 0.13.0, 2026-12-26. Nothing here is typed in by hand. `demo/compare.mjs` plays all of it against a small shop on one computer, once without the plugin and once with it, on each kind of server, and writes this file. Run it yourself:
+Version 0.14.0, 2026-12-28. Nothing here is typed in by hand. `demo/compare.mjs` plays all of it against a small shop on one computer, once without the plugin and once with it, on each kind of server, and writes this file. Run it yourself:
 
 ```sh
 npm install
@@ -154,7 +154,7 @@ The shop is ours, and so are the scenes. `node demo/beside.mjs` plays them again
 
 ## What it costs
 
-On Node the shop answers a page in 0.07 milliseconds without the plugin, and in 0.11 with it. On Python the shop answers a page in 0.10 milliseconds without the plugin, and in 0.27 with it. On Next.js 16 the shop answers a page in 1.03 milliseconds without the plugin, and in 0.94 with it. On Cloudflare the shop answers a page in 1.11 milliseconds without the plugin, and in 1.18 with it. That is the middle one of three thousand. An ordinary visitor waits for nothing else.
+On Node the shop answers a page in 0.07 milliseconds without the plugin, and in 0.11 with it. On Python the shop answers a page in 0.10 milliseconds without the plugin, and in 0.26 with it. On Next.js 16 the shop answers a page in 0.88 milliseconds without the plugin, and in 1.11 with it. On Cloudflare the shop answers a page in 1.09 milliseconds without the plugin, and in 1.09 with it. That is the middle one of three thousand. An ordinary visitor waits for nothing else.
 
 ## What this does not show
 

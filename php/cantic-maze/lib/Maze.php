@@ -228,7 +228,7 @@ final class Who
 
 final class Maze
 {
-    public const VERSION = '0.13.0';
+    public const VERSION = '0.14.0';
     public const ENDPOINT = 'https://maze.cantic.ai';
 
     /** How long a visitor is held after the last sign it showed. */
@@ -252,6 +252,12 @@ final class Maze
      */
     private const RECENT = 10;
     private const RECENT_ENOUGH = 30;
+    /**
+     * And how old it may be where somebody is held by nothing else. It names whom the other copies hold, and not until when. On a website where nobody came by for hours it would shut out
+     * people whose time is over long since. So whoever is held by an older one alone waits for the next, and nobody else ever does. LISTS_APART is how long one request leaves asking to another.
+     */
+    private const LISTED_LATELY = 120;
+    private const LISTS_APART = 30;
     /** How often a held visitor is given its mark, for as long as it does not show it. */
     private const MARK_AGAIN = 600;
     /** What one who is held was made up for by an answer of the website's: such a one may still sign in. */
@@ -961,11 +967,16 @@ final class Maze
         return $here !== null && ($here['since'] ?? 0) > $this->letGoAt() && ($here['to'] ?? PHP_INT_MAX) > ($this->now)() ? $here + ['light' => false] : null;
     }
 
-    /** Whether another copy of the plugin on this website holds a name, and nobody has let it go here since. as is what the name stands for: a visitor or an address, or what somebody shows. */
+    /**
+     * Whether another copy of the plugin on this website holds a name, and nobody has let it go here since. as is what the name stands for: a visitor or an address, or what somebody shows.
+     * Nobody is held for longer than a day, so a list that is older than that names nobody. An older version did not write down when one came.
+     */
     private function isListed(string $name, string $as = 'held'): bool
     {
-        $since = (int) ($this->pack()[$as][$name] ?? 0);
-        return $since > 0 && $since > max($this->letGoAt(), $this->store->get("f-$name")['at'] ?? 0);
+        $pack = $this->pack();
+        $since = (int) ($pack[$as][$name] ?? 0);
+        $isOver = $pack['listedAt'] > 0 && ($this->now)() - $pack['listedAt'] > self::DAY;
+        return $since > 0 && !$isOver && $since > max($this->letGoAt(), $this->store->get("f-$name")['at'] ?? 0);
     }
 
     /**
@@ -1115,6 +1126,19 @@ final class Maze
     private function isHeld(Who $who, Request $request): bool
     {
         return $this->isLoginHeld($who) || $this->isHeldByName($who, $request);
+    }
+
+    /** Whether nothing but the service's list holds somebody who is held, and that one has run out and is too old to be taken at its word. */
+    private function isByAnOldListAlone(Who $who, Request $request): bool
+    {
+        $pack = $this->pack();
+        if (!$this->isStale() || ($this->now)() - $pack['listedAt'] <= self::LISTED_LATELY) {
+            return false;
+        }
+        $this->pack = ['held' => [], 'logins' => []] + $pack;
+        $isHeldHere = $this->isHeld($who, $request);
+        $this->pack = $pack;
+        return !$isHeldHere;
     }
 
     /**
@@ -2088,6 +2112,9 @@ final class Maze
         }
         $byLogin = !$watching && $who !== null && $this->isLoginHeld($who);
         $held = $this->caught = $byLogin || (!$watching && $who !== null && $this->isHeldByName($who, $request));
+        if ($held && $this->isByAnOldListAlone($who, $request) && $this->refreshOnce(self::LISTS_APART, 2)) {
+            return $this->handle($request, $asStranger);
+        }
         if (!$watching && $who !== null && !$held && $this->letsOthersGo($who)) {
             $this->letIn($request, $who);
         }
@@ -3267,17 +3294,21 @@ final class Maze
         }
         $behind = $gone && $this->behind;
         if ($this->connected && ($this->lookedFor || $behind || ($refresh && $this->isStale()))) {
-            // One of many requests asks. The others go on with the list there is.
-            $now = ($this->now)();
-            $gap = $this->lookedFor ? 2 : ($behind ? self::RECENT : 30);
-            $first = false;
-            $this->store->change('refreshing', static function (array $kept) use ($now, $gap, &$first) {
-                $first = ($kept['at'] ?? 0) <= $now - $gap;
-                return $first ? ['at' => $now] : $kept;
-            }, 60);
-            if ($first) {
-                $this->refresh($this->lookedFor ? 24 : $seconds);
-            }
+            $this->refreshOnce($this->lookedFor ? 2 : ($behind ? self::RECENT : self::LISTS_APART), $this->lookedFor ? 24 : $seconds);
         }
+    }
+
+    /** Asks for the list, unless another request did within so many seconds: one of many asks, and the others go on with the one there is. Gives whether this was the one. */
+    private function refreshOnce(int $gap, int $seconds): bool
+    {
+        [$now, $first] = [($this->now)(), false];
+        $this->store->change('refreshing', static function (array $kept) use ($now, $gap, &$first) {
+            $first = ($kept['at'] ?? 0) <= $now - $gap;
+            return $first ? ['at' => $now] : $kept;
+        }, 60);
+        if ($first) {
+            $this->refresh($seconds);
+        }
+        return $first;
     }
 }

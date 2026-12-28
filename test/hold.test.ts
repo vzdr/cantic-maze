@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { createMaze, type MazeContext, HOLD_MS, HOLD_NEARBY_MS, type Pack, TEST_HEADER } from "../src/core.js";
-import { answer, ENDPOINT, fakeMaze, type FakeMaze, HIDDEN, ITS_MARK, KEYS, mazeCalls, NAME, OTHER_TRICKS, pack, settled, sha256, SITE_KEY, visit, warmed } from "./helpers.js";
+import { answer, ENDPOINT, fakeMaze, type FakeMaze, HIDDEN, ITS_MARK, KEYS, mazeCalls, NAME, OTHER_TRICKS, pack, settled, sha256, SITE_KEY, visit, warmed, within } from "./helpers.js";
 
 // One request that is enough alone (hunt.test.ts has the rest), and the plain address it was sent to.
 const TRICK = "/api/users?id=1%27+OR+%271%27%3D%271";
@@ -572,6 +572,131 @@ describe("what the plugin never does", () => {
             expect(mazeCalls(maze)).toHaveLength(1);
             expect(await plugin.handle(visit("/pricing"), site.context)).toBeNull();
         }
+    });
+});
+
+describe("somebody whom nothing but an old list of the service's holds", () => {
+    const HOUR = 60 * 60_000;
+    const PERSON = { "user-agent": "Mozilla/5.0 (X11) Chrome/143", "sec-fetch-site": "none", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" };
+    const SESSION = "Zk3vQ8xW1pLr6TnY4sBd";
+    const named = async (what: string, of: string) => (await sha256(`cantic-decoy-${what}:${SITE_KEY}:${of}`)).slice(0, 16);
+    /** A copy of the plugin that knows whom the others hold, as of now. Whom that is the service says with its next list. */
+    async function heard(more: Partial<Parameters<typeof createMaze>[0]> = {}) {
+        const clock = { at: Date.now() };
+        const HELD = { ttlSeconds: 60, held: [await named("visitor", "203.0.113.9\nagent/1.0"), await named("address", "198.51.100.77")], logins: [await named("login", SESSION)] };
+        const { maze, plugin } = start(pack(HELD), { now: () => clock.at, ...more });
+        const site = website(PAGES);
+        const comes = async (clientIp = "203.0.113.9", headers: Record<string, string> = {}) => ((await plugin.handle(visit("/pricing?x=1", headers), { ...site.context, clientIp })) === null ? "goes through" : "shut out");
+        const lists = () => maze.calls.filter((call) => call.path === "/v1/pack").length;
+        expect(await comes()).toBe("shut out");
+        return { clock, maze, plugin, comes, lists, HELD };
+    }
+    /** All three ways to be on a list: by one's own name, by an address that somebody else hunted from, and by a sign-in, wherever that is shown. */
+    const LISTED: [from: string, headers: Record<string, string>][] = [["203.0.113.9", {}], ["198.51.100.77", { "user-agent": "monitor/1.0" }], ["192.0.2.44", { ...PERSON, cookie: `sid=${SESSION}` }]];
+
+    it.each(LISTED)("waits for the newer one, and goes through where that no longer names them (%s)", async (from, headers) => {
+        const { clock, maze, comes, lists } = await heard();
+        expect(await comes(from, headers)).toBe("shut out");
+        const told = mazeCalls(maze).length;
+        // Nobody came by for hours. What each of them was held for is over since.
+        clock.at += 3 * HOUR;
+        maze.packResponse = () => new Promise((resolve) => setTimeout(() => resolve(Response.json(pack({ ttlSeconds: 60, logins: [] }))), 20));
+        expect(await comes(from, headers)).toBe("goes through");
+        expect(lists()).toBe(2);
+        expect(mazeCalls(maze), "and nothing is told of them").toHaveLength(told);
+    });
+
+    it.each(LISTED)("stays shut out where the newer one names them still (%s)", async (from, headers) => {
+        const { clock, comes, lists } = await heard();
+        clock.at += 3 * HOUR;
+        expect(await comes(from, headers)).toBe("shut out");
+        expect(lists()).toBe(2);
+    });
+
+    it("is the only one who waits: neither does anybody else, nor whoever is held here as well, nor anybody at all for a list of a moment ago", async () => {
+        // Whoever waited would wait for a minute here, and the test for ever.
+        const { clock, maze, plugin, comes } = await heard({ timeoutMs: 60_000 });
+        let says: (list: Response) => void = () => undefined;
+        const never = () => new Promise<Response>((resolve) => (says = resolve));
+        await plugin.handle(visit(TRICK, { "user-agent": "tool/1" }), { ...website(PAGES).context, clientIp: "198.51.100.5" });
+        maze.packResponse = never;
+        clock.at += 90_000;
+        expect(await comes(), "a minute and a half is no age").toBe("shut out");
+        says(Response.json(pack({ ttlSeconds: 60, held: [await named("visitor", "203.0.113.9\nagent/1.0")] })));
+        await settled();
+        clock.at += 3 * HOUR;
+        expect(await comes("192.0.2.1", PERSON)).toBe("goes through");
+        expect(await comes("192.0.2.2", { "user-agent": "monitor/1.0" })).toBe("goes through");
+        expect(await comes("198.51.100.5", { "user-agent": "tool/1" }), "it hunted here").toBe("shut out");
+        says(Response.json(pack({ ttlSeconds: 60 })));
+        await settled();
+        expect(await comes()).toBe("goes through");
+    });
+
+    it("is shut out by the old one where there is no newer to be had, waits no longer than anybody ever does, and never for more than a day", async () => {
+        for (const answers of [() => new Response("", { status: 503 }), () => new Promise<Response>(() => undefined)]) {
+            const { clock, maze, comes, HELD } = await heard({ timeoutMs: 30 });
+            const since = clock.at;
+            maze.packResponse = answers;
+            clock.at += 3 * HOUR;
+            const asked = performance.now();
+            expect(await comes()).toBe("shut out");
+            expect(performance.now() - asked).toBeLessThan(within(1000));
+            clock.at = since + HOLD_MS - 1000;
+            for (const [from, headers] of LISTED) {
+                expect(await comes(from, headers), from).toBe("shut out");
+            }
+            // Nobody is held for longer than that by anything. What somebody shows is held here for a minute each time that a list says so.
+            clock.at = since + HOLD_MS + 61_000;
+            for (const [from, headers] of LISTED) {
+                expect(await comes(from, headers), from).toBe("goes through");
+            }
+            maze.packResponse = () => Response.json(pack(HELD));
+            clock.at += HOUR;
+            await comes("192.0.2.1", PERSON);
+            await settled();
+            expect(await comes(), "a list that names them now holds them again").toBe("shut out");
+        }
+    });
+
+    it("waits as well at a copy that nobody came by for more than a day, however many come at once", async () => {
+        const { clock, comes, lists } = await heard();
+        for (const hours of [23, 25, 24 * 9]) {
+            const asked = lists();
+            clock.at += hours * HOUR;
+            const said = await Promise.all(Array.from({ length: 6 }, () => comes()));
+            expect(said, `idle for ${hours} hours`).toEqual(Array(6).fill("shut out"));
+            expect(lists()).toBe(asked + 1);
+        }
+    });
+
+    it("waits in a browser as well, however long nobody came by: whoever goes on hunting elsewhere is named anew", async () => {
+        const browser = await named("visitor", "203.0.113.70\nMozilla/5.0 (X11) Chrome/143\nbrowser");
+        const { clock, maze, comes, HELD } = await heard({ timeoutMs: 1000 });
+        const names = pack({ ...HELD, held: [...HELD.held, browser] });
+        maze.packResponse = () => Response.json(names);
+        clock.at += 61_000;
+        await vi.waitFor(async () => expect(await comes("203.0.113.70", PERSON)).toBe("shut out"));
+        maze.packResponse = () => new Promise((resolve) => setTimeout(() => resolve(Response.json(names)), 5));
+        for (const hours of [1.1, 3, 25]) {
+            clock.at += hours * HOUR;
+            const said = await Promise.all(Array.from({ length: 6 }, () => comes("203.0.113.70", { ...PERSON, cookie: "sid=anything" })));
+            expect(said, `idle for ${hours} hours`).toEqual(Array(6).fill("shut out"));
+        }
+        maze.packResponse = () => new Response("", { status: 503 });
+        clock.at += 23 * HOUR;
+        expect(await comes("203.0.113.70", PERSON), "and while the service is away").toBe("shut out");
+        clock.at += 1.1 * HOUR;
+        expect(await comes("203.0.113.70", PERSON)).toBe("goes through");
+    });
+
+    it("hears of it soon that they are let go, also where the clock was ahead when the last list came", async () => {
+        const { clock, maze, comes } = await heard();
+        clock.at -= 2 * HOUR;
+        maze.packResponse = () => Response.json(pack({ ttlSeconds: 60, logins: [] }));
+        await comes("192.0.2.1", PERSON);
+        await settled();
+        expect(await comes()).toBe("goes through");
     });
 });
 

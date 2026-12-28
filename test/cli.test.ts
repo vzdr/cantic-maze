@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -10,7 +11,7 @@ import { asOneLine, copyAt, main, parse, setEnv, specAt, type Surroundings, USAG
 import { inStyle } from "../src/code.js";
 import { DEFAULT_ENDPOINT, VERSION } from "../src/core.js";
 import { ignores } from "../src/folders.js";
-import { keysOfMany, numberOf } from "../src/keys.js";
+import { keysOfMany, keysSetIn, numberOf } from "../src/keys.js";
 import { detect } from "../src/project.js";
 import { patternOf, whereOf } from "../src/where.js";
 import * as wiring from "../src/wiring.js";
@@ -43,7 +44,7 @@ afterEach(() => {
 
 /** Makes a website's code folder with the given files. */
 function project(files: Record<string, string>): string {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-cli-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-cli-site-"));
     folders.push(dir);
     for (const [name, content] of Object.entries(files)) {
         fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
@@ -79,11 +80,14 @@ interface Fake extends Surroundings {
 }
 
 function surroundings(cwd: string, endpoint = DEFAULT_ENDPOINT): Fake {
+    // The same for the same website, however often the installer is run there, and none of it stays: what an earlier run had left was once taken for what is kept.
+    const ownFolder = path.join(cwd, "..", `${path.basename(cwd)}-home`);
+    folders.push(ownFolder);
     const fake: Fake = {
         cwd,
         lines: [],
         opened: [],
-        home: path.join(cwd, "..", `${path.basename(cwd)}-home`, "cantic-maze"),
+        home: path.join(ownFolder, "cantic-maze"),
         browse: (address) => void fake.opened.push(address),
         isWatched: false,
         node: "24.1.0",
@@ -2004,7 +2008,6 @@ export const middleware = inFrontOf(site, { site: "${NUMBER}" }, config);
     it("keeps the link to the private page before anything else, and shows it whatever goes wrong after that", async () => {
         const dir = project({ "package.json": pkg({ next: "16.2.7" }), "app/page.tsx": "" });
         const around = surroundings(dir);
-        folders.push(path.dirname(around.home));
         // Somebody stops it while the package manager is at work: by then the link is on this computer, and the key with it.
         let there = "";
         around.run = () => {
@@ -2552,7 +2555,6 @@ describe("taking it out again", () => {
     it("says where the link to the private page is kept, for whoever wants to delete what the service has", async () => {
         const dir = project({ "package.json": pkg({ next: "16.2.7" }) });
         const around = surroundings(dir);
-        folders.push(path.dirname(around.home));
         await main(["shop.acme-store.com"], around);
         around.lines.length = 0;
         await main(["remove"], around);
@@ -2714,7 +2716,6 @@ describe("opening the private page again", () => {
 
     it("works from the website's folder, long after its link has scrolled away", async () => {
         const around = surroundings(project(next()));
-        folders.push(path.dirname(around.home));
         expect(await main(["shop.acme-store.com"], around)).toBe(0);
         expect(around.lines.join("\n")).toContain(`To open it again from this computer: ${RUN} open`);
         // It is kept where only this person can read it, with the key, and neither is in any file of the website's.
@@ -2737,7 +2738,6 @@ describe("opening the private page again", () => {
 
     it("works from anywhere, by the website's name, and asks which when there are several", async () => {
         const around = surroundings(project(next()));
-        folders.push(path.dirname(around.home));
         await main(["shop.acme-store.com"], around);
         const elsewhere = { ...around, cwd: project({}) };
         expect(await main(["open"], elsewhere)).toBe(0);
@@ -2755,7 +2755,6 @@ describe("opening the private page again", () => {
 
     it("says what else there is when it does not know the page, and opens nothing it cannot read", async () => {
         const around = surroundings(project({ ...next(), ".env.local": `CANTIC_SITE_KEY=${KEY}\n` }));
-        folders.push(path.dirname(around.home));
         expect(await main(["open"], around)).toBe(1);
         expect(around.lines.join("\n")).toMatch(/was not made on this computer[\s\S]*Open my page with a passkey/);
         fs.mkdirSync(around.home, { recursive: true });
@@ -3078,7 +3077,6 @@ describe("the private pages that were kept on this computer", () => {
         const around = surroundings(dir);
         const before = path.join(path.dirname(around.home), "cantic-decoy");
         fs.mkdirSync(before, { recursive: true });
-        folders.push(path.dirname(around.home));
         fs.writeFileSync(path.join(before, "websites.json"), JSON.stringify([{ site: "https://old-shop.com", ownerUrl: `${OWNER}-old`, key: "0123456789abcdef" }]));
 
         expect(await main(["open", "old-shop.com"], around)).toBe(0);
@@ -3387,6 +3385,40 @@ describe("one Cloudflare Worker in front of several websites", () => {
             [BEN, "cd_shopbenexample"],
             [UAT, "cd_uatbenexample"],
         ]);
+    });
+
+    it("shares the keys of very many websites out to as many secrets as Cloudflare needs for them", async () => {
+        const { around, state, said } = worker();
+        state.most = 999;
+        const theirs = around.fetch;
+        // A real key is as long as this one.
+        around.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+            const answer = await theirs(input, init);
+            return String(input).endsWith("/v1/sites") ? Response.json({ ...((await answer.json()) as object), siteKey: `cd_${createHash("sha256").update(String(init?.body)).digest("hex")}` }) : answer;
+        }) as typeof fetch;
+        const names = Array.from({ length: 98 }, (_, at) => `academy-${at}.a-bank-with-a-name.example`);
+        // So many are not named in one go. The ones from before are still there with the next.
+        expect(await main(names.slice(0, 40), around)).toBe(0);
+        expect(said()).not.toContain("CANTIC_SITE_KEY_2");
+        expect(await main(names.slice(40, 80), around)).toBe(0);
+        around.lines.length = 0;
+        expect(await main(names.slice(80), around)).toBe(0);
+        const pasted = [...said().matchAll(/secret put (CANTIC_SITE_KEY\w*)\n {5}and paste this one line when it asks:\n {7}(\S+)/g)];
+        expect(pasted.map(([, name]) => name)).toEqual(["CANTIC_SITE_KEY", "CANTIC_SITE_KEY_2", "CANTIC_SITE_KEY_3"]);
+        for (const [, name, line] of pasted) {
+            expect(line.length, name).toBeLessThan(5_000);
+        }
+        expect(said()).toContain("Cloudflare takes no more than 5 KB in one secret, so there are 3 of them.");
+        // What the Worker is given is what it reads, all of it and each once.
+        const read = keysOfMany(keysSetIn(Object.fromEntries(pasted.map(([, name, line]) => [name, line]))));
+        expect([...(read?.keys() ?? [])]).toEqual(names);
+        expect(new Set(read?.values()).size).toBe(98);
+        for (let more = 98; more < 250; more += 38) {
+            expect(await main(Array.from({ length: 38 }, (_, at) => `academy-${more + at}.example`), around), String(more)).toBe(0);
+        }
+        around.lines.length = 0;
+        expect(await main(["one-more.example"], around)).toBe(1);
+        expect(said()).toContain("One Worker takes the keys of 250 websites at the most.");
     });
 
     it("keeps the keys there are when one more website is added, and says of each how it is", async () => {

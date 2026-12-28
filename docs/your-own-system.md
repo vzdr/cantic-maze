@@ -1,17 +1,19 @@
 # Send alerts to your own system
 
-Your private page can write to Slack, Teams or your phone. It can also send JSON to a system of your own: a log collector, a SIEM or a script.
+Your private page can write to Slack, Teams or your phone. It can also send JSON to a system of your own: a log collector, a SIEM or a script. A website writes to one place at a time, so your own system takes the place of Slack.
 
 ## Set it up
 
-On your private page, open **Settings**, then **Alerts**, **Somewhere else** and **My own system**.
+On your private page, open **Settings**, then **Alerts**, **Somewhere else** and **My own system**. If your website already writes somewhere, press **Change** instead.
 
-1. Paste the address. It has to start with `https://`.
+1. Paste the address. It has to start with `https://`, and be open to the internet on the usual port, 443. An address with a port in it, such as `:8088`, doesn't work yet.
 2. Does it want a token? Paste it as `Bearer <your token>` behind `Authorization`, or type in the header it asks for. You can add up to ten headers.
 3. Tick **Tell it of everybody who is caught** if you want one message for each of them. You can switch that on and off later.
 4. Press **Connect**, then **Send a test**.
 
 Many websites? Open **All websites** and press **Hear of all of them in one place**. Every message says which website it's from.
+
+That saves the same for every website on that page, and replaces what each of them had. If you change one website afterwards, only that one changes. A website you add later isn't included, so save it there once more.
 
 We never show the address or a header's value again. To change one, press **Change** and paste both again. So nobody who gets hold of your page can have your token sent to themselves.
 
@@ -73,10 +75,10 @@ About a visitor:
 
 | Field | What it is |
 |---|---|
-| `id` | The visitor's number on your private page |
+| `id` | A number for this visitor, the same in every message about them. After a quiet day they get a new one |
 | `ip`, `userAgent` | Where they came from, and what their browser or program calls itself |
 | `kind` | `program`, `browser`, or `ai-agent` if it gave itself away |
-| `lockedOut` | Whether they're locked out. `false` while your website only watches |
+| `lockedOut` | Whether they're locked out. `false` while your website only watches, and after a first attack from a browser: [that takes three](how-it-works.md#2-telling-visitors-apart) |
 | `path` | The address they asked for |
 | `signs`, `why` | What gave them away: a word for your code, and a sentence for you |
 | `requests`, `firstSeen` | How many of their requests we know of, and since when |
@@ -104,9 +106,9 @@ There may be more words later. Skip any you don't know.
 
 - Any answer from 200 to 299 is fine. Everything else means it didn't arrive. We don't follow redirects.
 - We try each message again after 1, 5, 15 and 60 minutes, and then every three hours, for three days. New messages don't wait for that.
-- While nothing arrives we try about once a minute. Once your system takes messages again, the others follow: usually right away, after three hours at the latest.
+- While nothing arrives we try about once a minute at most. Once your system takes messages again, the others follow: usually right away, after three hours at the latest.
 - We keep the last 200 messages. If there are more, the oldest `caught` ones go first, and `caught-more` tells you how many.
-- Answer within five seconds, and do the work afterwards. If you answer too late, you get the same message again, with the same `id`.
+- Answer within five seconds, and do the work afterwards. If you answer too late, you get the same message again, with the same `id`. After six tries without any answer we give that message up.
 - Your private page shows what went wrong. If a token has run out, press **Change** there, and paste the address and the new token. What's waiting is sent then.
 
 ## Is it really from us?
