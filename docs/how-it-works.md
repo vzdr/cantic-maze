@@ -26,8 +26,8 @@ Someone without a login is three things together: the address, the browser, and 
 
 - **A program** is locked out at the first clear attack. It does nothing it wasn't told to. If it shows a login that your site knows, it takes three, because your own server may be passing on what a customer typed. Then that login is locked out too, from every address.
 - **A person in a browser** gets more room, because someone else may be behind it: a link in an email, or a picture in a review. It takes three different attacks within ten minutes.
-- **People aren't locked out for sharing an address** with an attacker. A customer who is logged in stays logged in, even with exactly the same browser on the same network. If your site was restarted since, or if they weren't logged in, [they log in](limits.md#who-it-can-hit-by-mistake).
-- **If a login is stolen,** and the thief attacks with it, that login stops working for both of them. The owner logs in again and carries on. Logging in again always helps, so that nobody stays out for somebody else.
+- **People aren't locked out for sharing an address** with an attacker. A customer who is logged in stays logged in, even with exactly the same browser on the same network. If they weren't logged in, or in some cases if your site was restarted since, [they log in](limits.md#who-it-can-hit-by-mistake).
+- **If a login is stolen,** and the thief attacks with it, that login stops working for both of them. The owner sees your site logged out, logs in again and carries on.
 
 **When someone without a login comes back from another address,** they're recognised if they kept their cookies, or if they use a fake key from the maze. If they threw everything away, they start as a stranger. An attack they send is still refused, like anyone's.
 
@@ -41,7 +41,7 @@ A locked-out visitor gets exactly what a logged-out stranger gets. The plugin ta
 - If your site shows strangers something it shouldn't, such as a list of customers, the plugin holds back what it recognises.
 - The addresses they went for are guarded more tightly for a day, whoever comes next.
 
-The lock lasts between an hour and a day.
+A program is locked out for up to a day after its last attack, and a person's browser for about an hour.
 
 ## 4. The maze
 

@@ -650,6 +650,9 @@ export function isPartOfAPage(headers: Headers): boolean {
     return !["", "document", "empty"].includes((headers.get("sec-fetch-dest") ?? "").trim().toLowerCase());
 }
 
+/** Whether a browser fetches what a link on a page leads to before anybody follows it. That is the page's doing, and whoever wrote the link is behind it. */
+export const isFetchedAhead = (headers: Headers): boolean => /\bprefetch\b/i.test(headers.get("sec-purpose") ?? headers.get("purpose") ?? "");
+
 /** Whether a browser says that somebody goes to an address, and does not only load something from there. */
 export function isNavigation(headers: Headers): boolean {
     return (headers.get("sec-fetch-dest") ?? "").trim().toLowerCase() === "document";
@@ -781,6 +784,17 @@ export const isAboutSignIn = (pathname: string): boolean => isSignIn(pathname) |
 export function mayBeSignIn(method: string, pathname: string, headers: Headers): boolean {
     return method !== "GET" && method !== "HEAD" && (isAboutSignIn(pathname) || !carriesSignIn(headers));
 }
+
+/** What an address is called where somebody comes back to who signed in elsewhere, as a word of its own in it, and the field with what proves it. */
+const COMES_BACK_TO = /(?:^|[/_.-])(?:callback|auth(?:enticated?)?|oauth2?|oidc|sso|saml2?|cas|log-?in|sign-?in|verify|confirm|magic(?:[-_]?link)?|sessions?)(?:[/_.-]|$)/i;
+const PROVES_IT = /(?:^|\[)(?:code|ticket|token|token_hash|otp|oobcode|samlart|key|signature)\]?$/i;
+
+/**
+ * Whether somebody comes back from where they signed in, at somebody else's website or by a link in a mail: what proves it stands in the address, and is only good for that. It is a page that they
+ * open, and nothing that one of them asks for.
+ */
+export const isBackFromSigningIn = (method: string, url: URL, headers: Headers): boolean =>
+    method === "GET" && (isNavigation(headers) || !headers.has("sec-fetch-dest")) && COMES_BACK_TO.test(url.pathname) && queryOf(url).some(([name, value]) => PROVES_IT.test(name) && value.length >= 10);
 
 /**
  * Whether the website's answer to something that was sent to it signed the sender in: a yes at

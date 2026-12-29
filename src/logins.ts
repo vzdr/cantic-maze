@@ -14,6 +14,13 @@
 //   - Whoever signs in anew begins anew, whatever they go on showing beside it. And whose account it is does not matter: twenty people may have one.
 //   - What somebody could guess stands for nobody.
 //
+// A website's owner may say which of its cookies is the one that signs somebody in. That one is followed as well where nobody saw it being handed out, as where a login by
+// Google goes around the plugin: whoever does something with it is held by it. Nobody is let off for it, because whether it is worth anything nobody here knows. And it adds to what this
+// file finds out by itself, and takes nothing away from that.
+//
+// Many a website has the same in that cookie for whoever is not signed in, and an owner may name the wrong one. Everybody who has it would be shut out for one of them. So what the website hands to
+// whoever comes is no login, nor is what it turns several people away with, or what so many have that it cannot be one person's (isNoLogin).
+//
 // For letting somebody off it takes less: there it is enough that whoever was caught did not show it.
 //
 // What stands for each of them stays in the memory of this program, and is forgotten with it. Nothing here is written down or sent anywhere (core.ts says by
@@ -21,7 +28,7 @@
 
 import { asRuled, queryOf } from "./hunt.js";
 import { rules } from "./rules.js";
-import { fieldsIn, remember } from "./small.js";
+import { createCommon, fieldsIn, remember } from "./small.js";
 
 /** One thing that a request shows, or that an answer hands out, by which the website may know who somebody is. */
 export interface Thing {
@@ -55,10 +62,29 @@ export interface Logins {
     handsOut(shown: Thing[], out: Thing[]): void;
     /** Notes what was shown by somebody whom the website gave something that it gives no stranger. */
     takes(shown: Thing[]): void;
+    /** Notes what was shown by somebody whom it turned away, or sent to where one signs in. whose is the plugin's own name for them. */
+    turnsAway(shown: Thing[], whose: string): void;
+    /** Notes what it hands to a stranger. */
+    givesAnybody(out: Thing[]): void;
+    /** Notes from where something is shown and by what kind of browser or program, and gives the name of the cookie that the owner named by mistake, once: so many have the same in it. */
+    comes(shown: Thing[], network: string, look: string): string | undefined;
+    /** Whether something that stands in a cookie which the owner named is no login all the same. */
+    isNoLogin(mark: number): boolean;
+    /** What is shown that the owner says is a login, and whether there is any. */
+    namedIn(shown: Thing[]): Thing[];
+    isNamed(shown: Thing[]): boolean;
+    /** What stands for the login that is shown, where the website was seen to hand it out here since a time to somebody who signed in anew. */
+    newOf(shown: Thing[], since: number): number | undefined;
+    /** What stands for the login that is shown, where the website was seen to take it here, whenever that was. Undefined for any other. */
+    takenOf(shown: Thing[]): number | undefined;
     /** What is shown, and first of all what the website is known to go by: nobody hides that behind a hundred cookies of their own. */
     foremost(shown: Thing[]): Thing[];
-    /** The sign-in that is shown, where it is certain that only one person has it. */
+    /** The sign-in that is shown, where it is certain that only one person has it: the one that this program saw being handed out, or else what the owner says is one. */
     signInOf(shown: Thing[]): SignIn | undefined;
+    /** The same as far as this program saw it being handed out. */
+    seenIn(shown: Thing[]): SignIn | undefined;
+    /** What every sign-in is held by that is shown: several, where the owner named several cookies. */
+    idsOf(shown: Thing[]): number[];
     /** The one thing that by itself stands for the sign-in that is shown, wherever it is. Undefined where it takes several. */
     soleOf(shown: Thing[]): Thing | undefined;
     /** When somebody signed in last with what is shown, as far as this program knows. */
@@ -86,6 +112,10 @@ const MOST_LATELY = 1000;
 const DIFFERENT_ENOUGH = 3;
 /** Whoever presses twice may be handed the very same twice: a token has the second in it when it was made. */
 const A_MOMENT_MS = 10_000;
+/** What so many networks show within a day, with so many kinds of browsers and programs, is no one person's. And what was turned away from so many networks is no login. */
+const MANY = { networks: 12, looks: 4 };
+const TURNED_AWAY = 3;
+const A_DAY_MS = 24 * 60 * 60_000;
 /** No request shows more than so many, of so many cookies, and nothing is looked at that is longer, or so short that it could be guessed. */
 const MOST_SHOWN = 16;
 const MOST_COOKIES = 500;
@@ -266,6 +296,8 @@ interface Handed {
     /** What stands for the first of all that took each other's place, and for the latest of them. */
     chain: number;
     latest: number[];
+    /** Whether nobody saw it being handed out for signing in: only the owner's word says that it is a sign-in. */
+    isBySaying?: boolean;
 }
 
 /** What is known of what the website hands out under a name. */
@@ -282,10 +314,19 @@ interface Named {
 const isCookie = (called: string): boolean => called !== "" && !called.endsWith(":");
 const NOBODY = longMarkOf("");
 
-export function createLogins(now: () => number): Logins {
+/** loginCookies are the names of cookies that sign somebody in by the owner's own word. */
+export function createLogins(now: () => number, loginCookies: string[] = []): Logins {
     /** By what stands for it. */
     const handed = new Map<number, Handed>();
     const inUse = new Map<number, true>();
+    /** What was shown by whoever the website gave something that it gives no stranger. */
+    const taken = new Map<number, true>();
+    /** Of the cookies that the owner named: what was shown in them, what of it is no login and why, and what is known of who has it. */
+    const shownNamed = new Map<number, true>();
+    /** Who showed each of those first, and which of them somebody else has shown since: another network, or another kind of browser. */
+    const [firstShownBy, shownByTwo] = [new Map<number, string>(), new Map<number, true>()];
+    const noLogins = new Map<number, "many" | "anybody's" | "turned away">();
+    const [byNetwork, byLook, turned] = [MANY.networks, MANY.looks, TURNED_AWAY].map((visitors) => createCommon(now, { visitors, withinMs: A_DAY_MS, forMs: A_DAY_MS, most: MOST_LATELY }));
     const names = new Map<string, Named>();
     let signIns = 0;
 
@@ -324,6 +365,16 @@ export function createLogins(now: () => number): Logins {
     const givenIn = (shown: Thing[]): Handed[] => shown.flatMap(({ mark }) => handed.get(mark) ?? []);
     const followedIn = (shown: Thing[]): Handed[] => givenIn(shown).filter((one) => isFollowed(one.called));
 
+    /** Notes that something in a cookie which the owner named is no login. Whatever took its place is somebody's from then on, and not of all who had it. */
+    function isNone(mark: number, why: "many" | "anybody's" | "turned away") {
+        remember(noLogins, mark, why, MOST_IN_USE);
+        handed.delete(mark);
+        // Nor does anything go on from it.
+        [...handed].filter(([, one]) => one.isBySaying === true && one.signIn.id === mark).forEach(([other]) => handed.delete(other));
+    }
+    /** What a stranger is handed, and somebody has already, is what whoever comes there has. */
+    const givesAnybody = (out: Thing[]) => out.filter(({ mark, called }) => loginCookies.includes(called) && shownNamed.has(mark)).forEach(({ mark }) => isNone(mark, "anybody's"));
+
     /** Every sign-in that is shown whole. Of a token it takes no more: it is only shown where it opens something. */
     function wholeIn(its: Handed[]): SignIn[] {
         return [...new Set(its.map(({ signIn }) => signIn))].filter((signIn) => {
@@ -332,11 +383,24 @@ export function createLogins(now: () => number): Logins {
         });
     }
 
-    const signInOf = (shown: Thing[]): SignIn | undefined => {
-        // A server may show its own beside that of each customer it asks for: then nobody knows whose doing it is.
-        const [one, another] = wholeIn(followedIn(shown));
-        return another === undefined ? one : undefined;
-    };
+    /** The cookies that are sign-ins by the owner's own word, in the order in which they were named, and what is known of each. */
+    const saidIn = (shown: Thing[]): { thing: Thing; its: Handed }[] =>
+        shown
+            .filter(({ mark, called }) => loginCookies.includes(called) && !noLogins.has(mark))
+            .sort((one, other) => loginCookies.indexOf(one.called) - loginCookies.indexOf(other.called))
+            .map((thing) => {
+                const { mark, called } = thing;
+                // Nobody knows since when it is theirs. What stands for it is a number for it as well, and no other sign-in has such a long one.
+                const itself = { signIn: { id: mark, at: Number.NEGATIVE_INFINITY, isNamed: false, isSure: false, cookies: new Set([called]) }, called, since: now(), chain: mark, latest: [mark], isBySaying: true };
+                return { thing, its: handed.get(mark) ?? itself };
+            });
+
+    /** Every sign-in that is shown. A server may show its own beside that of each customer it asks for: then nobody knows whose doing it is, and there is none. */
+    function signInsIn(shown: Thing[]): SignIn[] {
+        const seen = wholeIn(followedIn(shown));
+        return seen.length > 1 ? [] : [...new Set([...seen, ...saidIn(shown).map(({ its }) => its.signIn)])];
+    }
+    const signInOf = (shown: Thing[]): SignIn | undefined => signInsIn(shown)[0];
 
     return {
         signsIn(shown, out, name, isSure, also) {
@@ -368,11 +432,24 @@ export function createLogins(now: () => number): Logins {
             return signIn;
         },
         handsOut(shown, out) {
+            const said = saidIn(shown);
+            givesAnybody(out.filter(({ called }) => !shown.some((one) => one.called === called)));
             for (const thing of out.filter(({ mark }) => !shown.some((one) => one.mark === mark))) {
                 // What takes the place of a cookie that came with a sign-in goes on for it. What is handed out beside it may be for somebody else.
-                const before = givenIn(shown).find((one) => one.called === thing.called);
-                if (before !== undefined && handed.get(thing.mark)?.signIn === before.signIn) {
+                const named = said.find(({ its }) => its.called === thing.called);
+                // By the owner's word alone it may be what everybody has who is not signed in. Once two have shown it nothing goes on from it: what somebody signs in with then is their own.
+                const before = givenIn(shown).find((one) => one.called === thing.called) ?? (named !== undefined && !shownByTwo.has(named.thing.mark) ? named.its : undefined);
+                if (named !== undefined && before !== undefined && before === named.its) {
+                    remember(handed, named.thing.mark, before, MOST_HANDED);
+                }
+                const already = handed.get(thing.mark)?.signIn;
+                if (before !== undefined && already === before.signIn) {
                     // Two pages that were asked for at once.
+                    continue;
+                }
+                if (already !== undefined && loginCookies.includes(thing.called)) {
+                    // It has taken the place of somebody else's as well: that is what is left once somebody has signed out.
+                    isNone(thing.mark, "anybody's");
                     continue;
                 }
                 note(thing);
@@ -383,13 +460,60 @@ export function createLogins(now: () => number): Logins {
                 }
             }
         },
-        takes: (shown) => shown.filter(({ mark }) => !handed.has(mark)).forEach(({ mark }) => remember(inUse, mark, true, MOST_IN_USE)),
-        foremost: (shown) => (shown.length <= MOST_SHOWN ? shown : [...shown].sort((one, other) => Number(handed.has(other.mark)) - Number(handed.has(one.mark))).slice(0, MOST_SHOWN)),
+        givesAnybody,
+        turnsAway(shown, whose) {
+            for (const { mark } of saidIn(shown).map(({ thing }) => thing)) {
+                if (!taken.has(mark) && turned.note(String(mark), whose)) {
+                    isNone(mark, "turned away");
+                }
+            }
+        },
+        comes(shown, network, look) {
+            let mistaken: string | undefined;
+            for (const { mark, called } of saidIn(shown).map(({ thing }) => thing)) {
+                remember(shownNamed, mark, true, MOST_IN_USE);
+                const whose = `${network} ${look}`;
+                if ((firstShownBy.get(mark) ?? whose) !== whose) {
+                    remember(shownByTwo, mark, true, MOST_IN_USE);
+                }
+                if (!firstShownBy.has(mark)) {
+                    remember(firstShownBy, mark, whose, MOST_IN_USE);
+                }
+                if ([byNetwork.note(String(mark), network), byLook.note(String(mark), look)].every(Boolean)) {
+                    isNone(mark, "many");
+                    mistaken = called;
+                }
+            }
+            return mistaken;
+        },
+        isNoLogin: (mark) => noLogins.has(mark),
+        namedIn: (shown) => saidIn(shown).map(({ thing }) => thing),
+        isNamed: (shown) => saidIn(shown).length > 0,
+        takes(shown) {
+            for (const { mark } of shown) {
+                if (noLogins.get(mark) === "turned away") {
+                    noLogins.delete(mark);
+                }
+                remember(taken, mark, true, MOST_IN_USE);
+                if (!handed.has(mark)) {
+                    remember(inUse, mark, true, MOST_IN_USE);
+                }
+            }
+        },
+        newOf: (shown, since) => followedIn(shown).find((one) => one.isBySaying !== true && one.signIn.isSure && one.since >= since)?.signIn.id,
+        takenOf: (shown) => followedIn(shown).find((one) => one.isBySaying !== true && one.signIn.isSure)?.signIn.id ?? shown.find(({ mark }) => taken.has(mark))?.mark,
+        foremost(shown) {
+            const goesFirst = ({ mark, called }: Thing) => (loginCookies.includes(called) ? 2 : Number(handed.has(mark)));
+            return shown.length <= MOST_SHOWN ? shown : [...shown].sort((one, other) => goesFirst(other) - goesFirst(one)).slice(0, MOST_SHOWN);
+        },
         signInOf,
+        seenIn: (shown) => signInsIn(shown).find((signIn) => wholeIn(followedIn(shown)).includes(signIn)),
+        idsOf: (shown) => signInsIn(shown).map(({ id }) => id),
         soleOf(shown) {
             const signIn = signInOf(shown);
             const its = signIn === undefined ? [] : shown.filter((thing) => followedIn([thing])[0]?.signIn === signIn);
-            return its.find(({ mark }) => !isCookie(handed.get(mark)?.called ?? "")) ?? (its.length === 1 ? its[0] : undefined);
+            const sole = its.find(({ mark }) => !isCookie(handed.get(mark)?.called ?? "")) ?? (its.length === 1 ? its[0] : undefined);
+            return sole ?? saidIn(shown)[0]?.thing;
         },
         signedInAt: (shown) => Math.max(...shown.map(({ mark }) => handed.get(mark)?.signIn.at ?? Number.NEGATIVE_INFINITY)),
         givenOf: (shown) => givenIn(shown).map(({ chain }) => chain),
@@ -398,7 +522,7 @@ export function createLogins(now: () => number): Logins {
             const asAStranger = shown.filter(({ mark, called }) => !handed.has(mark) && isAnotherForEach(called) && names.get(called)?.lately.has(mark) === true);
             return [...(signIn === undefined ? [] : [longMarkOf(`sign-in ${signIn.id}`)]), ...asAStranger.map(({ mark }) => mark)];
         },
-        isKnownBefore: (shown, before, others) => givenIn(shown).some((one) => one.since < before && !others.has(one.chain)),
+        isKnownBefore: (shown, before, others) => givenIn(shown).some((one) => one.isBySaying !== true && one.since < before && !others.has(one.chain)),
         isNewIn: (shown, since, until, others) => givenIn(shown).some((one) => one.since >= since && one.since < until && one.signIn.isSure && others?.has(one.chain) !== true),
         isTheirs: (name) => names.has(name),
     };

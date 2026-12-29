@@ -16,7 +16,7 @@ No order and no payment is ever sent twice.
 
 ## Does it slow us down?
 
-A page takes about 0.05 milliseconds longer on Node, 0.15 in front of another language, and 0.3 on Next.js. Normal visitors never wait for our service, [unless your own code asks for it](privacy.md#does-anyone-have-to-wait).
+A page takes about 0.05 milliseconds longer on Node, 0.15 in front of another language, and 0.3 on Next.js. Normal visitors never wait for our service, [unless you ask for that](privacy.md#does-anyone-have-to-wait).
 
 *Check it:* `npm run compare`
 

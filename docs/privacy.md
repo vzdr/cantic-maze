@@ -8,8 +8,9 @@ This is everything our service is told:
 |---|---|
 | A normal visitor opens a page | Nothing |
 | Your site has just gone live and has no key yet | Your site's number, which isn't a secret |
+| You named addresses for the maze (`CANTIC_DECOYS`) | Those addresses |
 | Someone asks for a maze address | The method, the address, their network address, the browser's name, and what kind of answer they want |
-| A locked-out visitor asks for something, also one locked out by mistake | The same, plus what's behind the `?` in the address. Tokens, codes and email addresses in it are removed first, as far as the plugin recognises them. If their login is locked out, a code for it too, so that every copy of your site knows it. Nobody can turn that back into the login |
+| A locked-out visitor asks for something, also one locked out by mistake | The same, plus what's behind the `?` in the address. Tokens, codes and email addresses in it are removed first, as far as the plugin recognises them. If their login is locked out, a code for it too, so that every copy of your site knows it. On Cloudflare also a code for each cookie of theirs that could be a login, so that a colleague with the same browser isn't locked out with them. Nobody can turn such a code back into the login |
 | Someone is inside the maze, where nothing is real | The whole request |
 | Your site gives customer data or a key to someone who isn't signed in | Which address it was, whether it was customer data or a key, and the first word of the tool's name, such as "curl". Not who asked, and not what your site answered |
 | One of your own servers asks for many visitors | A made-up name for that server. Nothing about the visitors |
@@ -28,7 +29,10 @@ The rules it follows are at the top of [`src/core.ts`](../src/core.ts).
 
 ## Does anyone have to wait?
 
-Normal visitors never wait for our service, unless your own code asks for it. Where it uses [`isHeld`](cloudflare.md#if-some-addresses-go-around-the-plugin), they sometimes wait for the plugin's newest list, a second and a half at most.
+Normal visitors never wait for our service, unless you ask for that. There are two ways, and with both it's a second and a half at most:
+
+- Your own code uses [`isHeld`](cloudflare.md#if-some-addresses-go-around-the-plugin). Then they sometimes wait for the plugin's newest list.
+- You set [`CANTIC_START=wait`](cloudflare.md#the-first-visitors-of-a-new-copy). Then the first ones wait after each start of your site.
 
 Three short waits can happen on your own machine:
 

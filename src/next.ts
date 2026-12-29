@@ -16,7 +16,7 @@
 import type { IncomingMessage } from "node:http";
 
 import { listen, type Underway } from "./answers.js";
-import { createMaze, endpointFrom, type Maze, type MazeContext, type MazeOptions, firstForwarded, huntSetting, listed, proxiesInFront, reachedFrom, type Visitor, visitorBehind } from "./core.js";
+import { createMaze, endpointFrom, type Maze, type MazeContext, type MazeOptions, firstForwarded, proxiesInFront, reachedFrom, settingsIn, type Visitor, visitorBehind } from "./core.js";
 import { createKeys, type Keys, memoryOn, runsInCopies, ticketIn } from "./keys.js";
 import { isInCluster, shelfHere } from "./shelf.js";
 import { askedName, INNER_HEADER, isAskedBy, isWrittenAsTold, KNOCK_HEADER, outsideAnswer, ownStatus, readOwnRobots, sendThrough, sentAnswer, strangersHeaders, TRIED_HEADER, underName } from "./inner.js";
@@ -317,13 +317,7 @@ function mazeFrom(options: NextMazeOptions): { keys: () => Keys; make: () => Maz
             isAlone,
             isByItself: keys().isByItself,
             memory: isAlone ? undefined : memoryOn(shelfHere(), siteKey),
-            endpoint: options.endpoint ?? env("CANTIC_ENDPOINT"),
-            never: options.never ?? listed(env("CANTIC_NEVER")),
-            sessionCookies: options.sessionCookies ?? listed(env("CANTIC_SESSION_COOKIES")),
-            scanners: options.scanners ?? listed(env("CANTIC_SCANNERS")),
-            tripwires: options.tripwires ?? listed(env("CANTIC_TRIPWIRES")),
-            hunt: options.hunt ?? huntSetting(env("CANTIC_HUNT"), options.warn),
-            log: options.log ?? isOne(env("CANTIC_LOG")),
+            ...settingsIn(env, options),
         });
     const make = () => {
         const siteKey = keys().now();

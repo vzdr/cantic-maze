@@ -78,6 +78,32 @@ $calledOut = false;
 check('and from then on', $asks($maze, '/account', $goes), 'stranger');
 check('of nobody else', $asks($maze, '/account', $goes, '203.0.113.11'), 'website');
 
+foreach (['a picture' => $another, 'a link' => ['sec-fetch-site' => 'cross-site'] + $goes, 'a page of its own' => $goes] as $what => $theirs) {
+    [$asked, $told] = [0, []];
+    $listens = static function (string $method, string $address, array $headers, ?string $body) use ($service, &$told) {
+        if (substr($address, -8) === '/v1/maze') {
+            $told[] = json_decode((string) $body, true);
+        }
+        $answer = $service(...func_get_args());
+        if (substr($address, -8) === '/v1/pack') {
+            $answer['body'] = json_encode(['takes' => ['certain']] + json_decode($answer['body'], true));
+        }
+        return $answer;
+    };
+    $maze = $start(['send' => $listens, 'isAttacker' => static function () use (&$asked, &$isThere) {
+        $asked++;
+        return $isThere ? 'always' : false;
+    }]);
+    $isThere = true;
+    check("the website's own code can be sure of somebody, whatever had their browser ask for that: $what", $asks($maze, '/nobody-knows-this', $theirs), 'stranger');
+    check('and is asked once', $asked, 1);
+    $isThere = false;
+    check('it is that browser from then on, wherever it says that it comes from', [$asks($maze, '/account', $goes), $asks($maze, '/paid', ['sec-fetch-site' => 'cross-site'] + $goes), $asks($maze, '/photo', $another)], ['stranger', 'stranger', 'stranger']);
+    check('and nobody else', [$asks($maze, '/account', ['user-agent' => 'Mozilla/5.0 (Macintosh) Firefox/146.0'] + $goes), $asks($maze, '/account', $goes, '203.0.113.12')], ['website', 'website']);
+    $maze->finish(false);
+    check('the service is told of it, by the name of that browser, and that it is sure where it could not tell', [$told[0]['tripped'] ?? null, ($told[0]['visitor'] ?? '') !== '', $told[0]['certain'] ?? null], [['called-out'], true, $what === 'a page of its own' ? null : true]);
+}
+
 $asked = 0;
 $maze = $start(['isAttacker' => static function () use (&$asked): bool {
     return ++$asked > 1;

@@ -350,7 +350,7 @@ $at($store, '203.0.113.23', $CLIMBS[0], $PYTHON);
 $mark = explode(';', $at($store, '203.0.113.23', '/', $PYTHON)[1])[0];
 $shut = '';
 foreach (range(1, 8) as $number) {
-    $clock += 1800;
+    $clock += 300;
     $shut .= $at($store, "198.51.103.$number", '/', ['cookie' => $mark, 'user-agent' => "{$CHROME['user-agent']} v$number"] + $CHROME)[0] === 'plugin' ? 'x' : '.';
 }
 check('once it comes to many, though one by one, it is worth nothing, and everybody is let go', [$shut, $at($store, '198.51.103.1', '/', ['cookie' => $mark, 'user-agent' => "{$CHROME['user-agent']} v1"] + $CHROME)[0]], ['xxx.....', 'website']);
@@ -510,4 +510,38 @@ $clock += 5;
 check('of whom an older version held nobody knows what they showed: whoever is beside them is held as before', $at($store, '203.0.113.40', '/', ['cookie' => 'sid=' . $drawn('ana')] + $CHROME)[0], 'plugin');
 $hunts($store, '203.0.113.40', $CHROME);
 check('also once it goes on', $at($store, '203.0.113.40', '/', ['cookie' => 'sid=' . $drawn('ana')] + $CHROME)[0], 'plugin');
+
+// ---- what an ordinary person in a browser is not to pay for
+
+$pack = [];
+$store = $opened();
+// WordPress has browsers fetch what a page links to before anybody presses it. Whoever wrote those links is behind it.
+$ahead = ['sec-purpose' => 'prefetch', 'sec-fetch-mode' => 'navigate', 'sec-fetch-dest' => 'document'] + $CHROME;
+$hunts($store, '203.0.113.31', $ahead);
+$hunts($store, '203.0.113.31', $ahead);
+$elsewhere = ['sec-fetch-site' => 'cross-site', 'sec-fetch-mode' => 'navigate', 'sec-fetch-dest' => 'document'] + $CHROME;
+check('what a browser fetches ahead is held against nobody who looks at that page, nor when they come back from where they paid', [$at($store, '203.0.113.31', '/', $CHROME)[0], $at($store, '203.0.113.31', '/paid', $elsewhere)[0]], ['website', 'website']);
+check('it is kept from the website all the same', $at($store, '203.0.113.32', $CLIMBS[0], $ahead)[0], 'plugin');
+
+// Nobody gets past that they are held by what they put behind an address.
+$store = $opened();
+$signsIn($store, '203.0.113.33', $CHROME, 'luis', $drawn('luis there'));
+$luis = ['cookie' => 'sid=' . $drawn('luis there')] + $CHROME;
+$hunts($store, '203.0.113.33', $luis);
+$gets = [];
+foreach (['/account', '/account/logout', '/wp-admin/admin-ajax.php/logout', '/logout', '/wp-login.php?action=logout', '/api/auth/session?key=aaaaaaaaaa', '/login/verify?code=aaaaaaaaaa'] as $address) {
+    $gets[] = $at($store, '203.0.113.33', $address, $luis)[0];
+    $gets[] = $at($store, '203.0.113.33', $address, $luis, ['sent' => '{"to":"somebody"}'])[0];
+}
+check('whoever is held gets nowhere with a word behind an address', array_unique($gets), ['plugin']);
+
+// An address on the service's list may be one where people sign in all the same.
+$pack = ['traps' => ['/api/login']];
+$store = $opened();
+$guesses = [];
+foreach (range(1, 14) as $guess) {
+    $guesses[] = $signsIn($store, '203.0.113.35', $PYTHON, "customer$guess", '', ['status' => 401, 'cookies' => []]);
+}
+check('wrong passwords are counted there as anywhere', [$guesses[0], end($guesses)], ['website', 'plugin']);
+$pack = [];
 $clock = 0;

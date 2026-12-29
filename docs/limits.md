@@ -14,21 +14,26 @@ We'd rather tell you ourselves.
 - **An attack hidden in a whole sentence,** in a message, a title or a search. Otherwise people who write about attacks would get locked out.
 - **Public pages with only names on them.** The plugin holds back data it recognises: keys, backups, email lists, orders, customer records, common error messages. A plain page of names goes out.
 - **Password guessing that is spread out.** The plugin stops a script after ten wrong passwords and a browser after twenty-five. It doesn't see somebody who uses many addresses, with a few tries from each. And it lets a program go on that only ever reads data and never a page, because that may be your own front end server. So limit the tries for each account in your own code as well.
-- **An attacker who starts over** with a new address and nothing kept. They're a stranger again, without a login, until they try something. In a real browser a new login does it too, at the same address, but only once in an hour.
+- **An attacker who starts over** with a new address and nothing kept. They're a stranger again, without a login, until they try something. In a real browser a new login does it too, at the same address, but only once in an hour. On Cloudflare a new private window can be enough, if your site gives every guest something of their own, such as a basket.
 - **A bot that logs in again before every record.** With one login such a script gets ten records, from however many addresses, and is locked out then. With a new login or a renewed token it starts anew, and so does one with many accounts. We don't count by account, because the tills of a shop or a whole team can share one. Only your own code can check whose record it is.
-- **A login that your site doesn't hand out itself,** for a name and a password. If Google, Auth0, Firebase or a link in an email logs people in, the plugin can't tell whose login it is. Then it only goes by the address and the browser. The same goes for a site where a session keeps its number when someone logs in again.
-- **An attacker with two browsers side by side** can compare them, and may see that one was given a cookie more. It doesn't let them back in.
+- **A login that your site doesn't hand out for a name and a password.** If Google, Auth0, Firebase or a link in an email logs people in, the plugin can't tell whose login it is. Then it only goes by the address and the browser, unless you [name the cookie](settings.md) that says who's logged in. The same goes for a site where a session keeps its number when someone logs in again.
+- **An attacker with two browsers side by side** can compare them, and may see that one was given a cookie more.
+- **On Cloudflare, someone who throws away that cookie and keeps their login,** if your site renews logins as people go, like Laravel and Rails do. In a browser they're back in until they try something again. Elsewhere it doesn't help them.
 
 An AI agent can work out that the maze is fake. That doesn't let it back in.
 
 ## Who it can hit by mistake
 
 - **Someone on the same network as an attacker, with exactly the same browser, who isn't logged in.** If the attacker uses a real browser, both see your site logged out for up to an hour, and can't send an order or a form. Logging in with a name and a password ends that for them. A login through Google, by a link, or [around the plugin](cloudflare.md#if-some-addresses-go-around-the-plugin) may not, until the hour is over.
-- **The next person at a shared computer,** in the browser that an attack came from. There your site can stay logged out for up to a day, until someone logs in with a name and a password. If your login goes around the plugin, deleting that browser's cookies ends it after the first hour.
+- **Someone like that who is logged in, if the plugin doesn't know their login yet.** On Cloudflare that's over with the first page they open that is only for people who are logged in. Elsewhere it can happen after a restart. Then they log in again. If your site runs on several servers, it can take until the hour is over.
+- **The next person at a shared computer,** in the browser that an attack came from. There your site can stay logged out until the hour is over.
+- **The real owner of a stolen login.** If a thief attacks with it, that login stops working for both, for up to a day. The owner sees your site logged out, logs in again and carries on.
+- **Someone who logs out while they're locked out.** Your site never hears of it. So at a shared computer their login may work again once the lock is over. Deleting your site's cookies there ends it.
 
 ## Where it sees less
 
 - **Several copies of your site.** Each copy counts wrong guesses for itself, so it takes longer to catch someone who guesses. Clear attacks and touched bait count everywhere within about a minute.
+- **The first moment of a new copy.** It doesn't know yet who's locked out, and lets everyone through until our server has told it. That's a fraction of a second, but on hosts such as Cloudflare it happens often. [`CANTIC_START=wait`](cloudflare.md#the-first-visitors-of-a-new-copy) closes that gap.
 - **A server in front that hides your visitors' addresses.** Then nobody can be locked out. Each attack is still refused. Your page tells you, and in nginx it takes one line to fix.
 - **Requests from your own network** are left alone. To see the plugin at work, open your site from outside. If one of your servers passes on what visitors typed, put the plugin on the server your visitors reach.
 - **Vercel, and Next.js 15 or older anywhere.** The plugin can't see there what your site answers to browsers, only to tools. So a forgotten list of customers is held back from tools, and a browser still gets it. It doesn't see who logs in there either, so it can't follow a browser's login. Next.js 16 on your own server doesn't have this gap.

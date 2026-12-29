@@ -27,7 +27,7 @@ import { alsoAt, type Other, otherIn, stepsFor } from "./other.js";
 import { asItWas, withNumber, withoutNumber } from "./manifest.js";
 import { codeFiles, detect, fileOfTool, hasTunnels, hostsNaming, inCode, installedVersion, isTooOldForParts, keepsParts, layoutsOf, NEXT_CONFIGS, type Project, RUN, RunsOnPhp, styleHere, toolsIn, uploadsIn } from "./project.js";
 import { FIRST, NEEDS_THE_PACKAGE, pluginAnew, pluginFirst, pluginGone, scriptsOf } from "./scripts.js";
-import { ALONE, isNumber, keysInLines, MOST_AT_ONE_WORKER, withWord, wordIn } from "./keys.js";
+import { ALONE, aloneWith, isKey, isNumber, isOff, keysInLines, keysOfMany, MOST_AT_ONE_WORKER, withWord, wordIn } from "./keys.js";
 import { unquoted } from "./small.js";
 import {
     AROUND_THE_APP,
@@ -248,7 +248,8 @@ export const USAGE = `Cantic Maze ${VERSION}
 Options
   --dry-run            show every change it would make, and make none
   --dir <folder>       your website's code folder (default: this folder)
-  --key <site key>     use a website that is already signed up
+  --key <site key>     use a website that is already signed up; with check, also the one
+                       line with the keys of several
   --endpoint <url>     the maze service to use (default: ${DEFAULT_ENDPOINT})
   --package <what>     what to install, when it is not the published package
   --no-install         do not run the package manager
@@ -565,6 +566,61 @@ async function check(options: Options, around: Surroundings, endpoint: string, k
     }
 }
 
+/** Asks about several websites, each by its key, and gives whether all of them are fine. That one of them cannot be asked about says nothing of the others. */
+async function checkAll(options: Options, around: Surroundings, all: { name: string; endpoint: string; key: string }[], how: string): Promise<boolean> {
+    let isAllFine = true;
+    for (const { name, endpoint, key } of all) {
+        around.out(`\n${name}`);
+        const isFine = await check(options, around, endpoint.replace(/\/+$/, ""), key, how).catch((error: Error) => {
+            around.out(error.message === IS_GONE ? `The service does not know this website any more. To sign it up once more: ${RUN} ${name}` : error.message);
+            return false;
+        });
+        isAllFine = isFine && isAllFine;
+    }
+    return isAllFine;
+}
+
+/**
+ * Checks what a key was given for: it says which website is meant, wherever this is run. In front of several there is one for each, all in one line. Whoever runs this after each deployment has to
+ * hear of a website that has none, or only part of one: the plugin does nothing there.
+ */
+async function checkByKeys(options: Options, around: Surroundings, how: string): Promise<boolean> {
+    const endpoint = options.endpoint || DEFAULT_ENDPOINT;
+    const line = unquoted(unquoted(options.key).replace(/^CANTIC_SITE_KEY(?:_\d)?=/, ""));
+    const keys = keysOfMany(line);
+    if (keys === null) {
+        if (/=\s*cd_/.test(line)) {
+            around.out(`The first key in this line has no name of a website before it. Each needs one: ${WITH_NAMES}`);
+            return false;
+        }
+        return check(options, around, endpoint.replace(/\/+$/, ""), line.replace(/[\s,]+$/, ""), how);
+    }
+    const wanted = options.site === "" ? null : inShort(options.site).toLowerCase();
+    const each = [...keys].filter(([name]) => wanted === null || name === wanted);
+    if (wanted !== null && each.length === 0) {
+        around.out(`${wanted} is not in this line. It has keys for ${[...keys.keys()].join(", ")}.`);
+        return false;
+    }
+    let isAllFine = true;
+    for (const [name, key] of each) {
+        if (isKey(key)) {
+            isAllFine = (await checkAll(options, around, [{ name, endpoint, key }], how)) && isAllFine;
+        } else if (isOff(key) || aloneWith(key) !== null) {
+            around.out(`\n${name}\n${isOff(key) ? "It is switched off there." : GUARDS_BY_ITSELF}`);
+        } else {
+            around.out(`\n${name}\nThere is no whole key for it in this line, so the plugin does nothing there. A key begins with cd_.`);
+            isAllFine = false;
+        }
+    }
+    if (wanted === null && (line.match(/\bcd_\w+/g) ?? []).length > [...keys.values()].filter(isKey).length) {
+        around.out(`\nA key in this line has no name of a website before it, or its website is in it twice. Each needs its own: ${WITH_NAMES}`);
+        isAllFine = false;
+    }
+    return isAllFine;
+}
+
+const WITH_NAMES = "www.yoursite.com=cd_..., app.yoursite.com=cd_...";
+
 /** As package.json has it. An older npm only warns of that, and goes on. */
 const OLDEST_NODE = 20;
 
@@ -617,8 +673,7 @@ export async function main(argv: string[], around: Surroundings): Promise<number
     }
     try {
         if (options.command === "check" && options.key !== "") {
-            // The key says which website is meant, wherever this is run.
-            return (await check(options, around, (options.endpoint || DEFAULT_ENDPOINT).replace(/\/+$/, ""), options.key, howToGuard(dir, null))) ? 0 : 2;
+            return (await checkByKeys(options, around, howToGuard(dir, null))) ? 0 : 2;
         }
         const found = whatIsIn(dir, options);
         if (options.others.length > 0 && (isOther(found) || !isWorker(found, dir))) {
@@ -637,17 +692,8 @@ export async function main(argv: string[], around: Surroundings): Promise<number
         }
         const many = isWorker(project, dir) ? manyHere(around, dir) : [];
         if (options.command === "check" && many.length > 1 && options.site === "") {
-            let isAllFine = true;
-            for (const one of many) {
-                around.out(`\n${inShort(one.site)}`);
-                // That one of them cannot be asked about says nothing of the others.
-                const isFine = await check(options, around, (options.endpoint || serviceOf(one)).replace(/\/+$/, ""), one.siteKey ?? "", howToGuard(dir, project)).catch((error: Error) => {
-                    around.out(error.message === IS_GONE ? `The service does not know this website any more. To sign it up once more: ${RUN} ${inShort(one.site)}` : error.message);
-                    return false;
-                });
-                isAllFine = isFine && isAllFine;
-            }
-            return isAllFine ? 0 : 2;
+            const all = many.map((one) => ({ name: inShort(one.site), endpoint: options.endpoint || serviceOf(one), key: one.siteKey ?? "" }));
+            return (await checkAll(options, around, all, howToGuard(dir, project))) ? 0 : 2;
         }
         if (options.command === "check") {
             const saved = findKey(dir, project, around);

@@ -405,9 +405,9 @@ final class Plugin
             'never' => array_filter(array_map('trim', explode("\n", (string) $this->settings['never']))),
             'scanners' => defined('CANTIC_SCANNERS') ? array_map('trim', explode(',', (string) CANTIC_SCANNERS)) : [],
             'tripwires' => defined('CANTIC_TRIPWIRES') ? array_map('trim', explode(',', (string) CANTIC_TRIPWIRES)) : [],
-            'isAttacker' => static function (): bool {
-                /** Says whether code of the owner's takes whoever asks for an attacker. It is asked as soon as this plugin is loaded, so it belongs into wp-content/mu-plugins. */
-                return apply_filters('cantic_maze_is_attacker', false) === true;
+            'isAttacker' => static function () {
+                /** Says whether code of the owner's takes whoever asks for an attacker, or 'always' (Maze). It is asked as soon as this plugin is loaded, so it belongs into wp-content/mu-plugins. */
+                return apply_filters('cantic_maze_is_attacker', false);
             },
             'open' => $this->settings['public'],
             'isSignIn' => static function (Request $request): bool {

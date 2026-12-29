@@ -668,6 +668,12 @@ final class Signs
         return !in_array(strtolower(trim($headers['sec-fetch-dest'] ?? '')), ['', 'document', 'empty'], true);
     }
 
+    /** Whether a browser fetches what a link on a page leads to before anybody follows it. That is the page's doing, and whoever wrote the link is behind it. */
+    public static function isFetchedAhead(array $headers): bool
+    {
+        return preg_match('~\bprefetch\b~i', $headers['sec-purpose'] ?? $headers['purpose'] ?? '') === 1;
+    }
+
     /** Whether a browser says that somebody goes to an address, and does not only load something from there. */
     public static function isNavigation(array $headers): bool
     {

@@ -2674,6 +2674,47 @@ describe("asking whether a website is connected", () => {
         expect(around.lines.at(-1)).toBe("Good to know: CANTIC_HUNT=watch is set where your website runs: nobody is held.");
     });
 
+    it("asks about each website of a Worker, given the one line with all of their keys, as after a deployment", async () => {
+        const around = surroundings(project({}));
+        const [one, another] = ["cd_111111111111111111111111", "cd_222222222222222222222222"];
+        const fine = { connected: true, entrances: 46, building: false, unguarded: [] };
+        around.checks = [fine, { connected: false, finding: "Nothing there yet." }];
+        expect(await main(["check", "--key", `www.shop.example=${one},app.shop.example=${another}, old.shop.example=off`], around)).toBe(2);
+        expect(around.calls.map(({ url, auth }) => [url, auth])).toEqual([one, another].map((key) => [`${DEFAULT_ENDPOINT}/v1/check`, `Bearer ${key}`]));
+        const said = around.lines.join("\n");
+        expect(said).toContain("\nwww.shop.example\nConnected. 46 entrances are armed.");
+        expect(said).toContain("\napp.shop.example\n");
+        expect(said, "one that is switched off is not asked about").toContain("\nold.shop.example\nIt is switched off there.");
+        expect(said).not.toContain(one);
+        const all = surroundings(project({}));
+        all.checks = [fine, fine];
+        expect(await main(["check", "--key", `www.shop.example=${one},app.shop.example=${another}`], all)).toBe(0);
+    });
+
+    it("says which website in that line has no key, or only part of one, and which is not in it", async () => {
+        const [one, another] = ["cd_111111111111111111111111", "cd_222222222222222222222222"];
+        const line = `www.shop.example=${one},app.shop.example=${another}`;
+        const none = /app\.shop\.example\nThere is no whole key for it in this line, so the plugin does nothing there\./;
+        for (const [argv, code, asked, said] of [
+            [["--key", `www.shop.example=${one},app.shop.example=`], 2, [one], none],
+            [["--key", `www.shop.example=${one},app.shop.example=222222222222222222222222`], 2, [one], none],
+            [["--key", `www.shop.example=${one},${another}`], 2, [one], /A key in this line has no name of a website before it/],
+            [["--key", `${one},app.shop.example=${another}`], 2, [], /The first key in this line has no name of a website before it/],
+            [["--key", `"CANTIC_SITE_KEY=${line}"`], 0, [one, another], /app\.shop\.example\nConnected/],
+            [["--key", ` ${one}, `], 0, [one], /^Connected/m],
+            [["--key", "www.shop.example=off,app.shop.example=alone:a long text of our own"], 0, [], /app\.shop\.example\n.*by itself/],
+            [["app.shop.example", "--key", line], 0, [another], /app\.shop\.example\nConnected/],
+            [["https://App.shop.example/", "--key", line], 0, [another], /app\.shop\.example\nConnected/],
+            [["other.shop.example", "--key", line], 2, [], /other\.shop\.example is not in this line\. It has keys for www\.shop\.example, app\.shop\.example\./],
+        ] as [string[], number, string[], RegExp][]) {
+            const around = surroundings(project({}));
+            around.checks = [1, 2].map(() => ({ connected: true, entrances: 46, building: false, unguarded: [] }));
+            expect(await main(["check", ...argv], around), argv.join(" ")).toBe(code);
+            expect(around.calls.map(({ auth }) => auth), argv.join(" ")).toEqual(asked.map((key) => `Bearer ${key}`));
+            expect(around.lines.join("\n"), argv.join(" ")).toMatch(said);
+        }
+    });
+
     it("goes on asking where it is told to wait", async () => {
         const around = surroundings(project({ "package.json": pkg({ next: "16.2.7" }), ".env.local": `CANTIC_SITE_KEY=${KEY}\n` }));
         around.checks = [{ connected: false, finding: "Nothing there yet." }, { connected: true, building: true, entrances: 0 }, { connected: true, building: false, entrances: 46 }];

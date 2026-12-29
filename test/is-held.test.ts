@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import withWorker, { withMaze, type WorkerContext, type WorkerEnv } from "../src/cloudflare.js";
 import { ASK_HEADER, createMaze, DOOR_HEADER, HOLD_COUNTED_MS, HOLD_MS, HOLD_PERSON_MS, type MazeContext, type MazeOptions, type Pack, TEST_HEADER } from "../src/core.js";
 import { cookiesIn } from "../src/small.js";
-import { ENDPOINT, fakeMaze, mazeCalls, OTHER_TRICKS, pack, settled, sha256, SITE_KEY, visit, warmed, within } from "./helpers.js";
+import { ENDPOINT, fakeMaze, mazeCalls, nameOf, OTHER_TRICKS, pack, settled, sha256, SITE_KEY, visit, warmed, within } from "./helpers.js";
 
 type Said = Record<string, string>;
 const TRICK = "/pricing?ref=..%2F..%2F..%2Fetc%2Fpasswd";
@@ -62,7 +62,6 @@ function copy({ list = {}, options = {}, clock = { at: Date.now() } }: Way = {})
     return { ask, comes, hunts, isHeld, says, maze, warnings, clock };
 }
 
-const nameOf = async (from: string, { "user-agent": agent }: Said, kind = "") => (await sha256(`cantic-decoy-visitor:${SITE_KEY}:${from}\n${agent}${kind}`)).slice(0, 16);
 /** What the service was sent, but for the question for its list. */
 const toldOf = ({ maze }: ReturnType<typeof copy>) => maze.calls.filter((call) => call.path !== "/v1/pack");
 

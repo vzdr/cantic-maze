@@ -6,7 +6,7 @@
     "deploy": "wrangler deploy"
   },
   "dependencies": {
-    "@cantic/maze": "0.14.0"
+    "@cantic/maze": "0.15.0"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

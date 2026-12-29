@@ -1,5 +1,39 @@
 # Changes
 
+## 0.15.0
+
+Most of this comes from people who read our code, use it and wrote to us. Thank you.
+
+**On Cloudflare, colleagues stay logged in.** In an office, everyone may have the same browser at the same address. When one of them was caught, the others were logged out too, for up to an hour. Only the copy of your Worker that had seen it could tell them apart. Now all of them can.
+
+**After an hour, a browser is free again.** On some sites the cookie by which we know an attacker again counted for a day. That hit the next person at the same computer as well.
+
+**The maze goes on from day to day.** Its made-up company has open tickets now, and somebody closes them. Its servers get their updates at night. Once a week the team meets and writes down what's done and what isn't. An attacker who comes back tomorrow finds that things have moved on.
+
+**New settings.** None of them changes anything until you set it.
+
+- **`CANTIC_DECOYS=/db.sql,/backup.zip`** gives addresses that your site doesn't use to the maze. Our server doesn't ask your site about them, whoever asks for one is caught, and some get a made-up file. [How it works](docs/your-own-traps.md#addresses-your-site-doesnt-use)
+- **`CANTIC_START=wait`** is for Cloudflare and other hosts that start many copies of your site. A new copy doesn't know yet who's locked out, so until now a locked-out attacker could see your real site there for a moment. With this, the first visitors wait until it knows. [More](docs/cloudflare.md#the-first-visitors-of-a-new-copy)
+- **`CANTIC_LOGIN_COOKIE=session`** tells the plugin which cookie says who's logged in. That's for sites where people log in with Google, by a link, or around the plugin. There, another browser was enough to be back in. Now the login itself stays locked out. If it was stolen, its owner's browser forgets it, and they log in again as always. [How to pick it](docs/settings.md#which-cookie-says-whos-logged-in)
+- **`isAttacker` can return `"always"`.** Until now it never counted if another website had sent the visitor there. That protects people who open a bad link, but a script can claim the same. With `"always"` it counts wherever they came from. [When to use it](docs/your-own-traps.md#your-own-code-knows-better)
+
+**`npx @cantic/maze check`** also takes the whole line with the keys of all your websites. So you can run it after each deployment. It ends with an error if one of them isn't fine.
+
+**Fixed**
+
+- Many browsers load the links on a page before anyone presses them. WordPress and Cloudflare ask them to. So three bad links in the comments could lock out a reader who had pressed none. Now that counts as the page's doing, not the reader's.
+- A script that claimed "another website sent me" was locked out only at the copy of your site that had caught it. The other copies didn't hear of it, and neither did you.
+- If you wrote a list in your code as one text, such as `scanners: "203.0.113.7"`, the plugin could switch itself off without a word. Now it takes both.
+
+**Your private page**, for every version of the plugin
+
+- "Only watched" was a bad name. It sounded as if nothing happened at those addresses. In fact, a scanner that asks for one is locked out at once. There's just no fake file there. Now the page says so.
+
+**Our server**, for every version of the plugin
+
+- **Fixed:** if your firewall refused our questions for a while, our server could take your own login page for an address that isn't there. The plugin then left it alone and didn't count wrong passwords there, for up to a week. That could happen on WordPress, at `/wp-login.php`. Now such an address is only bait if your site plainly says that it has nothing there.
+- **Fixed:** what your firewall had refused while we made your maze came back only a week later, except for `/.env` and the Git files. Now all of it comes back once the firewall lets our questions through. **Check the maze** does it right away.
+
 ## 0.14.0
 
 **Fixed on every kind of website**

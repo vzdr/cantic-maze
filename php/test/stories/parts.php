@@ -676,7 +676,7 @@ check('a website that is paused stands still, also with a list that it has', [$i
 
 $clock = 1800000000;
 $told = [];
-$service = static function (int $status) use ($now, &$told): Maze {
+$whereItSays = static function (int $status) use ($now, &$told): Maze {
     static $store = null;
     $store = $store ?? new Memory($now);
     return new Maze($store, ['key' => 'cd_y', 'connected' => true, 'send' => static function ($method, $address) use (&$told, $status) {
@@ -684,23 +684,23 @@ $service = static function (int $status) use ($now, &$told): Maze {
         return ['status' => $status, 'body' => $status === 200 ? json_encode(['version' => '1', 'mode' => 'active', 'hunt' => true, 'traps' => ['/backup.zip'], 'prefixes' => [], 'advertise' => ['robots' => []]]) : '{"error":"unknown site key"}'];
     }], $now);
 };
-$service(200)->refresh();
+$whereItSays(200)->refresh();
 $played = new Request('GET', $trick, ['x-decoy-play' => 'x'] + $program, '127.0.0.1');
 $played->playedAs = '203.0.113.77';
-$maze = $service(200);
+$maze = $whereItSays(200);
 check('a demonstration is caught like the real thing', $maze->handle($played)->do ?? null, 'outside');
 $maze->finish(false);
 check('and nobody is told of it', $told, ['GET https://maze.cantic.ai/v1/pack']);
 $bait = new Request('GET', '/.env', ['x-decoy-play' => 'x'] + $program, '127.0.0.1');
 $bait->playedAs = '203.0.113.78';
-$maze = $service(200);
+$maze = $whereItSays(200);
 check('nor is the maze asked what to say to one that goes for the bait: it is shut out by itself', [$maze->handle($bait)->do ?? null, $maze->finish(false), $told, array_column($maze->caught(), 'signs')], ['outside', null, ['GET https://maze.cantic.ai/v1/pack'], [['bait'], ['traversal']]]);
 $request = new Request('GET', '/backup.zip', $program, '203.0.113.90');
-$maze = $service(200);
+$maze = $whereItSays(200);
 $maze->handle($request);
 check('its list is in use', $maze->mayBeTheMazes($request), true);
-$service(401)->refresh();
-$maze = $service(200);
+$whereItSays(401)->refresh();
+$maze = $whereItSays(200);
 $maze->handle(new Request('GET', '/nothing.zip', $program, '203.0.113.90'));
 check('a website that was taken off the service has none any more', [$maze->robots(''), $maze->isStale()], ['', true]);
 check('only what reads like a robots.txt is the website\'s own: an API that says something at every address has none, nor has a website that shows its first page there', array_map(static function (array $said): bool {
@@ -872,12 +872,13 @@ check('a program and a person\'s browser are held', $both(), ['outside', 'outsid
 // Somebody beside them, who shows nothing either, is given no mark: that comes with the answer to what they do.
 check('and a mark is only given for what they do', $markOf($store, '198.51.100.110', '/', $person), '');
 $given = explode(';', $markOf($store, '198.51.100.110', '/?id=1%20union%20select%201,2,3', $person))[0];
+check('by which it is known elsewhere, and nobody beside it is', [$ask($store, '198.51.100.111', '/', ['cookie' => $given] + $person)->do ?? null, $ask($store, '198.51.100.111', '/', $person)->do ?? null], ['outside', null]);
 $clock += 3599;
 check('both for an hour', $both(), ['outside', 'outside']);
 $clock += 2;
 check('and the program for longer: somebody beside them may have the very same browser', $both(), ['outside', null]);
-check('the one who hunted is known by its mark', $ask($store, '198.51.100.110', '/', ['cookie' => $given] + $person)->do ?? null, 'outside');
-check('and nobody beside them is held for that', $both()[1], null);
+check('and the mark of the one who hunted is over with it: whoever sits at that computer next did nothing', $ask($store, '198.51.100.110', '/', ['cookie' => $given] + $person)->do ?? null, null);
+check('a program that goes on with it is known by it for a day', $ask($store, '198.51.100.112', '/', ['cookie' => $given, 'user-agent' => 'scrapy/2.13'])->do ?? null, 'outside');
 $clock += 82799;
 check('a program for a day', $both()[0], null);
 
@@ -933,18 +934,18 @@ foreach ([[5, true, '203.0.113.1', $program], [6, true, '203.0.113.2', $person],
 check('the list is asked for sooner when a program comes, behind its back, and for nobody else', $times, [0, 0, 0, 1, 1, 2, 2]);
 $store = new Memory($now);
 $asks = [0, 0];
-$service = static function (bool $answers) use ($now, $store, &$asks): Maze {
+$whereItAnswers = static function (bool $answers) use ($now, $store, &$asks): Maze {
     return new Maze($store, ['key' => 'cd_x', 'connected' => true, 'send' => static function () use (&$asks, $answers) {
         $asks[(int) $answers]++;
         return $answers ? ['status' => 200, 'body' => '{"version":"1","mode":"active","hunt":true,"traps":[],"ttlSeconds":60}'] : null;
     }], $now);
 };
-$service(true)->refresh();
+$whereItAnswers(true)->refresh();
 $clock += 61;
-$service(false)->refresh();
+$whereItAnswers(false)->refresh();
 for ($second = 0; $second < 55; $second += 11) {
     $clock += 11;
-    $maze = $service(false);
+    $maze = $whereItAnswers(false);
     $maze->handle(new Request('GET', '/', $program, "203.0.113.$second"));
     $maze->finish(true, 24, true);
 }

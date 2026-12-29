@@ -18,9 +18,28 @@ Whoever asks for one of these is caught. `/old-admin/`, with a slash at the end,
 
 Pick addresses that nothing on your website leads to. If you put one into your `robots.txt` as well, tools that read it will find it.
 
+## Addresses your site doesn't use
+
+```
+CANTIC_DECOYS=/db.sql,/backup.zip,/old-admin/
+```
+
+These belong to the maze then. Whoever asks for one is caught, like at a trap. But two things are different:
+
+- **There can be a made-up file.** The first database dump on your list gets one. So do the first key file, the first config file, the first log and the first admin page. The rest stay empty, because a site full of leaks looks like a trap.
+- **Our server doesn't ask your site about them.** For all other bait it first looks whether your site has something there. A firewall that stops our server would keep the bait away.
+
+Only name addresses that your site will never use. Each one stands for itself: `/old-admin/` isn't `/old-admin/users`. There can be a hundred of them.
+
+**Did you name one that your site does use?** The plugin looks once, from the inside. If your site has a page there, it stays yours, and your log says so. It can't tell on a site that has a page for every address. Names that every browser asks for by itself, such as `/favicon.ico`, are left out. So one list can go to many websites, even if one of them does use such an address.
+
+On your private page, **Fakes** shows them as yours. The first list counts at once. If you change it later, that takes about ten minutes, because old copies of your site may still answer for a while. If you take the setting out, it takes a day.
+
+This works on Node, Next.js and Cloudflare, and in front of any other language. In WordPress and PHP, add your own fakes on the private page.
+
 ## What they see then
 
-- **At the trap:** what your website says there to someone who isn't logged in. Usually that's "not found", or an empty answer.
+- **At a trap:** what your website says there to someone who isn't logged in. Usually that's "not found", or an empty answer.
 - **On your real pages:** your website, logged out.
 - **At the usual bait,** such as `/.env` or `/.git/config`: a made-up file. That's where the maze begins.
 
@@ -66,7 +85,19 @@ With Express: `app.use(mazeNode({ isAttacker }))`, with `mazeNode` from `@cantic
 
 The function is shown `method`, `url`, `headers`, `ip`, and at Cloudflare `cf`. It isn't shown what was sent with a request: that's for your website to read. It's asked about everybody who isn't locked out yet, and they wait for it, so keep it quick. After a second the plugin goes on without an answer.
 
-Somebody whose browser another website made ask for something is never locked out for it.
+**If another website sent them there,** `true` isn't enough. Anyone can put your trap's address into a picture or a link on some page. Everyone who opens that would be locked out.
+
+A link that someone opens in Outlook, WhatsApp or another app does count, because their browser doesn't say where it came from. So don't say `true` for an address that could end up in a message.
+
+Is it an address that nobody finds by accident? Then return `"always"`, and it counts wherever they came from:
+
+```js
+export default withMaze({
+    isAttacker: (request) => (new URL(request.url).pathname === "/status-a91f07c3" ? "always" : false),
+});
+```
+
+Whoever learns that address can have others locked out with it. So pick one that nobody can guess, and mention it nowhere but in your bait.
 
 In PHP, in `config.php` beside the plugin:
 
@@ -76,6 +107,8 @@ In PHP, in `config.php` beside the plugin:
     'isAttacker' => function () { return ($_SERVER['HTTP_X_BOT_SCORE'] ?? '') === 'high'; },
 ];
 ```
+
+Here, too, it can return `'always'`.
 
 In WordPress, in `wp-config.php`: `define('CANTIC_TRIPWIRES', '/old-admin/,/export.csv');`
 

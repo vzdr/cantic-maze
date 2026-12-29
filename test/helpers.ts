@@ -99,6 +99,9 @@ export async function sha256(text: string) {
     return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** What the plugin calls whoever comes from an address with that program or browser. kind is "\nbrowser" for a person's. */
+export const nameOf = async (from: string, { "user-agent": agent }: Record<string, string>, kind = "") => (await sha256(`cantic-decoy-visitor:${SITE_KEY}:${from}\n${agent}${kind}`)).slice(0, 16);
+
 export async function checkAddress(siteKey: string) {
     const text = await sha256(`cantic-decoy-check:${siteKey}`);
     return { path: `/.well-known/cantic-decoy-check-${text.slice(0, 16)}`, text };
@@ -162,6 +165,8 @@ export interface OnNode {
     times?: number;
     /** Whether it stands in front of the server as well, as it does in a program that was started with it (start.ts). A test that asks for this has to load that. */
     isStarted?: boolean;
+    /** Whether nobody has been there yet: the plugin has no list, and asks for one when the first visitor comes. */
+    isCold?: boolean;
     list?: Pack;
     options?: NonNullable<Parameters<typeof mazeNode>[0]>;
 }
@@ -178,7 +183,7 @@ export interface Shop {
 }
 
 /** By the time somebody comes there the plugin has its list. "/first" is not the website's: it is how the list is fetched. */
-export async function onNode(says: Says, { times = 1, isStarted = false, list = pack({ doors: { knows: true } }), options = {} }: OnNode = {}): Promise<Shop> {
+export async function onNode(says: Says, { times = 1, isStarted = false, isCold = false, list = pack({ doors: { knows: true } }), options = {} }: OnNode = {}): Promise<Shop> {
     const maze = fakeMaze(list);
     maze.mazeResponse = () => Response.json({ pass: true });
     const doFetch = ((input: RequestInfo | URL, init?: RequestInit) => (String(input).startsWith(ENDPOINT) ? maze.fetch(input, init) : fetch(input, init))) as typeof fetch;
@@ -207,8 +212,10 @@ export async function onNode(says: Says, { times = 1, isStarted = false, list = 
             request.setTimeout(2000, () => request.destroy(new Error("no answer")));
             request.end(body);
         });
-    await ask("/first", { ...FROM_A_PAGE, "x-forwarded-for": "198.51.100.99" });
-    await settled();
+    if (!isCold) {
+        await ask("/first", { ...FROM_A_PAGE, "x-forwarded-for": "198.51.100.99" });
+        await settled();
+    }
     return { ask, port, server, maze };
 }
 

@@ -243,18 +243,25 @@ describe("a browser that something was done with", () => {
         expect(await site.isIn(anywhere(), { ...CHROME, ...eve })).toBe(true);
     });
 
-    it("is known all day by the mark that it is given, and by its sign-in for the hour that a person is held", async () => {
+    it("is known by the mark that it is given and by its sign-in, for the hour that a person is held", async () => {
         const site = shop();
         await site.opened();
         const eve: Headers_ = { ...CHROME, ...(await site.signsIn(OFFICE, "eve", CHROME)) };
         await site.hunts(eve, () => OFFICE);
         const mark = markOf(await site.ask(OFFICE, "/pricing?x=1", eve));
         expect(mark).not.toBe("");
-        site.clock.at += HOLD_PERSON_MS + 1000;
-        expect(await site.isIn(anywhere(), { ...eve, cookie: `${eve.cookie}; ${mark}` })).toBe(false);
-        expect(await site.isIn(anywhere(), eve), "without it").toBe(true);
+        const other = await site.signsIn(anywhere(), "ben", FIREFOX);
+        site.clock.at += HOLD_PERSON_MS - 60_000;
+        expect(await site.isIn(anywhere(), { ...CHROME, cookie: `${other.cookie}; ${mark}` })).toBe(false);
+        expect(await site.isIn(anywhere(), { ...CHROME, ...other }), "without it").toBe(true);
+        site.clock.at += 61_000;
+        for (const cookie of [eve.cookie, other.cookie]) {
+            expect(await site.isIn(anywhere(), { ...CHROME, cookie: `${cookie}; ${mark}` }), "whoever sits at that computer next did nothing").toBe(true);
+        }
+        // A program that goes on with what was in that browser is no person.
+        expect(await site.isIn(anywhere(), { ...PYTHON, cookie: `${eve.cookie}; ${mark}` })).toBe(false);
         site.clock.at += HOLD_MS;
-        expect(await site.isIn(anywhere(), { ...eve, cookie: `${eve.cookie}; ${mark}` })).toBe(true);
+        expect(await site.isIn(anywhere(), { ...PYTHON, cookie: `${eve.cookie}; ${mark}` })).toBe(true);
     });
 });
 
@@ -897,11 +904,12 @@ describe("the mark that a held visitor is given", () => {
         const from = anywhere();
         const its = visitOf(await site.ask(from, "/", CHROME));
         const answer = await caught(site, { ...CHROME, cookie: its }, from);
+        expect((await site.ask(anywhere(), "/pricing", { ...FIREFOX, cookie: `${its}; ${markOf(answer)}` })).by).toBe("plugin");
         site.clock.at += HOLD_PERSON_MS + 1000;
         for (const headers of [CHROME, FIREFOX, APP, PYTHON]) {
             expect((await site.ask(anywhere(), "/pricing", { ...headers, cookie: its })).by, headers["user-agent"]).toBe("website");
         }
-        expect((await site.ask(anywhere(), "/pricing", { ...FIREFOX, cookie: `${its}; ${markOf(answer)}` })).by).toBe("plugin");
+        expect((await site.ask(anywhere(), "/pricing", { ...FIREFOX, cookie: `${its}; ${markOf(answer)}` })).by, "for as long as they are held").toBe("website");
         expect((await site.ask(from, "/pricing", CHROME)).by, "and whoever has the same browser there is free again").toBe("website");
     });
 
@@ -930,7 +938,7 @@ describe("the mark that a held visitor is given", () => {
         expect(its).not.toBe("");
         const shut: string[] = [];
         for (let nth = 0; nth < 9; nth++) {
-            site.clock.at += 30 * 60_000;
+            site.clock.at += 5 * 60_000;
             // Something on the way kept that page, and hands it to everybody.
             const who = { ...CHROME, "user-agent": `${CHROME["user-agent"]} v${nth}`, cookie: its };
             shut.push((await site.ask(anywhere(), "/pricing", who)).by === "plugin" ? "x" : ".");

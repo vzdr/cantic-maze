@@ -4,7 +4,7 @@ Tags: security, honeypot, firewall, login, bots
 Requires at least: 5.8
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.14.0
+Stable tag: 0.15.0
 License: Apache-2.0
 License URI: https://www.apache.org/licenses/LICENSE-2.0
 
@@ -107,13 +107,16 @@ No. Scanners that publish their network addresses, such as Qualys, Tenable, Trus
 
 = Can I set traps of my own? =
 
-Yes. Name addresses that nobody needs in wp-config.php: `define('CANTIC_TRIPWIRES', '/old-admin/,/export.csv');` A program that asks for one is shut out for a day, and a person in a browser after three different ones within ten minutes. If code of yours already spots bots, it can say so with the filter `cantic_maze_is_attacker`: whoever it says `true` for is shut out at once. Put it into a file in wp-content/mu-plugins, because it is asked before other plugins are there.
+Yes. Name addresses that nobody needs in wp-config.php: `define('CANTIC_TRIPWIRES', '/old-admin/,/export.csv');` A program that asks for one is shut out for a day, and a person in a browser after three different ones within ten minutes. If code of yours already spots bots, it can say so with the filter `cantic_maze_is_attacker`: whoever it says `true` for is shut out at once, unless another website may have had their browser ask for that. With `'always'` it counts then as well. Put it into a file in wp-content/mu-plugins, because it is asked before other plugins are there.
 
 = Can I add addresses that are never touched? =
 
 Yes, in the settings.
 
 == Changelog ==
+
+= 0.15.0 =
+* Code of yours that spots attackers can say 'always' instead of true, with the filter cantic_maze_is_attacker. Then it counts as well where another website may have had their browser ask. Until now that never counted, because a link in an email is enough for it.
 
 = 0.14.0 =
 * With the maze on, somebody whose time was over could be shut out once more, for one request, on a website that had had no visitors for a while: the plugin still went by its old list. Now this one visitor waits a moment for the new one. Nobody else does.

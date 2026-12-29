@@ -23,7 +23,7 @@ The Worker runs in your own Cloudflare account, and its code is this repository.
 
 Your private page says when it's connected.
 
-We've tested this in Cloudflare's own engine on our computers, but not on a live Cloudflare account yet. If something is different there, [please tell us](https://github.com/vzdr/cantic-maze/issues).
+It runs in front of live websites today. If something is different on your account, [please tell us](https://github.com/vzdr/cantic-maze/issues).
 
 Your pages go out exactly as they are. Only `robots.txt` gets a few lines more, with bait in them.
 
@@ -38,6 +38,12 @@ A Worker may answer 100,000 requests a day there. After that, Cloudflare shows y
 - Or take Cloudflare's paid plan. It has no daily limit.
 
 One request may also use 10 milliseconds of processor time on the free plan. A page takes about 0.15. The very first one after a Worker starts takes about 20, and Cloudflare allows that now and then. Large uploads can take more: `CANTIC_FOLLOW=off` as a variable of the Worker keeps those short.
+
+## The first visitors of a new copy
+
+Cloudflare starts copies of your Worker all over the world, and stops them again. A new copy doesn't know yet who's locked out. It asks our server, and lets everyone through until the answer is there. That's a fraction of a second. But a locked-out attacker who comes by just then sees your real site.
+
+If you don't want that, set `CANTIC_START=wait` as a variable of the Worker. Then the first visitors of a new copy wait for the answer. They all wait for the same one, and nobody waits after that. If our server doesn't answer within a second and a half, everyone goes through. Whatever comes from inside, such as a health check, doesn't wait.
 
 ## Why all of my website, and not only the addresses that get scanned?
 
@@ -83,6 +89,16 @@ Our server visits your website to make the maze and to check it. It only comes f
 ```
 
 Let everybody else through to `/.env`, `/.git/config` and the maze's folder as well. Attackers find bait there and nothing of yours. If the firewall stops them first, they never reach it.
+
+**Changed your rules later?** What the firewall had stopped isn't in the maze yet. We look again by ourselves, but that can take a day. To have it done at once, press **Check the maze** on your private page. Or run this, by hand or after each deployment:
+
+```sh
+npx @cantic/maze@latest check --key "$CANTIC_SITE_KEY"
+```
+
+It takes one key, or the whole line with the keys of all your websites. If one of them isn't fine, or has no key in that line, it ends with an error. Do you have a second line? Give it both: `--key "$CANTIC_SITE_KEY,$CANTIC_SITE_KEY_2"`. You can check as often as you like: each time we ask your site for two of the missing addresses. If it lets those through, we ask for the rest at once. If it doesn't, we ask again after a few minutes at the earliest.
+
+**Do you know which addresses your site doesn't use?** Name them in [`CANTIC_DECOYS`](your-own-traps.md#addresses-your-site-doesnt-use). Then our server doesn't have to ask.
 
 ## If you write your own code around the plugin
 
@@ -152,7 +168,77 @@ The plugin reads each request inside your Worker, and sends us [nothing about a 
 
 **If you take the login cookie off, colleagues look like one person.** The plugin tells people at the same network address apart by their browser and their login. In an office where everyone has the same browser, only the login is left. Without it, one person who is caught locks out all of them for an hour. It's the same if people sign in at an address that goes around the plugin.
 
+And whoever is caught is back in with another browser, because nothing tells the plugin that it's the same login.
+
+**You can put a code in its place.** It has to be different for each login, and nobody can turn it back into the login. Your website still has to get the real one, so put it back on the way there. And tell the plugin which cookie it is, with `CANTIC_LOGIN_COOKIE=session`.
+
+Open your site in a private window first, and look at that cookie. If there's something in it already, that's what goes into `NOBODY`.
+
+```js
+import { withMaze } from "@cantic/maze/cloudflare";
+
+const SALT = "any long text of your own";
+/** What your website has in that cookie for everybody who isn't logged in, if it has anything. */
+const NOBODY = "";
+/** The logins behind the codes, as long as this copy of the Worker runs. */
+const logins = new Map();
+
+const maze = withMaze({
+    // On the way to your website the real login goes back in.
+    origin: (request) => {
+        const cookie = request.headers.get("cookie");
+        if (cookie === null) {
+            return fetch(request);
+        }
+        const real = (code) => (code === "nobody" ? NOBODY : (logins.get(code) ?? code));
+        const headers = new Headers(request.headers);
+        headers.set("cookie", cookie.replace(/(^|; )session=([^;]*)/g, (all, before, code) => `${before}session=${real(code)}`));
+        return fetch(new Request(request, { headers }));
+    },
+});
+
+/** A code for a login. Everybody who isn't logged in has the same one. */
+async function withCode(cookie) {
+    const [, login = ""] = /^session=(.*)$/.exec(cookie) ?? [];
+    if (login === "") {
+        return cookie;
+    }
+    if (login === NOBODY) {
+        return "session=nobody";
+    }
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(SALT + login));
+    const code = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    logins.set(code, login);
+    if (logins.size > 10000) {
+        logins.delete(logins.keys().next().value);
+    }
+    return `session=${code}`;
+}
+
+export default {
+    async fetch(request, env, ctx) {
+        const cookies = request.headers.get("cookie");
+        if (cookies === null) {
+            return maze.fetch(request, env, ctx);
+        }
+        const headers = new Headers(request.headers);
+        headers.set("cookie", (await Promise.all(cookies.split(/;\s*/).map(withCode))).join("; "));
+        return maze.fetch(new Request(request, { headers }), env, ctx);
+    },
+};
+```
+
+Whoever is caught stays logged out then, in any browser and on any network. Colleagues with the same browser stay logged in.
+
+Let the plugin's own cookie through as well. It has a different name on every website, so take off the cookies you know, and not all but a few.
+
 If you take anything else off, leave requests for the maze's folder whole. Without what comes after the `?`, page 2 of every list in there is page 1 again, and an attacker notices. The folder can move, but eight characters in it always stay the same. Go by those.
+
+## Take it out again
+
+1. In Cloudflare's dashboard, open your website and then **Workers Routes**. Delete the route. From that moment everything is as it was before.
+2. Delete the Worker: `npx wrangler delete`, in its folder.
+3. On your private page, under **Settings**, choose **Remove this website**. That deletes what we have of it.
 
 ## What Cloudflare already does
 

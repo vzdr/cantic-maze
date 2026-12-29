@@ -6,12 +6,12 @@
 //
 //   export default withMaze({ origin: (request, env, ctx) => site.fetch(request, env, ctx) });
 
-import { createMaze, DEFAULT_ENDPOINT, type Maze, type MazeContext, type MazeOptions, type Follow, huntSetting, KEPT_BACK_MS, listed } from "./core.js";
+import { createMaze, DEFAULT_ENDPOINT, type Maze, type MazeContext, type MazeOptions, type Follow, KEPT_BACK_MS, settingsIn } from "./core.js";
 import { aloneWith, createKeys, isOff, keyOfItsOwn, keysOfMany, keysSetIn, type Memory, numberOf, SAY_SO_IN_COPIES } from "./keys.js";
 import { leadsTo } from "./hunt.js";
 import { INNER_HEADER, ownAddress, sentAnswer, strangersHeaders } from "./inner.js";
 import { lookedAt } from "./leaks.js";
-import { cookiesIn, isNo, isOne, piecesFrom, unquoted, withoutKey } from "./small.js";
+import { cookiesIn, isNo, piecesFrom, unquoted, withoutKey } from "./small.js";
 import { dropped } from "./view.js";
 
 export interface WorkerEnv {
@@ -35,10 +35,16 @@ export interface WorkerEnv {
     CANTIC_SCANNERS?: string;
     /** Addresses that nobody has any business at, separated by commas: "/old-admin/,/export.csv". Whoever asks for one is caught. */
     CANTIC_TRIPWIRES?: string;
+    /** Addresses that the website does not use and never will, separated by commas: "/db.sql,/old-backup.zip". They are the maze's, and the website is not asked about them. */
+    CANTIC_DECOYS?: string;
     /** Names of cookies whose requests are never handed over, separated by commas. */
     CANTIC_SESSION_COOKIES?: string;
+    /** The name of the cookie that says who is logged in, or several, separated by commas: whoever is caught is known by it from then on, wherever they come from. */
+    CANTIC_LOGIN_COOKIE?: string;
     /** "off" leaves the website's own addresses alone: nobody is held. */
     CANTIC_HUNT?: string;
+    /** "wait" has whoever comes to a copy of the Worker that has only just started wait until it knows who is locked out at the others: a second and a half at the most. */
+    CANTIC_START?: string;
     /** "off" looks at the first 128 KB of what is sent and no further. On Cloudflare's free plan a request may take ten milliseconds, and large uploads take about that. */
     CANTIC_FOLLOW?: string;
     CANTIC_LOG?: string;
@@ -244,13 +250,7 @@ function inFrontOf(options: WorkerMazeOptions) {
             siteKey: text === null ? siteKey : ownKey,
             isByItself: text !== null,
             memory: text === null ? memoryNear(siteKey) : undefined,
-            endpoint: options.endpoint ?? env.CANTIC_ENDPOINT,
-            never: options.never ?? listed(env.CANTIC_NEVER),
-            sessionCookies: options.sessionCookies ?? listed(env.CANTIC_SESSION_COOKIES),
-            scanners: options.scanners ?? listed(env.CANTIC_SCANNERS),
-            tripwires: options.tripwires ?? listed(env.CANTIC_TRIPWIRES),
-            hunt: options.hunt ?? huntSetting(env.CANTIC_HUNT, options.warn),
-            log: options.log ?? isOne(env.CANTIC_LOG),
+            ...settingsIn((name) => (env as Record<string, string | undefined>)[name], options),
         });
         return plugin;
     }
@@ -332,14 +332,21 @@ function inFrontOf(options: WorkerMazeOptions) {
             ["if-none-match", "if-modified-since", "range"].forEach((name) => plain.delete(name));
             const follow = (options.follow ?? !isNo(env.CANTIC_FOLLOW)) ? maze.follow(context) : null;
             const followed = follow === null || request.body === null ? null : followedBy(request, follow);
-            const response = await origin(isRobots ? new Request(request, { headers: plain }) : (followed?.request ?? request)).catch((error: unknown) => {
+            const response = await origin(isRobots ? new Request(request, { headers: plain }) : (followed?.request ?? request)).catch(async (error: unknown) => {
                 if (followed?.wasEnded() === true) {
                     return new Response(null, { status: 400 });
                 }
-                throw error;
+                // Whoever is only being tried is answered as a stranger is, also where the website breaks off.
+                const instead = await maze.instead(request, context, 503);
+                if (instead === null) {
+                    throw error;
+                }
+                return instead;
             });
             // It has not gone out yet: where it is the maze's to answer after all, it does.
-            const instead = await maze.instead(request, context, response.status);
+            const cookies = cookiesIn(response.headers);
+            const to = leadsTo((name) => response.headers.get(name));
+            const instead = await maze.instead(request, context, response.status, cookies, to);
             if (instead !== null) {
                 dropped(response.body);
                 return instead;
@@ -356,7 +363,7 @@ function inFrontOf(options: WorkerMazeOptions) {
                 return other;
             }
             // How the website answered is told to the plugin, which counts it for a program.
-            const told = maze.answered(request, context, response.status, cookiesIn(response.headers), response.headers.has("www-authenticate"), response.headers.get("content-type") ?? "", leadsTo((name) => response.headers.get(name)));
+            const told = maze.answered(request, context, response.status, cookies, response.headers.has("www-authenticate"), response.headers.get("content-type") ?? "", to);
             ctx?.waitUntil?.(told);
             // Whatever else the website says of it, that it moved or that it cannot be had, is said as it is.
             if (isRobots && (response.status === 200 || response.status === 404 || response.status === 410)) {

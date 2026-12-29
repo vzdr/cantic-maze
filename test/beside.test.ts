@@ -300,7 +300,7 @@ it("4. in an office with one browser nobody is held for a colleague, though all 
     }
 });
 
-it("5. guests beside something that hunts are free after the hour, and it is not", async () => {
+it("5. guests beside something that hunts in a browser are free after the hour, and whoever sits at that computer then is as well", async () => {
     const site = start(shop({ greets: true }));
     await each(many(5), () => site.somebody(FIREFOX).ask("/"));
     const office = anywhere();
@@ -313,7 +313,7 @@ it("5. guests beside something that hunts are free after the hour, and it is not
         one.at = anywhere();
         return (await one.ask("/api/contact", { text: "Hello" })).isStopped;
     });
-    expect(stopped).toEqual([true, false, false, false, false, false]);
+    expect(stopped).toEqual([false, false, false, false, false, false]);
 });
 
 it("6. whoever signs in anew is in, though a thief had what they showed before", async () => {

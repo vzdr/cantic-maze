@@ -85,7 +85,7 @@ describe("something that hunted, coming back as somebody else", () => {
         expect((await ask(LATER, "/pricing", PERSON)).by).toBe("website");
     });
 
-    it("is a person who is known all day, while whoever works beside them with the same browser is free again after an hour", async () => {
+    it("is a person who is known for the hour that they are held, wherever they go, while whoever works beside them with the same browser is known nowhere else", async () => {
         const { ask, clock } = start();
         for (const trick of [TRICK, ...OTHER_TRICKS]) {
             await ask(FIRST, trick, PERSON);
@@ -94,12 +94,12 @@ describe("something that hunted, coming back as somebody else", () => {
         expect(mark).not.toBe("");
         const colleague = { ...PERSON, cookie: "session=a-colleague" };
         expect((await ask(FIRST, "/pricing", colleague)).by, "nothing tells them apart at first").toBe("plugin");
+        expect((await ask(LATER, "/pricing", { ...PERSON, cookie: mark })).by).toBe("plugin");
+        expect((await ask(LATER, "/pricing", colleague)).by, "nor is anybody held for the mark of another").toBe("website");
         clock.at += HOLD_PERSON_MS + 1;
-        expect((await ask(FIRST, "/pricing", colleague)).by).toBe("website");
-        expect((await ask(FIRST, "/pricing", { ...PERSON, cookie: mark })).by).toBe("plugin");
-        expect((await ask(FIRST, "/pricing", colleague)).by, "nor are they held for the mark of another").toBe("website");
-        clock.at += HOLD_MS;
-        expect((await ask(FIRST, "/pricing", { ...PERSON, cookie: mark })).by).toBe("website");
+        for (const headers of [colleague, { ...PERSON, cookie: mark }]) {
+            expect((await ask(FIRST, "/pricing", headers)).by).toBe("website");
+        }
     });
 
     it("sees every page to the letter as the website has it, with nothing of the plugin's in it", async () => {

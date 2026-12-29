@@ -17,7 +17,7 @@ import type { ReadableStream as NodeStream } from "node:stream/web";
 import * as zlib from "node:zlib";
 
 import { asksForASignIn, cookiesSetBy, typeOf, whereTo } from "./answers.js";
-import { BODY_LIMIT, createMaze, endpointFrom, type Maze, type MazeContext, type MazeOptions, type Follow, huntSetting, KEPT_BACK_MS, listed, proxiesInFront, reachedFrom, visitorBehind, visitorConnected } from "./core.js";
+import { BODY_LIMIT, createMaze, endpointFrom, type Maze, type MazeContext, type MazeOptions, type Follow, KEPT_BACK_MS, proxiesInFront, reachedFrom, settingsIn, visitorBehind, visitorConnected } from "./core.js";
 import { createKeys, memoryOn, runsInCopies, ticketIn } from "./keys.js";
 import { numberHere, shelfHere } from "./shelf.js";
 import { INNER_HEADER, outsideAnswer, ownStatus, readOwnRobots, sentAnswer, strangersHeaders } from "./inner.js";
@@ -292,13 +292,7 @@ export function mazeNode(options: NodeMazeOptions = {}) {
                     isAlone,
                     isByItself,
                     memory: isAlone ? undefined : memoryOn(shelf, siteKey),
-                    endpoint: options.endpoint ?? process.env.CANTIC_ENDPOINT,
-                    never: options.never ?? listed(process.env.CANTIC_NEVER),
-                    sessionCookies: options.sessionCookies ?? listed(process.env.CANTIC_SESSION_COOKIES),
-                    scanners: options.scanners ?? listed(process.env.CANTIC_SCANNERS),
-                    tripwires: options.tripwires ?? listed(process.env.CANTIC_TRIPWIRES),
-                    hunt: options.hunt ?? huntSetting(process.env.CANTIC_HUNT, options.warn),
-                    log: options.log ?? isOne(process.env.CANTIC_LOG),
+                    ...settingsIn((name) => process.env[name], options),
                 });
             }
             // It may be another one before this request is over.

@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import withWorker, { withMaze } from "../src/cloudflare.js";
 import { createMaze, type MazeContext, type MazeOptions, type SeenRequest } from "../src/core.js";
 import { mazeFirst } from "../src/next.js";
-import { ENDPOINT, fakeMaze, FROM_A_PAGE, mazeCalls, onNode, OTHER_TRICKS, pack, SITE_KEY, shut, visit, warmed } from "./helpers.js";
+import { ENDPOINT, fakeMaze, FROM_A_PAGE, mazeCalls, nameOf, onNode, OTHER_TRICKS, pack, SITE_KEY, shut, visit, warmed } from "./helpers.js";
 
 type Said = Record<string, string>;
 const CURL: Said = { "user-agent": "curl/8.7.1" };
@@ -108,6 +108,42 @@ it("holds nothing against somebody whose browser another website had ask for a t
             expect(await ask("192.0.2.9", "/paid", { ...comesFromThere, ...IN }), `${nth}`).toBe("Ana's page");
         }
     }
+});
+
+it("holds it against them all the same where the website's own code is sure that it is them (always)", async () => {
+    const comesFromThere: Said = { ...GOES_THERE, "sec-fetch-site": "cross-site" };
+    const knows = pack({ doors: { knows: true }, takes: ["certain"] });
+    for (const theirs of [ANOTHER_WEBSITE_ASKS, comesFromThere, GOES_THERE, ITS_PAGE_ASKS]) {
+        const isAttacker = vi.fn<NonNullable<MazeOptions["isAttacker"]>>(({ url }) => (url.endsWith("/nobody-knows-this") ? "always" : false));
+        const { ask, maze } = start({ isAttacker }, knows);
+        const [ana, luis] = [{ ...GOES_THERE, ...IN }, { ...GOES_THERE, ...IN, "user-agent": "Mozilla/5.0 (Macintosh) Firefox/146.0" }];
+        expect(await ask("192.0.2.9", "/account", ana)).toBe("Ana's page");
+        expect(await ask("192.0.2.9", "/nobody-knows-this", { ...theirs, ...IN }), "from this very request on").toBe("sign in first");
+        expect(isAttacker, "asked once of each request").toHaveBeenCalledTimes(2);
+        // Whatever their browser says after that of where it comes from.
+        for (const next of [ana, { ...comesFromThere, ...IN }, { ...ITS_PAGE_ASKS, ...IN }]) {
+            expect(await ask("192.0.2.9", "/account", next)).toBe("sign in first");
+        }
+        expect(await ask("192.0.2.9", "/account", luis), "another browser there").toBe("Ana's page");
+        expect(await ask("192.0.2.10", "/account", ana), "the same browser somewhere else").toBe("Ana's page");
+        const [told] = mazeCalls(maze);
+        const name = await nameOf("192.0.2.9", CHROME, "\nbrowser");
+        expect(told.body).toMatchObject({ held: true, tripped: ["called-out"], visitor: name });
+        // Only where nobody could tell that from what the request says of itself is it said.
+        expect(told.body?.certain).toBe(theirs["sec-fetch-site"] === "cross-site" ? true : undefined);
+    }
+});
+
+it("says that it is sure of them only to a service that knows what that means, and locks out nobody while its owner watches", async () => {
+    const isAttacker = () => "always" as const;
+    const older = start({ isAttacker });
+    expect(await older.ask("192.0.2.9", "/x", { ...ANOTHER_WEBSITE_ASKS, ...IN })).toBe("sign in first");
+    expect(Object.keys(mazeCalls(older.maze)[0].body ?? {})).not.toContain("certain");
+    const watches = start({ isAttacker, hunt: "watch" }, pack({ doors: { knows: true }, takes: ["certain"], watch: true }));
+    for (const theirs of [ANOTHER_WEBSITE_ASKS, GOES_THERE]) {
+        expect(await watches.ask("192.0.2.9", "/x", { ...theirs, ...IN })).toBe("Ana's page");
+    }
+    expect(mazeCalls(watches.maze)[0].body).toMatchObject({ watch: true, held: false, certain: true, visitor: await nameOf("192.0.2.9", CHROME, "\nbrowser") });
 });
 
 it("lets search engines, the owner's scanner and what the owner had left alone go where they like", async () => {
