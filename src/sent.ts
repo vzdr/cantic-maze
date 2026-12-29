@@ -14,7 +14,7 @@
 // Which fields are which is in rules.json. How a form is read, whichever way it is written, is in reading.ts. The same
 // is in php/cantic-maze/lib/Sent.php.
 
-import { asRuled, type Asked, type Found, goesThroughKnownHole, isAllItSays, isASentence, isNothingElse, oneOf, type Sender, type Sign, signsInName, signsInValue, signsInWords, tellsOfIt } from "./hunt.js";
+import { asRuled, type Asked, type Found, goesThroughKnownHole, IS_A_FORM, isAllItSays, isASentence, isNothingElse, oneOf, type Sender, type Sign, signsInName, signsInValue, signsInWords, tellsOfIt } from "./hunt.js";
 import { createReading, type Taken } from "./reading.js";
 import { ORDINARY, type Rules, rules, type Steps, toTheEnd } from "./rules.js";
 import { fieldsIn } from "./small.js";
@@ -120,12 +120,6 @@ function inOneText(values: string[]): string[] {
     }
     return text === "" ? texts : [...texts, text];
 }
-
-/**
- * An ordinary form, as people fill it in. What pages send by themselves all day, with pieces of themselves in it, comes as something else, or as JSON
- * in one of its fields. So more counts in what somebody writes into a form who is signed in to nothing, whatever they send it with.
- */
-const IS_A_FORM = /^\s*(?:application\/x-www-form-urlencoded|multipart\/form-data)\b/i;
 
 /** Whether a field holds nothing but an XML document. Somebody who writes about one begins with something else. */
 const IS_XML = /^\s{0,100}<(?:\?xml|!DOCTYPE)\s/i;

@@ -13,7 +13,7 @@ With Docker, in front of any app:
 
 ```yaml
 maze:
-  image: ghcr.io/vzdr/cantic-maze:0.15.0
+  image: ghcr.io/vzdr/cantic-maze:0.15.1
   command: cs_alone web:8000
   ports:
     - "80:8080"

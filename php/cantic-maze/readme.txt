@@ -4,7 +4,7 @@ Tags: security, honeypot, firewall, login, bots
 Requires at least: 5.8
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.15.0
+Stable tag: 0.15.1
 License: Apache-2.0
 License URI: https://www.apache.org/licenses/LICENSE-2.0
 
@@ -114,6 +114,14 @@ Yes. Name addresses that nobody needs in wp-config.php: `define('CANTIC_TRIPWIRE
 Yes, in the settings.
 
 == Changelog ==
+
+= 0.15.1 =
+* In many offices everybody has the same browser. If one of them was locked out, the others couldn't log in there through Google, with their company's account or by a link, until the hour was over. With a password only three could. In WordPress they all can now. On other websites in PHP they all can with a password.
+* If many people on a page had no picture yet, the pictures of the others could vanish too, for an hour. Now pictures of one kind that are missing count as one. So do other things that a page of yours asks for by itself.
+* Somebody who is locked out in their browser takes nobody else's app or program at the same address with them any more.
+* Internet Explorer mode in Edge and older televisions count as browsers now: it takes three strange things to be locked out, and it's over after an hour. Before, one was enough, for a day.
+* Whoever logs in at Cloudflare Access counts as logged in.
+* What a browser fetches ahead never shows somebody your website logged out.
 
 = 0.15.0 =
 * Code of yours that spots attackers can say 'always' instead of true, with the filter cantic_maze_is_attacker. Then it counts as well where another website may have had their browser ask. Until now that never counted, because a link in an email is enough for it.

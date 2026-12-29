@@ -190,6 +190,9 @@ foreach ($small['password'] as [$type, $text, $should]) {
 foreach ($small['byDigest'] as [$path, $should]) {
     check('by a name that nobody can guess: ' . substr($path, 0, 90), Signs::isNamedByDigest($path), $should);
 }
+foreach ($small['alike'] as [$one, $other, $should]) {
+    check("one of a kind: $one and $other", Signs::isOneOfAKind($one, $other), $should);
+}
 foreach ($small['shapes'] as [$path, $should]) {
     check("shape of $path", Signs::shapeOf($path), $should);
 }
@@ -218,6 +221,9 @@ foreach ($small['anothers'] as [$headers, $should]) {
 }
 foreach ($small['keys'] as [[$query, $headers], $should]) {
     check("keys in $query " . json_encode($headers), Signs::keysIn($headers, $query, 128), $should);
+}
+foreach ($small['back'] as [$asked, $should]) {
+    check('comes back from signing in elsewhere: ' . json_encode($asked), Signs::isBackFromSigningIn(...$asked), $should);
 }
 foreach ($small['signedIn'] as [$path, $status, $cookies, $should]) {
     check("signed in by $path $status", Signs::isSignedInBy($path, $status, $cookies), $should);

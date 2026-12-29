@@ -47,6 +47,10 @@ describe("who is doing the asking", () => {
             expect(signsOf({ method: "GET", target: "/api/orders", headers })).toEqual([{ sign: "mask", header: "sec-fetch-site" }]);
         }
         expect(signsOf({ method: "GET", target: "/api/orders", headers: new Headers({ ...browser, "sec-fetch-site": "same-origin" }) })).toEqual([]);
+        // Chrome 76 to 79 said where a request comes from, and not yet what for: a television of that time says no more today.
+        const television = (version: number) => ({ "user-agent": `Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version}.0.0.0 Safari/537.36`, "accept-language": "en-GB", "sec-fetch-site": "same-origin", "sec-fetch-mode": "navigate" });
+        expect(signsOf({ method: "GET", target: "/products", headers: new Headers(television(79)) })).toEqual([]);
+        expect(signsOf({ method: "GET", target: "/products", headers: new Headers(television(80)) })).toEqual([{ sign: "mask", header: "sec-fetch-site" }]);
         // A shop's own app shows the shop's pages in a browser of its own, under a name of its own.
         expect(signsOf({ method: "GET", target: "/products", headers: new Headers({ ...browser, "user-agent": "ShopApp/5.1 Android", "sec-fetch-site": "same-origin" }) })).toEqual([]);
     });

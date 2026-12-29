@@ -571,8 +571,9 @@ export function signsOf(asked: Asked, goBy: Rules = rules()): Found[] {
         add("bare-admin");
     }
     // A part of what a browser says of a request and not the rest of it, or all of it under the name of a
-    // tool. An app that shows pages by itself says it all too, whatever it is called.
-    if (headers.has("sec-fetch-site") && (!(headers.has("sec-fetch-mode") && headers.has("sec-fetch-dest")) || goBy.visitors.byHand.test(headers.get("user-agent") ?? ""))) {
+    // tool. An app that shows pages by itself says it all too, whatever it is called. Only a television, or whoever else has a browser from the time when a part of it was all.
+    const isAPart = !(headers.has("sec-fetch-mode") && headers.has("sec-fetch-dest")) && !isOldBrowsers(headers, true);
+    if (headers.has("sec-fetch-site") && (isAPart || goBy.visitors.byHand.test(headers.get("user-agent") ?? ""))) {
         add("mask", "sec-fetch-site");
     }
     return found;
@@ -632,8 +633,11 @@ export function* huntInOrdinarySteps(goBy: Rules): Steps {
 
 /** Whether a request has the shape of a browser's: all of what a browser says of a request, and a browser's name. */
 function isBrowsers(headers: Headers): boolean {
-    return headers.has("sec-fetch-site") && headers.has("sec-fetch-mode") && headers.has("sec-fetch-dest") && /^mozilla\/\d/i.test(headers.get("user-agent") ?? "");
+    return /^mozilla\/\d/i.test(headers.get("user-agent") ?? "") && ((headers.has("sec-fetch-site") && headers.has("sec-fetch-mode") && headers.has("sec-fetch-dest")) || isLiveConnection(headers));
 }
+
+/** Whether a page opens a live connection (WebSocket). Chrome says no more of where that comes from than the page's origin, and whose that is is asked further on (isAnothersDoing). */
+const isLiveConnection = (headers: Headers): boolean => (headers.get("upgrade") ?? "").trim().toLowerCase() === "websocket" && headers.has("origin");
 
 /** Whether a request is a browser's own doing on this website: one of its pages asked for it, or a person went there. */
 export function isPagesDoing(headers: Headers): boolean {
@@ -653,6 +657,9 @@ export function isPartOfAPage(headers: Headers): boolean {
 /** Whether a browser fetches what a link on a page leads to before anybody follows it. That is the page's doing, and whoever wrote the link is behind it. */
 export const isFetchedAhead = (headers: Headers): boolean => /\bprefetch\b/i.test(headers.get("sec-purpose") ?? headers.get("purpose") ?? "");
 
+/** Whether a script on a page asked for something. Whoever writes a comment can have a page show a picture, or link to an address, and never do that. */
+export const isAScripts = (headers: Headers): boolean => (headers.get("sec-fetch-dest") ?? "").trim().toLowerCase() === "empty" && !isFetchedAhead(headers);
+
 /** Whether a browser says that somebody goes to an address, and does not only load something from there. */
 export function isNavigation(headers: Headers): boolean {
     return (headers.get("sec-fetch-dest") ?? "").trim().toLowerCase() === "document";
@@ -668,8 +675,35 @@ export function isFromBrowser(headers: Headers): boolean {
     return isBrowsers(headers);
 }
 
-/** The first versions of each browser that say where a request comes from. */
-const SAYS_SO_FROM = { safari: [16, 4], chrome: 76, firefox: 90 } as const;
+/** Internet Explorer, by what it says of itself in each of its ways to show a page. Many a company still has Edge open its own pages with that, and it never says where a request comes from. */
+const EXPLORER = /^mozilla\/[45]\.0 \(.*\bTrident\/[4-7]\.0\b/i;
+
+/** How the name of something ends that pages load by themselves: settings, a script, a list. */
+const LOADED_BY_PAGES = /\.(?:json|m?js|css|map|xml|txt|webmanifest|wasm)$/i;
+/** What stands in the name of something that no page loads. */
+const NOBODY_LOADS = /credential|secret|passw|\/\./i;
+
+/** Whether pages may load something of such a name. */
+export const mayBeLoaded = (pathname: string): boolean => LOADED_BY_PAGES.test(pathname) && !NOBODY_LOADS.test(pathname);
+
+/** Whether a person may sit before whatever sent a request: it goes by a browser's name and has a person's language. Anything can write that. */
+export function mayBeAPersons(headers: Headers): boolean {
+    const agent = headers.get("user-agent") ?? "";
+    return headers.has("accept-language") && (/^mozilla\/5\.0 \(/i.test(agent) || EXPLORER.test(agent)) && !/headless/i.test(agent);
+}
+
+/**
+ * Whether one of the website's own pages may be behind a request that says nothing of where it comes from. An old browser says nothing of that, and in some companies a server on the way takes it out:
+ * everybody there would be held for what the website's page looks for by itself. Somebody who opens an address wants a page.
+ */
+export const mayBeAPages = (pathname: string, headers: Headers): boolean => mayBeLoaded(pathname) && !headers.has("sec-fetch-dest") && mayBeAPersons(headers) && !/text\/html/i.test(headers.get("accept") ?? "");
+
+/** Whether something only plays a film or a recording. Safari leaves that to a part of the telephone or the Mac that goes by a name of its own and says nothing of what a browser says. */
+export const isPlayer = (pathname: string, headers: Headers): boolean =>
+    /^(?:AppleCoreMedia|stagefright|ExoPlayer|AndroidXMedia3)\b/i.test(headers.get("user-agent") ?? "") || (headers.has("range") && /\.(?:mp4|m4[asv]|mov|webm|mp3|aac|og[agv]|wav|m3u8|mpd|ts)$/i.test(pathname));
+
+/** The first versions of each browser that say all of where a request comes from and what for. Chrome said a part of it from 76 on, and televisions still do. */
+const SAYS_SO_FROM = { safari: [16, 4], chrome: 80, firefox: 90 } as const;
 
 /**
  * Whether a request is an old browser's: one from before browsers said where a request comes
@@ -680,8 +714,11 @@ const SAYS_SO_FROM = { safari: [16, 4], chrome: 76, firefox: 90 } as const;
  */
 export function isOldBrowsers(headers: Headers, marked: boolean): boolean {
     const agent = headers.get("user-agent") ?? "";
-    if (headers.has("sec-fetch-site") || !headers.has("accept-language") || !/^mozilla\/5\.0 \(/i.test(agent) || /headless/i.test(agent)) {
+    if (headers.has("sec-fetch-dest") || !mayBeAPersons(headers)) {
         return false;
+    }
+    if (EXPLORER.test(agent)) {
+        return true;
     }
     if (!marked) {
         return /\b(?:Safari|Firefox|Mobile)\//.test(agent);
@@ -785,16 +822,42 @@ export function mayBeSignIn(method: string, pathname: string, headers: Headers):
     return method !== "GET" && method !== "HEAD" && (isAboutSignIn(pathname) || !carriesSignIn(headers));
 }
 
+/**
+ * An ordinary form, as people fill it in, by its Content-Type. What pages send by themselves all day, with pieces of themselves in it, comes as something else, or as JSON
+ * in one of its fields. So more counts in what somebody writes into a form who is signed in to nothing, whatever they send it with (sent.ts).
+ */
+export const IS_A_FORM = /^\s*(?:application\/x-www-form-urlencoded|multipart\/form-data)\b/i;
+
 /** What an address is called where somebody comes back to who signed in elsewhere, as a word of its own in it, and the field with what proves it. */
-const COMES_BACK_TO = /(?:^|[/_.-])(?:callback|auth(?:enticated?)?|oauth2?|oidc|sso|saml2?|cas|log-?in|sign-?in|verify|confirm|magic(?:[-_]?link)?|sessions?)(?:[/_.-]|$)/i;
-const PROVES_IT = /(?:^|\[)(?:code|ticket|token|token_hash|otp|oobcode|samlart|key|signature)\]?$/i;
+const COMES_BACK_TO = /(?:^|[/_.-])(?:(?:oauth2?)?callback|auth(?:enticated?|orize)?|oauth2?|openid|oidc|sso|saml2?|acs|cas|lti|launch|log-?in|sign-?in|verify|confirm|magic(?:[-_]?link)?|sessions?)(?:[/_.-]|$)/i;
+const PROVES_IT = /(?:^|[[_.-])(?:code|ticket|token|token_hash|otp|oobcode|samlart|verifier|key|signature|sig|sso)\]?$/i;
+
+/** Whether what stands behind an address says by itself that somebody signed in elsewhere: a code with the state that it was asked for with (OAuth), or a ticket that says what it is (CAS). That may lead to any page. */
+function isProofByItself(fields: [name: string, value: string][]): boolean {
+    const has = (what: string, least: number) => fields.some(([name, value]) => name === what && value.length >= least);
+    return (has("code", 10) && has("state", 6)) || fields.some(([name, value]) => name === "ticket" && value.startsWith("ST-") && value.length >= 10);
+}
 
 /**
- * Whether somebody comes back from where they signed in, at somebody else's website or by a link in a mail: what proves it stands in the address, and is only good for that. It is a page that they
- * open, and nothing that one of them asks for.
+ * Whether somebody comes back from where they signed in, at somebody else's website or by a link in a mail: what proves it stands in the address, or in a form that the other website has their
+ * browser send (SAML), and is only good for that. It is a page that they open, and nothing that one of them asks for.
  */
-export const isBackFromSigningIn = (method: string, url: URL, headers: Headers): boolean =>
-    method === "GET" && (isNavigation(headers) || !headers.has("sec-fetch-dest")) && COMES_BACK_TO.test(url.pathname) && queryOf(url).some(([name, value]) => PROVES_IT.test(name) && value.length >= 10);
+export function isBackFromSigningIn(method: string, url: URL, headers: Headers, ownHosts: string[]): boolean {
+    if (!isNavigation(headers) && headers.has("sec-fetch-dest")) {
+        return false;
+    }
+    const isThere = COMES_BACK_TO.test(url.pathname);
+    if (method === "POST") {
+        return isThere && IS_A_FORM.test(headers.get("content-type") ?? "") && isAnothersDoing(headers, ownHosts);
+    }
+    return method === "GET" && url.search !== "" && (isProofByItself(queryOf(url)) || (isThere && queryOf(url).some(([name, value]) => PROVES_IT.test(name) && value.length >= 10)));
+}
+
+/** What Cloudflare Access gives whoever signed in there. The rules take every other cookie of Cloudflare's for a counter, by how it begins. */
+const ACCESS_COOKIE = /^cf_authorization$/i;
+const ACCESS_HEADER = "cf-access-jwt-assertion";
+/** Whether a cookie could be a sign-in, by its name: it is not plainly a counter or a consent choice. */
+export const mayBeASignIn = (name: string): boolean => name !== "" && (ACCESS_COOKIE.test(name) || !rules().visitors.notASignIn.test(name));
 
 /**
  * Whether the website's answer to something that was sent to it signed the sender in: a yes at
@@ -805,8 +868,11 @@ export function isSignedInBy(pathname: string, status: number, cookies: string[]
     if (status < 200 || status >= 400) {
         return false;
     }
-    return isAboutSignIn(pathname) || cookies.some((line) => /;\s*httponly/i.test(line) && !rules().visitors.notASignIn.test(line.split("=")[0].trim()));
+    return isAboutSignIn(pathname) || setsALogin(cookies);
 }
+
+/** Whether one of the cookies that an answer sets could be a login. */
+export const setsALogin = (cookies: string[]): boolean => cookies.some((line) => /;\s*httponly/i.test(line) && mayBeASignIn(line.split("=")[0].trim()));
 
 /**
  * Whether the website took a sign-in, as surely as its answer says so. To a wrong one many a website shows the page again that it was typed on, or sends its visitor back there, and says
@@ -844,6 +910,16 @@ export function shapeOf(pathname: string): { shape: string; record: string } {
         })
         .join("/");
     return { shape, record };
+}
+
+/**
+ * Whether two addresses are one of a kind: as long as each other, with no more than one part that is another, and more in common than that both are under the website's API. The pictures of forty
+ * people are, whatever each of them is called.
+ */
+export function isOneOfAKind(one: string, other: string): boolean {
+    const [parts, others] = [one, other].map((address) => address.split("/").slice(1));
+    const inCommon = parts.filter((part, at) => part === others[at]);
+    return parts.length === others.length && inCommon.length >= parts.length - 1 && inCommon.some((part) => !/^(?:|api|rest|v\d{1,2})$/i.test(part));
 }
 
 /**
@@ -933,17 +1009,15 @@ function carriesKey(headers: Headers, goBy: Rules = rules()): boolean {
  * plainly a counter or a consent choice. Only names are looked at, never values.
  */
 export function carriesSignIn(headers: Headers): boolean {
-    if (carriesKey(headers)) {
+    // Whoever comes through Cloudflare Access is signed in there, and may have nothing of the website's own.
+    if (carriesKey(headers) || headers.has(ACCESS_HEADER)) {
         return true;
     }
     const cookie = headers.get("cookie");
     if (cookie === null || cookie.trim() === "") {
         return false;
     }
-    return cookie.split(";").some((pair) => {
-        const name = pair.split("=")[0].trim();
-        return name !== "" && !rules().visitors.notASignIn.test(name);
-    });
+    return cookie.split(";").some((pair) => mayBeASignIn(pair.split("=")[0].trim()));
 }
 
 /** How a request shows who it is from (given.ts). */
@@ -1002,8 +1076,10 @@ export function signInMark(headers: Headers): number | undefined {
     if (!carriesSignIn(headers)) {
         return undefined;
     }
-    const cookies = (headers.get("cookie") ?? "").split(";").filter((pair) => !rules().visitors.notASignIn.test(pair.split("=", 1)[0].trim()));
-    const whole = [headers.get("authorization"), headers.get("proxy-authorization"), ...rules().visitors.keyHeaders.map((name) => headers.get(name)), ...cookies].join("\n");
+    const cookies = (headers.get("cookie") ?? "").split(";").filter((pair) => mayBeASignIn(pair.split("=", 1)[0].trim()));
+    // Only where it is there: what stands for everybody else's stays the same when the plugin is brought up to date, and a new copy next to an old one says the same.
+    const access = headers.get(ACCESS_HEADER);
+    const whole = [headers.get("authorization"), headers.get("proxy-authorization"), ...rules().visitors.keyHeaders.map((name) => headers.get(name)), ...cookies, ...(access === null ? [] : [access])].join("\n");
     return markOf(whole);
 }
 

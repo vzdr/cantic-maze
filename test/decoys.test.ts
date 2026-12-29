@@ -6,12 +6,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { withMaze } from "../src/cloudflare.js";
 import { createMaze, type MazeContext, type MazeOptions, oneLike, type Pack } from "../src/core.js";
 import { mazeFirst } from "../src/next.js";
-import { answer, ENDPOINT, fakeMaze, mazeCalls, onNode, pack, settled, SITE_KEY, shut, visit, warmed } from "./helpers.js";
+import { answer, ENDPOINT, fakeMaze, mazeCalls, onNode, OTHER_TRICKS, pack, settled, SITE_KEY, shut, visit, warmed } from "./helpers.js";
 
 type Said = Record<string, string>;
 const CURL: Said = { "user-agent": "curl/8.7.1" };
 const CHROME: Said = { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36", "sec-fetch-site": "same-origin", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" };
 const IN: Said = { cookie: "session=ana" };
+/** Whoever signed in at Cloudflare Access, which stands in front of the website: it goes by what they are given there. */
+const IN_BY_ACCESS: Said = { cookie: "_ga=1; CF_Authorization=ana" };
 const GIVEN = ["/db.sql", "/backup.zip", "/old-admin/", "/config.json"];
 
 interface Way {
@@ -19,10 +21,12 @@ interface Way {
     list?: Partial<Pack>;
     /** What the website answers a stranger at an address: 200 everywhere, unless it is said. */
     says?: (path: string) => number;
+    /** Whether it has nothing for Ana at an address that is on the list. */
+    isBare?: boolean;
 }
 
 /** A website with something at every address, and more for whoever is signed in. The maze has something at two of those that were given to it. */
-function site({ options = {}, list = {}, says = () => 200 }: Way = {}) {
+function site({ options = {}, list = {}, says = () => 200, isBare = false }: Way = {}) {
     const clock = { at: Date.now() };
     const maze = fakeMaze(pack({ doors: { knows: true }, ...list }));
     const headers: Headers[] = [];
@@ -34,7 +38,7 @@ function site({ options = {}, list = {}, says = () => 200 }: Way = {}) {
     const plugin = warmed(cold);
     /** What the website is asked beside a visitor's own request, as what, and what it says. */
     const asked: string[] = [];
-    const website = (cookie: string | null) => new Response(cookie?.includes("session=ana") ? "Ana's page" : "sign in first", { headers: { "content-type": "text/html" } });
+    const website = (cookie: string | null) => new Response(/(?:session|CF_Authorization)=ana/.test(cookie ?? "") ? "Ana's page" : "sign in first", { headers: { "content-type": "text/html" } });
     const context = (from: string): MazeContext => ({
         clientIp: from,
         answers: true,
@@ -43,9 +47,11 @@ function site({ options = {}, list = {}, says = () => 200 }: Way = {}) {
     });
     async function ask(from: string, path: string, said: Said, method = "GET", its = plugin) {
         clock.at += 50;
-        const request = visit(path, said, method);
-        const shown = await its.handle(request, context(from));
-        return { by: shown === null ? "website" : "plugin", text: await (shown ?? website(request.headers.get("cookie"))).text(), headers: shown?.headers };
+        const [request, came, its404] = [visit(path, said, method), context(from), isBare && GIVEN.includes(path)];
+        // As every way in does it: where the website has nothing the plugin is asked once more.
+        const shown = (await its.handle(request, came)) ?? (its404 ? await its.instead(request, came, 404) : null);
+        const itself = its404 ? new Response("Not Found", { status: 404 }) : website(request.headers.get("cookie"));
+        return { by: shown === null ? "website" : "plugin", text: await (shown ?? itself).text(), headers: shown?.headers };
     }
     const told = () => mazeCalls(maze).map(({ body }) => body ?? {});
     return { ask, asked, cold, told, maze, headers, warned, clock };
@@ -84,7 +90,7 @@ describe("an address that its owner gave to the maze", () => {
     });
 
     it("takes three different ones for somebody in a browser, and says nothing against whom another website sent there", async () => {
-        const { ask } = site();
+        const { ask } = site({ isBare: true });
         const ana = { ...CHROME, ...IN };
         await ask("192.0.2.7", "/db.sql", ana);
         await ask("192.0.2.7", "/backup.zip", ana);
@@ -95,6 +101,152 @@ describe("an address that its owner gave to the maze", () => {
             await ask("192.0.2.8", path, { ...ana, "sec-fetch-site": "cross-site", "sec-fetch-mode": "no-cors", "sec-fetch-dest": "image" });
         }
         expect((await ask("192.0.2.8", "/account", ana)).text).toBe("Ana's page");
+    });
+
+    // A page may look for its settings on every visit, and go on without them. Made up ones could keep it from working.
+    it("is the website's own where one of its pages asks for it by itself, however often, and that counts against nobody", async () => {
+        const loads: [string, Said][] = [
+            ["a script", { "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors", "sec-fetch-dest": "empty", accept: "*/*" }],
+            ["a script of a sister domain's", { "sec-fetch-site": "same-site", "sec-fetch-mode": "cors", "sec-fetch-dest": "empty" }],
+            ["one that is loaded", { "sec-fetch-site": "same-origin", "sec-fetch-mode": "no-cors", "sec-fetch-dest": "script" }],
+            ["a frame", { "sec-fetch-site": "same-origin", "sec-fetch-mode": "navigate", "sec-fetch-dest": "iframe" }],
+        ];
+        for (const [name, how] of loads) {
+            const { ask, asked, told, warned } = site();
+            const ana = { ...CHROME, ...IN };
+            for (let time = 0; time < 5; time++) {
+                for (const path of GIVEN) {
+                    expect((await ask("192.0.2.50", path, { ...ana, ...how })).text, `${name} at ${path}`).toBe("Ana's page");
+                }
+            }
+            expect([asked, told()], `${name}: nobody is asked or told anything for that`).toEqual([[], []]);
+            // Two odd things are two, and no three.
+            for (const trick of OTHER_TRICKS.slice(0, 2)) {
+                await ask("192.0.2.50", trick, ana);
+            }
+            expect((await ask("192.0.2.50", "/account", ana)).text, name).toBe("Ana's page");
+            // Its owner hears of it once. Of what another domain asks for they do not: that may be anybody's. And of a script only where a page may have one for that.
+            const theirs = how["sec-fetch-site"] !== "same-origin" ? [] : how["sec-fetch-dest"] === "empty" ? ["/config.json"] : GIVEN;
+            expect(warned, name).toEqual(theirs.map((path) => expect.stringContaining(`a page of your website seems to ask for ${path} by itself, and CANTIC_DECOYS names it`)));
+            // Whoever opens it is where they were, and so is a program.
+            expect((await ask("192.0.2.53", "/db.sql", CHROME)).text).toBe("-- a made-up dump");
+            expect((await ask("198.51.100.50", "/db.sql", CURL)).text).toBe("-- a made-up dump");
+            expect((await ask("198.51.100.50", "/account", { ...CURL, ...IN })).text).toBe("sign in first");
+        }
+        // A browser from before they said what a request is for.
+        const { ask, told } = site();
+        const old = { "user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 15_8 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.6 Mobile/15E148 Safari/604.1", "accept-language": "en-GB", accept: "*/*", ...IN };
+        for (let time = 0; time < 5; time++) {
+            expect((await ask("192.0.2.51", "/config.json", old)).text).toBe("Ana's page");
+        }
+        expect(told()).toEqual([]);
+    });
+
+    // On 29 December 2026 a scanner went through the websites of one owner that said all that a browser says: that a script on their own page wanted /config.json, and /docker-compose.yml.
+    it("is the maze's all the same where whoever is not signed in says that a script on the page asks for what no page loads", async () => {
+        const { ask, told } = site({ options: { decoys: [...GIVEN, "/docker-compose.yml"] } });
+        const says = { ...CHROME, "sec-fetch-mode": "cors", "sec-fetch-dest": "empty" };
+        expect((await ask("192.0.2.57", "/config.json", says)).text, "its settings a page may look for").toBe("sign in first");
+        expect(told()).toEqual([]);
+        for (const path of ["/docker-compose.yml", "/db.sql", "/backup.zip"]) {
+            await ask("192.0.2.57", path, says);
+        }
+        expect(told().map(({ path }) => path)).toEqual(["/docker-compose.yml", "/db.sql", "/backup.zip"]);
+        expect((await ask("192.0.2.57", "/account", { ...CHROME, ...IN })).text, "three of them are a lock").toBe("sign in first");
+        // Whoever reads a comment did nothing: somebody else put the picture there, or the link that is fetched ahead.
+        for (const how of [{ "sec-fetch-mode": "no-cors", "sec-fetch-dest": "image" }, { "sec-fetch-mode": "no-cors", "sec-fetch-dest": "empty", "sec-purpose": "prefetch" }] as Said[]) {
+            const before = told().length;
+            for (const path of ["/docker-compose.yml", "/db.sql", "/backup.zip"]) {
+                await ask("192.0.2.58", path, { ...CHROME, ...how });
+            }
+            expect(told()).toHaveLength(before);
+            expect((await ask("192.0.2.58", "/account", { ...CHROME, ...IN })).text).toBe("Ana's page");
+        }
+    });
+
+    // One list may be for a hundred websites, and many of those say the same to every stranger: at every address the way to the login, or 401, or that there is nothing.
+    it("is asked for as whoever is signed in with a browser, before anything is said of it", async () => {
+        const ana = { ...CHROME, ...IN };
+        for (const status of [302, 401, 404]) {
+            const { ask, told } = site({ says: () => status });
+            for (let time = 0; time < 3; time++) {
+                for (const path of GIVEN) {
+                    expect((await ask("192.0.2.54", path, ana)).text, `${path}, and ${status} for every stranger`).toBe("Ana's page");
+                }
+            }
+            expect((await ask("192.0.2.54", "/account", ana)).text, "nobody is held for their own work").toBe("Ana's page");
+            expect(told()).toEqual([]);
+            // Whoever isn't signed in, and a program with a login that somebody took, are answered by the maze.
+            expect((await ask("192.0.2.55", "/db.sql", CHROME)).text, String(status)).toBe("-- a made-up dump");
+            expect((await ask("198.51.100.55", "/db.sql", { ...CURL, ...IN })).text, String(status)).toBe("-- a made-up dump");
+        }
+        // Whoever signed in at Cloudflare Access may have nothing of the website's own.
+        const behindAccess = site({ says: () => 302 });
+        expect((await behindAccess.ask("192.0.2.54", "/db.sql", { ...CHROME, ...IN_BY_ACCESS })).text).toBe("Ana's page");
+        expect(behindAccess.told()).toEqual([]);
+        // Where the website has nothing for them either, it is one odd thing, and the website's own answer: with that may come the next login, in the place of the one that they have.
+        const bare = site({ isBare: true });
+        expect((await bare.ask("192.0.2.54", "/db.sql", ana)).text).toBe("Not Found");
+        expect(bare.told()).toMatchObject([{ path: "/db.sql", tripped: ["bait"], observe: true }]);
+        expect((await bare.ask("198.51.100.56", "/db.sql", { ...CURL, ...IN })).text, "a program that shows a login gets what the maze has there").toBe("-- a made-up dump");
+    });
+
+    // In some companies a server on the way takes out what a browser says of where a request comes from, and Internet Explorer says nothing of it.
+    it("is the website's own for a whole office whose browsers say nothing, where pages load such a file", async () => {
+        const MODERN = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
+        for (const agent of [MODERN, "Mozilla/5.0 (Windows NT 10.0; WOW64; Trident/7.0; rv:11.0) like Gecko"]) {
+            const { ask, told } = site({ options: { decoys: [...GIVEN, "/api-keys.json", "/credentials.json"] } });
+            // Browsers elsewhere say it, so the plugin knows that they do here.
+            await ask("192.0.2.1", "/", CHROME);
+            const silent = { "user-agent": agent, "accept-language": "en-GB", accept: "*/*", ...IN };
+            for (let time = 0; time < 4; time++) {
+                expect((await ask("192.0.2.60", "/config.json", silent)).text, agent).toBe("Ana's page");
+            }
+            expect((await ask("192.0.2.60", "/account", silent)).text, agent).toBe("Ana's page");
+            expect(told()).toEqual([]);
+        }
+        // No page loads a database dump or a list of passwords, and no person's browser is without a language.
+        for (const [path, headers] of [["/db.sql", { "user-agent": MODERN, "accept-language": "en-GB", accept: "*/*" }], ["/credentials.json", { "user-agent": MODERN, "accept-language": "en-GB", accept: "*/*" }], ["/config.json", { "user-agent": MODERN, accept: "*/*" }], ["/config.json", CURL]] as [string, Said][]) {
+            const { ask } = site({ options: { decoys: [...GIVEN, "/credentials.json"] } });
+            await ask("192.0.2.1", "/", CHROME);
+            await ask("198.51.100.61", path, headers);
+            expect((await ask("198.51.100.61", "/account", { ...headers, ...IN })).text, `${path} ${JSON.stringify(headers)}`).toBe("sign in first");
+        }
+    });
+
+    it("is waited for by nobody whose page asks for it: only a program that comes for it waits, and whoever opens it", async () => {
+        const { ask, maze, cold } = site();
+        maze.packResponse = () => new Promise(() => undefined);
+        const loads = { ...CHROME, ...IN, "sec-fetch-mode": "cors", "sec-fetch-dest": "empty" };
+        const quick = await Promise.race([ask("192.0.2.62", "/config.json", loads, "GET", cold).then(({ text }) => text), new Promise((soon) => setTimeout(() => soon("waits"), 300))]);
+        expect(quick).toBe("Ana's page");
+    });
+
+    it("holds nobody anew with each page who is held along with a colleague, and gives them nothing made up", async () => {
+        const { ask, told, clock } = site({ options: { decoys: [...GIVEN, "/settings.json"] } });
+        for (const trick of ["/pricing?ref=..%2F..%2F..%2Fetc%2Fpasswd", ...OTHER_TRICKS]) {
+            await ask("192.0.2.63", trick, CHROME);
+        }
+        // Somebody beside them with the same browser, who has not signed in yet. Their page looks for its settings, with the time behind it.
+        const beside = { ...CHROME, "sec-fetch-mode": "cors", "sec-fetch-dest": "empty" };
+        const before = told().length;
+        for (let minute = 5; minute < 60; minute += 5) {
+            clock.at += 5 * 60_000;
+            expect((await ask("192.0.2.63", `/settings.json?t=${minute}`, beside)).text).toBe("sign in first");
+        }
+        expect(told().slice(before).flatMap(({ tripped }) => tripped as string[])).toEqual([]);
+        clock.at += 10 * 60_000;
+        expect((await ask("192.0.2.63", "/account", { ...CHROME, ...IN })).text, "the hour is over").toBe("Ana's page");
+    });
+
+    it("stays the maze's for whoever is held already, where no page would ask for it", async () => {
+        const { ask } = site();
+        const eve = { ...CHROME, ...IN };
+        for (const trick of ["/pricing?ref=..%2F..%2F..%2Fetc%2Fpasswd", ...OTHER_TRICKS]) {
+            await ask("192.0.2.52", trick, eve);
+        }
+        expect((await ask("192.0.2.52", "/account", eve)).text).toBe("sign in first");
+        expect((await ask("192.0.2.52", "/db.sql", { ...eve, "sec-fetch-mode": "cors", "sec-fetch-dest": "empty" })).text).toBe("-- a made-up dump");
     });
 
     it("stays the website's own where it says something else there than at one like it that cannot be", async () => {
@@ -118,6 +270,8 @@ describe("an address that its owner gave to the maze", () => {
         for (const status of [401, 403, 405]) {
             const { ask, warned } = site({ says: (path) => (path === "/old-admin/" ? status : 404) });
             expect((await ask("192.0.2.31", "/old-admin/", { ...CHROME, ...IN })).text, String(status)).toBe("Ana's page");
+            // Its owner hears of it with the first one who isn't signed in.
+            expect((await ask("192.0.2.32", "/old-admin/", CHROME)).text, String(status)).toBe("sign in first");
             expect(warned).toEqual([expect.stringContaining("leaves /old-admin/ to your website")]);
         }
     });
@@ -127,7 +281,7 @@ describe("an address that its owner gave to the maze", () => {
     });
 
     it("is one where the owner's own code can say more of whoever asks", async () => {
-        const visits: [string, Said][] = [["the first of somebody in a browser", { ...CHROME, ...IN }], ["one that another website sent there", { ...CHROME, ...IN, "sec-fetch-site": "cross-site" }]];
+        const visits: [string, Said][] = [["the first of somebody in a browser", CHROME], ["one that another website sent there", { ...CHROME, "sec-fetch-site": "cross-site" }]];
         for (const [said, caught] of [[true, [true, false]], ["always", [true, true]], [false, [false, false]]] as [boolean | "always", boolean[]][]) {
             for (const [at, [name, headers]] of visits.entries()) {
                 const { ask, told } = site({ options: { isAttacker: ({ url }) => new URL(url).pathname === "/db.sql" && said } });
@@ -145,12 +299,12 @@ describe("an address that its owner gave to the maze", () => {
         const { cold, told, asked } = site(way);
         const [plugin, reached] = [warmed(cold), [] as string[]];
         /** What somebody is shown who is signed in: the plugin sees nothing of that, and the website gets what they sent. */
-        async function worker(from: string, path: string) {
+        async function worker(from: string, path: string, headers = CURL) {
             const context: MazeContext = { clientIp: from, vouched: true, outside: async () => (asked.push(`outside ${path}`), new Response("sign in first")) };
             if (GIVEN.includes(path) && (await plugin.matches(path))) {
                 context.own = async (at, search = "") => (at === path && search === "" ? 404 : null);
             }
-            const request = visit(path, CURL);
+            const request = visit(path, headers);
             let decision = await plugin.handle(request, context);
             if (decision === null && context.own !== undefined) {
                 decision = await plugin.instead(request, context, 404);
@@ -169,13 +323,23 @@ describe("an address that its owner gave to the maze", () => {
         }
         expect(told().filter(({ tripped }) => (tripped as string[]).includes("bait"))).toHaveLength(GIVEN.length);
         expect(await worker("198.51.100.40", "/account"), "nobody else is held").toBe("Ana's page");
+        // What one of its pages asks for by itself gets what that Worker says there, and nobody asks the website for it as a stranger.
+        const before = [asked.length, told().length];
+        for (let time = 0; time < 5; time++) {
+            expect(await worker("192.0.2.41", "/config.json", { ...CHROME, "sec-fetch-mode": "cors", "sec-fetch-dest": "empty" })).toBe("404 of the Worker's");
+        }
+        expect([asked.length, told().length]).toEqual(before);
         expect(reached, "whoever is held gets nothing of the website's with a login").toEqual(["/account"]);
     });
 
-    it("may have a form on it that a browser sends, as only the maze's own have", async () => {
+    it("has no form on it that a browser would send, held or not: a colleague of theirs may be held along with them, and has a password of their own", async () => {
         const { ask } = site();
         const { headers } = await ask("192.0.2.9", "/old-admin/", CHROME);
-        expect(headers?.get("content-security-policy")).toContain("allow-forms");
+        expect(headers?.get("content-security-policy")).toBe("sandbox; form-action 'none'");
+        for (const trick of ["/pricing?ref=..%2F..%2F..%2Fetc%2Fpasswd", ...OTHER_TRICKS]) {
+            await ask("192.0.2.9", trick, CHROME);
+        }
+        expect((await ask("192.0.2.9", "/old-admin/", CHROME)).headers?.get("content-security-policy")).toBe("sandbox; form-action 'none'");
         // To a program it looks like any page of the website's.
         const other = await site().ask("198.51.100.6", "/old-admin/", CURL);
         expect(other.headers?.get("content-security-policy")).toBeNull();

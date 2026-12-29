@@ -112,7 +112,7 @@ final class Logins
 
     private static function isNoSignIn(string $name): bool
     {
-        return $name === '' || preg_match(self::A_FORMS_OWN, $name) === 1 || preg_match(Rules::current()->visitors['notASignIn'], $name) === 1;
+        return preg_match(self::A_FORMS_OWN, $name) === 1 || !Signs::mayBeASignIn($name);
     }
 
     /** @return array<int, array{mark: string, called: string}> All that a request shows by which the website may know who somebody is, and first of all what was handed out here. */

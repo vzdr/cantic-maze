@@ -25,7 +25,7 @@
 // morning for what was taken away last year. The first to come by then look like somebody who guesses. Once others are told the same,
 // it is known that it was the website's doing, and whoever was held for it is let go.
 
-import { isApi, isNamedByDigest, isNamedByItself, isSignIn, shapeOf, shelfOf, type Sign } from "./hunt.js";
+import { isApi, isNamedByDigest, isNamedByItself, isOneOfAKind, isSignIn, shapeOf, shelfOf, type Sign } from "./hunt.js";
 import { type Enough, rules } from "./rules.js";
 import { createCommon, remember } from "./small.js";
 
@@ -64,6 +64,8 @@ export interface Asked {
     isOnes?: boolean;
     /** Whether a program just like it was hunting here a while ago: then far less is enough. */
     suspect?: boolean;
+    /** Whether a page shows it, or had a browser fetch it ahead, or a script on it asked for it, and it could not be had. */
+    isShown?: boolean;
     /** Whether a page only shows it: a picture, a script, a style. */
     part?: boolean;
     /** How many different records it may be given at this address, where that is counted: at one that is named like people's business, a program that uses a person's sign-in. */
@@ -344,6 +346,10 @@ export function createScales(now: () => number, whose: "enough" | "people" = "en
         return null;
     }
 
+    /** Of what a visitor was turned away at, the first address that is one of a kind with this one, or this one. */
+    const firstOfItsKind = (tally: Tally, shape: string): string =>
+        [tally.missing, tally.missingPages, tally.refused, tally.rejected].flatMap((kept: Map<string, unknown>) => [...kept.keys()]).find((one) => isOneOfAKind(one, shape)) ?? shape;
+
     function answered(visitor: string, asked: Asked, status: number, from = visitor): Sign | null {
         const at = now();
         const tally = tallyOf(visitor);
@@ -351,10 +357,12 @@ export function createScales(now: () => number, whose: "enough" | "people" = "en
         const method = asked.method.toUpperCase();
         const reads = LOOKS.has(method);
         const api = isApi(asked.pathname) || !reads;
-        const { shape, record: number } = shapeOf(asked.pathname);
-        // Fifty pictures that are not there are one address that has none.
-        const record = asked.part === true ? "" : number;
-        const address = asked.part === true ? shape : asked.pathname;
+        const its = shapeOf(asked.pathname);
+        // Fifty pictures that are not there are one address that has none, also where each is called after somebody.
+        const isOne = asked.part === true || asked.isShown === true;
+        const shape = asked.isShown === true ? firstOfItsKind(tally, its.shape) : its.shape;
+        const record = isOne ? "" : its.record;
+        const address = isOne ? shape : asked.pathname;
         const signingIn = method === "POST" && (asked.signsIn === true || isSignIn(asked.pathname));
         /** Whether it counts against its visitor, or for them. Null is for neither. */
         let counted: boolean | null = true;

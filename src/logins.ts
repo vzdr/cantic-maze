@@ -26,7 +26,7 @@
 // What stands for each of them stays in the memory of this program, and is forgotten with it. Nothing here is written down or sent anywhere (core.ts says by
 // which names other copies are told of it).
 
-import { asRuled, queryOf } from "./hunt.js";
+import { asRuled, mayBeASignIn, queryOf } from "./hunt.js";
 import { rules } from "./rules.js";
 import { createCommon, fieldsIn, remember } from "./small.js";
 
@@ -166,7 +166,7 @@ function parted(pair: string): [name: string, value: string] {
     return at < 0 ? ["", ""] : [pair.slice(0, at).trim(), asRead(pair.slice(at + 1))];
 }
 
-const isNoSignIn = (name: string): boolean => name === "" || A_FORMS_OWN.test(name) || rules().visitors.notASignIn.test(name);
+const isNoSignIn = (name: string): boolean => A_FORMS_OWN.test(name) || !mayBeASignIn(name);
 
 /** All that a request shows by which the website may know who somebody is. */
 export function thingsIn(headers: Headers, url: URL): Thing[] {

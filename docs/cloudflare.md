@@ -166,11 +166,15 @@ Your private page may still say that the plugin isn't asked at `/saml`. That's t
 
 The plugin reads each request inside your Worker, and sends us [nothing about a normal visitor](privacy.md). So you don't have to hide anything from it.
 
-**If you take the login cookie off, colleagues look like one person.** The plugin tells people at the same network address apart by their browser and their login. In an office where everyone has the same browser, only the login is left. Without it, one person who is caught locks out all of them for an hour. It's the same if people sign in at an address that goes around the plugin.
+**If you take the login cookie off, everyone looks logged out to the plugin.** It's stricter with strangers, and that hits your own people:
 
-And whoever is caught is back in with another browser, because nothing tells the plugin that it's the same login.
+- **One strange link can log someone out.** So can a strange picture in a post, without a click. The plugin answers such a request with what your site shows a stranger, and many sites hand every stranger a new login cookie with that. It takes the place of theirs.
+- **Colleagues look like one person.** In an office where everyone has the same browser, only the login tells them apart. If one of them is caught, all of them are out for an hour, and logging in again doesn't help until it's over. It's the same if people log in at an address that goes around the plugin.
+- **Staff can lock themselves out.** Five addresses such as `/api/admin/users` within ten minutes are enough, if your site has no other cookie.
+- **Some texts don't arrive.** What people type into a course about SQL or Linux can look like an attack.
+- **Whoever is caught is back in with another browser,** because nothing tells the plugin that it's the same login.
 
-**You can put a code in its place.** It has to be different for each login, and nobody can turn it back into the login. Your website still has to get the real one, so put it back on the way there. And tell the plugin which cookie it is, with `CANTIC_LOGIN_COOKIE=session`.
+**Put a code in its place, and that's over.** It has to be different for each login, and nobody can turn it back into the login. Your website still has to get the real one, so put it back on the way there. And tell the plugin which cookie it is, with `CANTIC_LOGIN_COOKIE=session`.
 
 Open your site in a private window first, and look at that cookie. If there's something in it already, that's what goes into `NOBODY`.
 
@@ -229,6 +233,10 @@ export default {
 ```
 
 Whoever is caught stays logged out then, in any browser and on any network. Colleagues with the same browser stay logged in.
+
+**Does your Worker call `createMaze` itself?** Then set `kind: "cloudflare"` and `answers: true`, and call `answered()` after each answer of your site, as our own Worker does. Without them the plugin can't tell colleagues apart, code or no code.
+
+**Copy a request with `new Request(request.clone(), { headers })`.** If you read all of it first, with `arrayBuffer()`, a large upload takes several times its size in memory. A Worker has little of that.
 
 Let the plugin's own cookie through as well. It has a different name on every website, so take off the cookies you know, and not all but a few.
 

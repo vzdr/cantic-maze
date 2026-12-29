@@ -26,12 +26,14 @@ CANTIC_DECOYS=/db.sql,/backup.zip,/old-admin/
 
 These belong to the maze then. Whoever asks for one is caught, like at a trap. But two things are different:
 
-- **There can be a made-up file.** The first database dump on your list gets one. So do the first key file, the first config file, the first log and the first admin page. The rest stay empty, because a site full of leaks looks like a trap.
+- **There can be a made-up file.** The first database dump on your list gets one. So do the first key file, the first config file, the first log and the first admin page. The rest stay empty, because a site full of leaks looks like a trap. The admin page is only for programs. A browser never gets it, so nobody on your team types a real password into it.
 - **Our server doesn't ask your site about them.** For all other bait it first looks whether your site has something there. A firewall that stops our server would keep the bait away.
 
 Only name addresses that your site will never use. Each one stands for itself: `/old-admin/` isn't `/old-admin/users`. There can be a hundred of them.
 
-**Did you name one that your site does use?** The plugin looks once, from the inside. If your site has a page there, it stays yours, and your log says so. It can't tell on a site that has a page for every address. Names that every browser asks for by itself, such as `/favicon.ico`, are left out. So one list can go to many websites, even if one of them does use such an address.
+**Did you name one that your site does use?** Someone who's logged in gets your site's own answer. If your site has nothing there, that's what they see, and they stay logged in. For everyone else the plugin looks once, from the inside. If your site has a page there, it stays yours, and your log says so. It can't tell on a site that has a page for every address, or sends every stranger to the login. Names that every browser asks for by itself, such as `/favicon.ico`, are left out. So one list can go to many websites, even if one of them does use such an address.
+
+**Does a page of your site look for one by itself?** Some apps ask for `/config.json` on every visit and do without it. Such a page gets your site's own answer, and nobody is caught for that. Your log says so once. Take that address off the list then: a script or an app that asks for it is still locked out. If none of your pages asks for it, that was a scanner that copies a browser. For names that no page loads, such as `/db.sql`, we don't believe it.
 
 On your private page, **Fakes** shows them as yours. The first list counts at once. If you change it later, that takes about ten minutes, because old copies of your site may still answer for a while. If you take the setting out, it takes a day.
 

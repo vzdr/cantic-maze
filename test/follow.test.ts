@@ -9,6 +9,8 @@ import { ENDPOINT, fakeMaze, ITS_MARK, mazeCalls, OTHER_TRICKS, pack, SITE_KEY, 
 const TRICK = "/pricing?ref=..%2F..%2F..%2Fetc%2Fpasswd";
 const TRICKS = [TRICK, ...OTHER_TRICKS];
 const CHROME = { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36", "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors", "sec-fetch-dest": "empty" };
+/** Somebody goes to an address themselves. What a script on a page asks for is told apart from that. */
+const GOES = { "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" };
 const FIREFOX = { ...CHROME, "user-agent": "Mozilla/5.0 (Windows NT 10.0; rv:145.0) Gecko/20100101 Firefox/145.0" };
 const PYTHON = { "user-agent": "python-requests/2.32" };
 const APP = { "user-agent": "ShopApp/4.2 (iOS)" };
@@ -30,6 +32,12 @@ interface Answer {
     cookies: string[];
     lines: string[];
 }
+/** Where somebody comes back to who signed in at somebody else's website, or by a link in a mail. */
+const COMES_BACK_TO = ["/auth/callback", "/saml/acs", "/verify", "/start"];
+/** Somebody's browser is sent back by another website, and what a form of that one's is. */
+const SENT_BACK = { "sec-fetch-site": "cross-site", ...GOES };
+const A_FORM = { "content-type": "application/x-www-form-urlencoded" };
+
 interface Way {
     list?: Partial<Pack>;
     options?: Partial<MazeOptions>;
@@ -66,8 +74,19 @@ function shop({ list = {}, options = {}, isSentThrough = false, isNeverTold = fa
         if (takesMs > 0) {
             await new Promise((resolve) => setTimeout(resolve, takesMs));
         }
-        const { pathname } = new URL(address, "https://shop.acme-store.com");
+        const { pathname, searchParams } = new URL(address, "https://shop.acme-store.com");
         const me = whoIs(headers);
+        if (COMES_BACK_TO.includes(pathname)) {
+            const sent = method === "POST" ? new URLSearchParams(body) : searchParams;
+            const who = /^right-(.+@.+)$/.exec(sent.get("code") ?? sent.get("SAMLResponse") ?? sent.get("token") ?? "")?.[1];
+            if (who === undefined) {
+                return data(400, {});
+            }
+            const session = random(24);
+            sessions.set(session, who);
+            // Many a website is one page: whoever comes back to it is sent on to it, without what proved it.
+            return new Response(null, { status: 302, headers: [["location", pathname === "/start" ? "/start" : "/account"], ["set-cookie", `sid=${session}; Path=/; HttpOnly`]] });
+        }
         if (pathname === "/api/login" && method === "POST") {
             const { email = "", password, as = "cookie" } = JSON.parse(body) as Record<string, string>;
             const who = email.trim().toLowerCase();
@@ -126,7 +145,7 @@ function shop({ list = {}, options = {}, isSentThrough = false, isNeverTold = fa
         if (!isSentThrough && !isNeverTold && shown === null) {
             const type = answer.headers.get("content-type") ?? "";
             await plugin.lookAt(context)?.(answer.status, type, text);
-            await plugin.answered(request, context, answer.status, answer.headers.getSetCookie(), false, type);
+            await plugin.answered(request, context, answer.status, answer.headers.getSetCookie(), false, type, answer.headers.get("location") ?? "");
         }
         await Promise.all(later);
         const lines = answer.headers.getSetCookie();
@@ -456,7 +475,7 @@ describe("somebody who has the same browser at the same address", () => {
         const looks = async (round: number) => {
             for (let nth = 0; nth < 45; nth++) {
                 site.clock.at += 1000;
-                await site.ask(OFFICE, `/list/page-${String.fromCharCode(97 + (nth % 26))}${nth > 25 ? "x" : ""}-${"abcdefgh"[round]}-gone`, eve);
+                await site.ask(OFFICE, `/list/page-${String.fromCharCode(97 + (nth % 26))}${nth > 25 ? "x" : ""}-${"abcdefgh"[round]}-gone`, { ...eve, ...GOES });
             }
         };
         await looks(0);
@@ -494,6 +513,96 @@ describe("somebody who has the same browser at the same address", () => {
             expect(await site.isIn(OFFICE, ana)).toBe(true);
             site.clock.at += 8 * 60_000;
         }
+    });
+});
+
+// Internet Explorer, that many a company has Edge open its own pages with, and tablets that get no newer version say nothing of what they are doing.
+describe.each([
+    ["Internet Explorer", "Mozilla/5.0 (Windows NT 10.0; WOW64; Trident/7.0; rv:11.0) like Gecko"],
+    ["an old iPad", "Mozilla/5.0 (iPad; CPU OS 12_5_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/12.1.2 Mobile/15E148 Safari/604.1"],
+])("an office where everybody has %s", (_, name) => {
+    const OLD = { "user-agent": name, "accept-language": "en-GB" };
+
+    it("goes on, and whoever hunts there is out, by what each of them is signed in with", async () => {
+        const site = shop();
+        await site.opened();
+        const ana = { ...OLD, ...(await site.signsIn(OFFICE, "ana", OLD)) };
+        const eve = { ...OLD, ...(await site.signsIn(OFFICE, "eve", OLD)) };
+        // Signed in since yesterday, or by their company's login: the plugin has not seen it, and only that the website takes it.
+        const ben = { ...OLD, cookie: `sid=${random(24)}` };
+        site.sessions.set(ben.cookie.slice(4), "ben@mail.test");
+        expect([await site.isIn(OFFICE, ana), await site.isIn(OFFICE, ben)]).toEqual([true, true]);
+        await site.hunts(eve, () => OFFICE);
+        for (let nth = 0; nth < 4; nth++) {
+            expect(await site.isIn(OFFICE, ana)).toBe(true);
+            expect(await site.isIn(OFFICE, ben)).toBe(true);
+            expect(await site.isIn(OFFICE, eve)).toBe(false);
+            expect((await site.ask(OFFICE, "/pricing?x=1", OLD)).by, "whoever shows nothing").toBe("plugin");
+            site.clock.at += 10 * 60_000;
+        }
+    });
+});
+
+describe("an office where the website refused somebody too often", () => {
+    const PARTS = [..."abcdefghijklmnopqrst"].map((letter) => `/api/${letter.repeat(3)}-part`);
+    /** One of them has an old app that asks for what is gone. */
+    async function refused(shows: Headers_ = {}) {
+        const site = shop({ list: { lets: true } });
+        await site.opened();
+        for (const address of PARTS) {
+            await site.ask(OFFICE, address, { ...CHROME, ...shows });
+        }
+        expect((await site.ask(OFFICE, "/pricing?x=1", CHROME)).by).toBe("plugin");
+        return site;
+    }
+
+    it.each([
+        ["a password", CHROME, "/api/login", { email: "ana@mail.test", password: "right-ana@mail.test" }],
+        ["a code in the address", { ...CHROME, ...SENT_BACK }, "/auth/callback?code=right-ana@mail.test"],
+        ["a form that their company's website sends", { ...CHROME, ...SENT_BACK, ...A_FORM }, "/saml/acs", "SAMLResponse=right-ana%40mail.test"],
+        ["a link in a mail", { ...CHROME, ...GOES, "sec-fetch-site": "none" }, "/verify?token=right-ana@mail.test"],
+        ["a code at a page of any name", { ...CHROME, ...SENT_BACK }, "/start?code=right-ana@mail.test&state=Wd3Yb8Nc"],
+    ] as [string, Headers_, string, unknown?][])("is let go by the first who signs in there, with %s", async (_, headers, path, body) => {
+        const site = await refused();
+        const answer = await site.ask(OFFICE, path, headers, body);
+        const ana = { ...CHROME, cookie: answer.cookies.filter((pair) => pair.startsWith("sid=")).join() };
+        expect(await site.isIn(OFFICE, ana)).toBe(true);
+        expect((await site.ask(OFFICE, "/pricing?x=1", CHROME)).by, "nobody else is held either").toBe("website");
+        const calls = told(site);
+        const [held, letIn] = [calls.find(({ held }) => held === true), calls.filter((call) => call.letIn === true)];
+        expect(letIn.map(({ visitor }) => visitor), "the service hears of it by the name that it was told").toEqual([held?.visitor]);
+    });
+
+    it("is not let go by something made up", async () => {
+        const site = await refused();
+        for (const [path, headers, body] of [["/auth/callback?code=aaaaaaaaaaaa", SENT_BACK], ["/verify?token=aaaaaaaaaaaa", GOES], ["/saml/acs", { ...SENT_BACK, ...A_FORM }, "SAMLResponse=aaaaaaaaaaaa"]] as [string, Headers_, string?][]) {
+            await site.ask(OFFICE, path, { ...CHROME, ...headers }, body);
+            expect((await site.ask(OFFICE, "/pricing?x=1", CHROME)).by, path).toBe("plugin");
+        }
+        expect(told(site).some(({ letIn }) => letIn === true)).toBe(false);
+    });
+
+    it("is let go three times an hour by that, and no more: whoever has an account could go on looking for ever", async () => {
+        const site = await refused();
+        const isLetGo: boolean[] = [];
+        for (let round = 0; round < 6; round++) {
+            await site.signsIn(OFFICE, "eve", CHROME);
+            isLetGo.push((await site.ask(OFFICE, "/pricing?x=1", CHROME)).by === "website");
+            for (const address of PARTS) {
+                await site.ask(OFFICE, `${address}-${"abcdef"[round]}`, CHROME);
+            }
+        }
+        expect(isLetGo).toEqual([true, true, true, false, false, false]);
+    });
+
+    it("tells people apart who are signed in by Cloudflare Access, and have nothing of the website's own", async () => {
+        const [ana, eve] = ["ana", "eve"].map((who) => ({ "cf-access-jwt-assertion": jwt({ sub: who }) }));
+        const site = await refused(eve);
+        // The website itself goes by what Access says of them.
+        site.sessions.set("by-access", "ana@mail.test");
+        const asks = async (shows: Headers_) => (await site.ask(OFFICE, "/api/orders", { ...CHROME, ...shows })).by;
+        expect(await asks(eve)).toBe("plugin");
+        expect(await asks(ana)).toBe("website");
     });
 });
 
@@ -545,6 +654,52 @@ describe.each(WAYS)("a colleague of whoever was caught, with the very same brows
         expect(session(await site.ask(OFFICE, "/api/login", CHROME, right("luis")))).not.toBe("");
     });
 
+    it("may be one of twenty, who sign in one after the other", async () => {
+        const { site, eve } = await caught();
+        for (let nth = 0; nth < 20; nth++) {
+            site.clock.at += 60_000;
+            // Every third of them mistypes it first.
+            if (nth % 3 === 0) {
+                expect((await site.ask(OFFICE, "/api/login", CHROME, wrong(`p${nth}`))).status).toBe(401);
+            }
+            const one = { ...CHROME, cookie: session(await site.ask(OFFICE, "/api/login", CHROME, right(`p${nth}`))) };
+            expect(await site.isIn(OFFICE, one), `number ${nth + 1}`).toBe(true);
+        }
+        expect(await site.isIn(OFFICE, eve)).toBe(false);
+    });
+
+    it("may sign in with a form on another website of theirs", async () => {
+        const { site, eve } = await caught();
+        const luis = { ...CHROME, cookie: session(await site.ask(OFFICE, "/api/login", { ...CHROME, ...SENT_BACK }, right("luis"))) };
+        expect(await site.isIn(OFFICE, luis)).toBe(true);
+        expect(await site.isIn(OFFICE, eve)).toBe(false);
+    });
+
+    it.each([
+        ["a code in the address", (who: string) => [`/auth/callback?code=right-${who}@mail.test&state=x`]],
+        ["a form that their company's website sends", (who: string) => ["/saml/acs", `SAMLResponse=${encodeURIComponent(`right-${who}@mail.test`)}`]],
+        ["a link in a mail", (who: string) => [`/verify?token=right-${who}@mail.test`]],
+        ["a code at a page of any name", (who: string) => [`/start?code=right-${who}@mail.test&state=Wd3Yb8Nc`]],
+    ] as [string, (who: string) => [string, string?]][])("may come back from signing in elsewhere, where the owner named the login: with %s", async (_, comes) => {
+        const site = shop({ ...way, options: { loginCookies: ["sid"] } });
+        await site.opened();
+        const eve: Headers_ = { ...CHROME, ...(await site.signsIn(OFFICE, "eve", CHROME)) };
+        await site.hunts(eve, () => OFFICE);
+        const goes = async (who: string, shows: Headers_ = {}) => {
+            const [path, body] = comes(who);
+            return session(await site.ask(OFFICE, path, { ...CHROME, ...SENT_BACK, ...(body === undefined ? {} : A_FORM), ...shows }, body));
+        };
+        for (const who of ["luis", "ana", "ben", "cleo", "dora"]) {
+            expect(await site.isIn(OFFICE, { ...CHROME, cookie: await goes(who) }), who).toBe(true);
+        }
+        expect(await site.isIn(OFFICE, eve)).toBe(false);
+        expect(await goes("eve", { cookie: eve.cookie }), "with what was shown then").toBe("");
+        // Where nobody named it, nobody could tell whose the next page is: so they are not sent there either, back and forth.
+        const { site: other } = await caught();
+        const [path, body] = comes("luis");
+        expect((await other.ask(OFFICE, path, { ...CHROME, ...SENT_BACK, ...(body === undefined ? {} : A_FORM) }, body)).by).toBe("plugin");
+    });
+
     it("has none where somebody guessed passwords", async () => {
         const site = shop(way);
         await site.opened();
@@ -589,7 +744,7 @@ describe.each(WAYS)("a colleague of whoever was caught, with the very same brows
         }
         await site.opened();
         for (let nth = 0; nth < 60; nth++) {
-            await site.ask(OFFICE, `/list/page-${"abcdefghijklmnopqrstuvwxyz"[nth % 26]}${"abc"[Math.floor(nth / 26)]}-gone`, CHROME);
+            await site.ask(OFFICE, `/list/page-${"abcdefghijklmnopqrstuvwxyz"[nth % 26]}${"abc"[Math.floor(nth / 26)]}-gone`, { ...CHROME, ...GOES });
         }
         const [name = ""] = told(site).filter(({ held }) => held === true).map(({ visitor }) => String(visitor));
         expect(name).toMatch(/^[0-9a-f]{16}$/);
@@ -607,7 +762,7 @@ describe.each(WAYS)("a colleague of whoever was caught, with the very same brows
         expect(session(await site.ask(OFFICE, "/api/login", CHROME, right("luis"))), "that one holds it for no more").not.toBe("");
     });
 
-    it("is nobody who shows what the one who was caught had, or a mark, or something odd, and no program, and no page that sends it", async () => {
+    it("is nobody who shows what the one who was caught had, or a mark, or something odd, and no program", async () => {
         const { site, eve } = await caught();
         const mark = markOf(await site.ask(OFFICE, `${TRICK}&n=4`, eve));
         expect(mark).not.toBe("");
@@ -616,7 +771,6 @@ describe.each(WAYS)("a colleague of whoever was caught, with the very same brows
             ...(way.isSentThrough === true ? [] : [["what the other one showed", eve, right("luis")]]),
             ["the mark", { ...CHROME, cookie: mark }, right("luis")],
             ["a program that goes by the browser's name", { "user-agent": CHROME["user-agent"] }, right("luis")],
-            ["another website", { ...CHROME, "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" }, right("luis")],
             ["something odd in it", CHROME, { ...right("luis"), remember: "' OR '1'='1" }],
         ] as [string, Headers_, Record<string, string>][]) {
             const answer = await site.ask(OFFICE, "/api/login", headers, body);

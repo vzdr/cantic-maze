@@ -17,7 +17,7 @@ final class Signs
     /** So many addresses that stand in each other are taken apart. What stands in there beyond that is read as one text: nobody has so many, and nothing is hidden by it. */
     private const MOST_IN_EACH_OTHER = 8;
     /** The first versions of each browser that say where a request comes from. */
-    private const SAYS_SO_FROM = ['safari' => [16, 4], 'chrome' => 76, 'firefox' => 90];
+    private const SAYS_SO_FROM = ['safari' => [16, 4], 'chrome' => 80, 'firefox' => 90];
 
     /**
      * Text with something else in the place of what stands between two marks, and of the marks. One that is never closed is none, and is
@@ -622,8 +622,9 @@ final class Signs
             $add('bare-admin');
         }
         // A part of what a browser says of a request and not the rest of it, or all of it under the name of a
-        // tool. An app that shows pages by itself says it all too, whatever it is called.
-        if (isset($headers['sec-fetch-site']) && (!isset($headers['sec-fetch-mode'], $headers['sec-fetch-dest']) || preg_match($rules->visitors['byHand'], $headers['user-agent'] ?? '') === 1)) {
+        // tool. An app that shows pages by itself says it all too, whatever it is called. Only a television, or whoever else has a browser from the time when a part of it was all.
+        $isAPart = !isset($headers['sec-fetch-mode'], $headers['sec-fetch-dest']) && !self::isOldBrowsers($headers, true);
+        if (isset($headers['sec-fetch-site']) && ($isAPart || preg_match($rules->visitors['byHand'], $headers['user-agent'] ?? '') === 1)) {
             $add('mask', 'sec-fetch-site');
         }
         return array_values($found);
@@ -674,6 +675,12 @@ final class Signs
         return preg_match('~\bprefetch\b~i', $headers['sec-purpose'] ?? $headers['purpose'] ?? '') === 1;
     }
 
+    /** Whether a script on a page of this website asked for something. Whoever writes a comment can have a page show a picture, or link to an address, and never do that. */
+    public static function isAScripts(array $headers): bool
+    {
+        return strtolower(trim($headers['sec-fetch-dest'] ?? '')) === 'empty' && in_array(strtolower($headers['sec-fetch-site'] ?? ''), ['same-origin', 'none'], true) && self::isBrowsers($headers) && !self::isFetchedAhead($headers);
+    }
+
     /** Whether a browser says that somebody goes to an address, and does not only load something from there. */
     public static function isNavigation(array $headers): bool
     {
@@ -720,8 +727,13 @@ final class Signs
     public static function isOldBrowsers(array $headers, bool $marked): bool
     {
         $agent = $headers['user-agent'] ?? '';
-        if (isset($headers['sec-fetch-site']) || !isset($headers['accept-language']) || preg_match('~^mozilla/5\.0 \(~i', $agent) !== 1 || stripos($agent, 'headless') !== false) {
+        // Internet Explorer, by what it says of itself in each of its ways to show a page. It never said where a request comes from, and many a company still has Edge open its own pages with that.
+        $isExplorer = preg_match('~^mozilla/[45]\.0 \(.*\bTrident/[4-7]\.0\b~i', $agent) === 1;
+        if (isset($headers['sec-fetch-dest']) || !isset($headers['accept-language']) || (!$isExplorer && preg_match('~^mozilla/5\.0 \(~i', $agent) !== 1) || stripos($agent, 'headless') !== false) {
             return false;
+        }
+        if ($isExplorer) {
+            return true;
         }
         if (!$marked) {
             return preg_match('~\b(?:Safari|Firefox|Mobile)/~', $agent) === 1;
@@ -787,6 +799,16 @@ final class Signs
             }
         }
         return false;
+    }
+
+    /** Whether two addresses are one of a kind: as long as each other, with no more than one part that is another, and more in common than that both are under the website's API. */
+    public static function isOneOfAKind(string $one, string $other): bool
+    {
+        [$parts, $others] = [array_slice(explode('/', $one), 1), array_slice(explode('/', $other), 1)];
+        $inCommon = array_filter($parts, static function (string $part, int $at) use ($others): bool {
+            return $part === ($others[$at] ?? null);
+        }, ARRAY_FILTER_USE_BOTH);
+        return count($parts) === count($others) && count($inCommon) >= count($parts) - 1 && preg_grep('~^(?:|api|rest|v\d{1,2})$~iD', $inCommon, PREG_GREP_INVERT) !== [];
     }
 
     /** An address without what stands for one record in it, and the last such part it had. */
@@ -892,10 +914,13 @@ final class Signs
 
     // ---- sign-ins and keys
 
-    /** Whether a cookie could be a sign-in: it is not plainly a counter or a consent choice. */
-    private static function mayBeASignIn(string $name): bool
+    /**
+     * Whether a cookie could be a sign-in, by its name: it is not plainly a counter or a consent choice. What Cloudflare Access gives
+     * whoever signed in there is one. The rules take every other cookie of Cloudflare's for a counter, by how it begins.
+     */
+    public static function mayBeASignIn(string $name): bool
     {
-        return $name !== '' && preg_match(Rules::current()->visitors['notASignIn'], $name) !== 1;
+        return $name !== '' && (strtolower($name) === 'cf_authorization' || preg_match(Rules::current()->visitors['notASignIn'], $name) !== 1);
     }
 
     /** Whether a request carries a key, in any of the places where keys are carried. */
@@ -904,10 +929,14 @@ final class Signs
         return isset($headers['authorization']) || isset($headers['proxy-authorization']) || array_intersect_key(array_flip(($rules ?? Rules::current())->visitors['keyHeaders']), $headers) !== [];
     }
 
+    /** What Cloudflare Access adds for whoever signed in there. */
+    private const ACCESS_HEADER = 'cf-access-jwt-assertion';
+
     /** Whether a request carries anything that could be a sign-in. Only names are looked at, never values. */
     public static function carriesSignIn(array $headers): bool
     {
-        if (self::carriesKey($headers)) {
+        // Whoever comes through Cloudflare Access is signed in there, and may have nothing of the website's own.
+        if (self::carriesKey($headers) || isset($headers[self::ACCESS_HEADER])) {
             return true;
         }
         foreach (explode(';', $headers['cookie'] ?? '') as $pair) {
@@ -981,7 +1010,9 @@ final class Signs
         $keys = array_map(static function ($name) use ($headers) {
             return $headers[$name] ?? '';
         }, array_merge(['authorization', 'proxy-authorization'], Rules::current()->visitors['keyHeaders']));
-        return self::markOf(implode("\n", array_merge($keys, $cookies)));
+        // Only where it is there: what stands for everybody else's stays the same when the plugin is brought up to date.
+        $access = isset($headers[self::ACCESS_HEADER]) ? [$headers[self::ACCESS_HEADER]] : [];
+        return self::markOf(implode("\n", array_merge($keys, $cookies, $access)));
     }
 
     /** What a key is called in an address, or in a header under a name of the website's own: "?consumer_key=", "xc-token". */
@@ -1140,15 +1171,49 @@ final class Signs
         if ($status < 200 || $status >= 400) {
             return false;
         }
-        if (self::isSignInAddress($path)) {
-            return true;
-        }
+        return self::isSignInAddress($path) || self::setsALogin($cookies);
+    }
+
+    /** Whether one of the cookies that an answer sets could be a login. */
+    public static function setsALogin(array $cookies): bool
+    {
         foreach ($cookies as $line) {
             if (preg_match('/;\s*httponly/i', $line) === 1 && self::mayBeASignIn(trim(explode('=', $line)[0]))) {
                 return true;
             }
         }
         return false;
+    }
+
+    /** What an address is called where somebody comes back to who signed in elsewhere, as a word of its own in it, and the field with what proves it. */
+    private const COMES_BACK_TO = '~(?:^|[/_.-])(?:(?:oauth2?)?callback|auth(?:enticated?|orize)?|oauth2?|openid|oidc|sso|saml2?|acs|cas|lti|launch|log-?in|sign-?in|verify|confirm|magic(?:[-_]?link)?|sessions?)(?:[/_.-]|$)~iD';
+    private const PROVES_IT = '~(?:^|[[_.-])(?:code|ticket|token|token_hash|otp|oobcode|samlart|verifier|key|signature|sig|sso)\]?$~iD';
+
+    /**
+     * Whether somebody comes back from where they signed in, at somebody else's website or by a link in a mail: what proves it stands in the address, or in a form that the other website has their
+     * browser send (SAML), and is only good for that. It is a page that they open, and nothing that one of them asks for. isAnothers is whether another website has it asked for.
+     */
+    public static function isBackFromSigningIn(string $method, string $path, string $query, array $headers, bool $isAnothers): bool
+    {
+        if (!self::isNavigation($headers) && isset($headers['sec-fetch-dest'])) {
+            return false;
+        }
+        $isThere = preg_match(self::COMES_BACK_TO, $path) === 1;
+        if ($method === 'POST') {
+            return $isThere && $isAnothers && preg_match(Sent::IS_A_FORM, $headers['content-type'] ?? '') === 1;
+        }
+        // A code with the state that it was asked for with (OAuth), and a ticket that says what it is (CAS), say it by themselves. They may lead to any page.
+        [$hasCode, $hasState] = [false, false];
+        foreach ($method === 'GET' ? explode('&', $query) : [] as $field) {
+            [$name, $value] = array_map('urldecode', explode('=', $field, 2)) + ['', ''];
+            $isLong = strlen($value) >= 10;
+            if ($isLong && (($isThere && preg_match(self::PROVES_IT, $name) === 1) || ($name === 'ticket' && strncmp($value, 'ST-', 3) === 0))) {
+                return true;
+            }
+            $hasCode = $hasCode || ($name === 'code' && $isLong);
+            $hasState = $hasState || ($name === 'state' && strlen($value) >= 6);
+        }
+        return $hasCode && $hasState;
     }
 
     /**

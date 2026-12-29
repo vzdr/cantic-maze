@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { isPublicAddress } from "../src/address.js";
-import { carriesSignIn, isAnothersDoing, isCloudflare, isLure, isOpenedLink, isSure, leadsTo, pathWithoutSecrets, signsInWords, signsOf, tookSignIn, visitorNetwork, withoutSecrets } from "../src/hunt.js";
+import { carriesSignIn, isAnothersDoing, isBackFromSigningIn, isCloudflare, isLure, isOpenedLink, isSure, leadsTo, pathWithoutSecrets, signsInWords, signsOf, tookSignIn, visitorNetwork, withoutSecrets } from "../src/hunt.js";
 import { rules } from "../src/rules.js";
 import { quickest } from "./helpers.js";
 
@@ -425,11 +425,83 @@ describe("whether the website took a sign-in", () => {
     });
 });
 
+/** Where somebody comes back to who signed in at somebody else's website, as frameworks, well-known plugins and learning platforms call it. PHP is asked for the same (php/test/vectors.mjs). */
+const WAYS_BACK = [
+    ["Auth.js", "GET", "/api/auth/callback/google?code=4%2F0AbCdEfGhIjKl&state=Wd3Yb8Nc"],
+    ["Auth0", "GET", "/auth/callback?code=AbCdEfGhIjKl&state=Wd3Yb8Nc"],
+    ["Clerk", "GET", "/sso-callback?__clerk_ticket=AbCdEfGhIjKl"],
+    ["Supabase", "GET", "/auth/confirm?token_hash=AbCdEfGhIjKl&type=email"],
+    ["Firebase", "GET", "/__/auth/action?mode=signIn&oobCode=AbCdEfGhIjKl"],
+    ["Laravel Socialite", "GET", "/login/google/callback?code=AbCdEfGhIjKl"],
+    ["Django allauth", "GET", "/accounts/google/login/callback/?code=AbCdEfGhIjKl"],
+    ["OmniAuth", "GET", "/users/auth/google_oauth2/callback?code=AbCdEfGhIjKl"],
+    ["Spring Security", "GET", "/login/oauth2/code/google?code=AbCdEfGhIjKl"],
+    ["ASP.NET", "GET", "/signin-google?code=AbCdEfGhIjKl"],
+    ["Keycloak", "GET", "/sso/login?code=AbCdEfGhIjKl"],
+    ["CAS", "GET", "/login/cas?ticket=ST-1-AbCdEfGhIjKl"],
+    ["CAS, to the page that was asked for", "GET", "/courses/1?ticket=ST-1-AbCdEfGhIjKl"],
+    ["WordPress, Nextend Social Login", "GET", "/wp-login.php?loginSocial=google&code=AbCdEfGhIjKl"],
+    ["WordPress, OpenID Connect Generic", "GET", "/wp-admin/admin-ajax.php?action=openid-connect-authorize&code=AbCdEfGhIjKl&state=Wd3Yb8Nc"],
+    ["WordPress, miniOrange, at the front page", "GET", "/?code=AbCdEfGhIjKl&state=Wd3Yb8Nc"],
+    ["WordPress, a link in a mail", "GET", "/wp-login.php?action=magic&token=AbCdEfGhIjKl"],
+    ["Drupal, OpenID Connect", "GET", "/openid-connect/generic?code=AbCdEfGhIjKl"],
+    ["Discourse", "GET", "/session/sso_login?sso=AbCdEfGhIjKl&sig=AbCdEfGhIjKl"],
+    ["Moodle, OAuth 2", "GET", "/admin/oauth2callback.php?code=AbCdEfGhIjKl"],
+    ["Steam, OpenID 2.0", "GET", "/auth/steam/return?openid.sig=AbCdEfGhIjKl"],
+    ["OAuth 1", "GET", "/oauth/finish?oauth_verifier=AbCdEfGhIjKl"],
+    ["a link in a mail", "GET", "/magic-link?token=AbCdEfGhIjKl"],
+    ["SAML, as most call it", "POST", "/saml/acs"],
+    ["SAML, Shibboleth", "POST", "/Shibboleth.sso/SAML2/POST"],
+    ["SAML, SimpleSAMLphp", "POST", "/simplesaml/module.php/saml/sp/saml2-acs.php/default-sp"],
+    ["SAML, Spring Security", "POST", "/login/saml2/sso/okta"],
+    ["SAML, Devise", "POST", "/users/saml/auth"],
+    ["SAML, WordPress", "POST", "/wp-login.php?saml_acs"],
+    ["SAML, Moodle", "POST", "/auth/saml2/sp/saml2-acs.php/portal"],
+    ["ASP.NET, a code in a form", "POST", "/signin-oidc"],
+    ["Apple, a code in a form", "POST", "/auth/apple/callback"],
+    ["LTI 1.3, from a learning platform", "POST", "/lti/launch"],
+];
+const NO_WAY_BACK = [
+    ["a page where people sign in", "GET", "/login?next=%2Faccount%2Forders"],
+    ["a code that is too short to prove anything", "GET", "/auth/callback?code=1234"],
+    ["a code for money off", "GET", "/shop?code=SUMMER-SALE-2026"],
+    ["the same, in Texas", "GET", "/shop?code=SUMMER-SALE-2026&state=TX"],
+    ["a state and no code", "GET", "/shop?state=Wd3Yb8Nc"],
+    ["a ticket for a concert", "GET", "/events?ticket=12345678901"],
+    ["a form for a page of any other name", "POST", "/comments"],
+    ["something that is changed there", "PUT", "/auth/callback?code=AbCdEfGhIjKl&state=Wd3Yb8Nc"],
+    ["an address with nothing behind it", "GET", "/auth/callback"],
+];
+
+describe("whether somebody comes back from where they signed in", () => {
+    const SENT_BACK = { "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document", "content-type": "application/x-www-form-urlencoded" };
+    const isBack = (method: string, target: string, headers: Record<string, string> = SENT_BACK) => isBackFromSigningIn(method, new URL(target, "https://shop.example.com"), new Headers(headers), ["shop.example.com"]);
+
+    it.each(WAYS_BACK)("knows the way of %s", (_, method, target) => {
+        expect(isBack(method, target)).toBe(true);
+        expect(isBack(method, target, { ...SENT_BACK, "sec-fetch-mode": "cors", "sec-fetch-dest": "empty" }), "no page asks for that by itself").toBe(false);
+        // A browser from before browsers said so tells of the other website by its name.
+        expect(isBack(method, target, { origin: "https://login.example", "content-type": "application/x-www-form-urlencoded" })).toBe(true);
+        // A link in a mail comes from no website, and a form always from another one.
+        expect(isBack(method, target, { ...SENT_BACK, "sec-fetch-site": "none" })).toBe(method === "GET");
+        expect(isBack(method, target, { ...SENT_BACK, "sec-fetch-site": "same-origin" })).toBe(method === "GET");
+        expect(isBack(method, target, { ...SENT_BACK, "content-type": "application/json" })).toBe(method === "GET");
+    });
+
+    it.each(NO_WAY_BACK)("takes this for none: %s", (_, method, target) => {
+        expect(isBack(method, target)).toBe(false);
+    });
+});
+
 describe("whether a request may be signed in", () => {
     it("takes a key or any cookie that is not plainly a counter or a choice for a sign-in", () => {
         expect(carriesSignIn(new Headers())).toBe(false);
         expect(carriesSignIn(new Headers({ cookie: "_ga=GA1.2.3; _gid=4; cookie_consent=yes; NEXT_LOCALE=es; __cf_bm=x" }))).toBe(false);
         expect(carriesSignIn(new Headers({ cookie: "_ga=GA1.2.3; session=abc" }))).toBe(true);
+        // Of all that Cloudflare sets, what somebody is given who signed in at Cloudflare Access.
+        expect(carriesSignIn(new Headers({ cookie: "__cf_bm=x; CF_Authorization=eyJhbGciOiJSUzI1NiJ9.e30.c2ln" }))).toBe(true);
+        expect(carriesSignIn(new Headers({ "cf-access-jwt-assertion": "eyJhbGciOiJSUzI1NiJ9.e30.c2ln" }))).toBe(true);
+        expect(carriesSignIn(new Headers({ cookie: "cf_clearance=x; CF_AppSession=x; __cfruid=x" }))).toBe(false);
         expect(carriesSignIn(new Headers({ cookie: "authjs.session-token=abc" }))).toBe(true);
         expect(carriesSignIn(new Headers({ authorization: "Bearer abc" }))).toBe(true);
         expect(carriesSignIn(new Headers({ "x-api-key": "abc" }))).toBe(true);

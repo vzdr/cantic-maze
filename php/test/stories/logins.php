@@ -16,7 +16,9 @@ $aService = static function (string $method, string $address, array $headers, ?s
     return ['status' => 200, 'body' => '{"pass":true}'];
 };
 /** A website: what it answers is said with each request. It returns who answered, "website" or "plugin", and what the plugin has the visitor marked with. */
-$at = static function (Store $store, string $from, string $target, array $headers, array $says = [], array $more = []) use ($now, $aService): array {
+/** What became of the request that was asked last. */
+$lately = null;
+$at = static function (Store $store, string $from, string $target, array $headers, array $says = [], array $more = []) use ($now, $aService, &$lately): array {
     $says += ['status' => 200, 'cookies' => [], 'type' => 'application/json', 'text' => '{}', 'sent' => null, 'signingIn' => null];
     $maze = new Maze($store, $more + ['key' => 'cd_logins', 'connected' => true, 'send' => $aService, 'freshRules' => false, 'warn' => 'strlen'], $now);
     $maze->isStale() && $maze->refresh();
@@ -32,6 +34,7 @@ $at = static function (Store $store, string $from, string $target, array $header
         $mark = $maze->mark($request, $outcome);
     }
     $maze->finish(false, 2, true);
+    $lately = $outcome;
     return [$outcome === null ? 'website' : 'plugin', $mark];
 };
 $drawn = static function (string $what): string {
@@ -288,9 +291,56 @@ check('where somebody with the same browser was caught, a sign-in gets through, 
     $at($store, '203.0.113.13', '/wp-login.php', $tried, [], $there)[0], $at($store, '203.0.113.13', '/wp-comments-post.php', $tried, $types, $there)[0], $at($store, '203.0.113.13', '/wp-login.php', $tried, $types, $there)[0],
 ], ['plugin', 'plugin', 'website']);
 check('with a mark as well', [$at($store, '192.0.4.4', '/', $marked, [], $there)[0], $at($store, '192.0.4.4', '/wp-comments-post.php', $marked, $types, $there)[0], $at($store, '192.0.4.4', '/wp-login.php', $marked, $types, $there)[0]], ['plugin', 'plugin', 'website']);
+// Many a WordPress has its people sign in at their company's website, or at Google, or by a link in a mail, and never sees a password. WordPress says since when, so they may come back beside somebody who was caught.
+$sentBack = ['sec-fetch-site' => 'cross-site', 'sec-fetch-mode' => 'navigate', 'sec-fetch-dest' => 'document'] + $CHROME;
+$aForm = ['content-type' => 'application/x-www-form-urlencoded'] + $sentBack;
+$ways = [
+    'a code in the address' => ['/auth/callback?code=4%2F0AbCdEfGhIjKl&state=x', $sentBack, ['status' => 302, 'to' => '/']],
+    'a form that their company\'s website sends' => ['/saml/acs', $aForm, ['status' => 302, 'to' => '/', 'sent' => 'SAMLResponse=PHNhbWxwOlJlc3BvbnNl']],
+    'a link in a mail' => ['/verify?token=AbCdEfGhIjKlMnOp', ['sec-fetch-site' => 'none'] + $sentBack, ['status' => 302, 'to' => '/']],
+];
+$store = $opened();
+$hunts($store, '203.0.113.14', $inWordPress('eve elsewhere'), [], $since($clock - 100));
+foreach ($ways as $way => [$target, $headers, $says]) {
+    $clock += 60;
+    check("whoever was caught there can't come back with what they had then, by $way", $at($store, '203.0.113.14', $target, ['cookie' => $inWordPress('eve elsewhere')['cookie']] + $headers, $says, $since($clock - 200))[0], 'plugin');
+    // It says the browser's name, and none of what a browser says of what it is doing.
+    check("nor does a program by that name, by $way", $at($store, '203.0.113.14', $target, array_intersect_key($headers, ['user-agent' => 1, 'content-type' => 1]), $says, $since(null))[0], 'plugin');
+    check("a colleague comes back from signing in elsewhere, by $way", $at($store, '203.0.113.14', $target, $headers, $says, $since(null))[0], 'website');
+    check('and goes on, by what WordPress says of them', $at($store, '203.0.113.14', '/account', $inWordPress("one by $way"), [], $since($clock + 1))[0], 'website');
+}
+check('whoever was caught is out all the while', $at($store, '203.0.113.14', '/account', $inWordPress('eve elsewhere'), [], $since($clock - 400))[0], 'plugin');
+// Each time WordPress says that somebody signed in, the next one has as many tries again. Some plugins for that have them come back to the front page.
+$store = $opened();
+$hunts($store, '203.0.113.16', $inWordPress('eve there'), [], $since($clock - 100));
+$comesBack = static function (string $code, ?string $signingIn) use ($at, $store, $sentBack, $since): string {
+    return $at($store, '203.0.113.16', "/?code=$code&state=Wd3Yb8Nc", $sentBack, ['status' => 302, 'to' => '/', 'signingIn' => $signingIn], $since(null))[0];
+};
+$got = [];
+foreach (range(1, 12) as $number) {
+    $clock += 60;
+    $got[] = $comesBack("AbCdEfGhIjKl$number", 'right');
+    $got[] = $at($store, '203.0.113.16', '/account', $inWordPress("number $number"), [], $since($clock + 1))[0];
+}
+check('twelve of them come back one after the other, to the front page', array_count_values($got), ['website' => 24]);
+check('and made-up ones are tried three times', array_map(static function (int $number) use ($comesBack): string {
+    return $comesBack("made-up-$number-xxxx", 'wrong');
+}, range(1, 6)), ['website', 'website', 'website', 'plugin', 'plugin', 'plugin']);
+$store = $opened();
+$hunts($store, '203.0.113.14', $inWordPress('eve elsewhere'), [], $since($clock - 100));
+check('nothing but the way back is let through', [
+    $at($store, '203.0.113.14', '/auth/callback?state=x', $sentBack, ['status' => 302, 'to' => '/'], $since(null))[0],
+    $at($store, '203.0.113.14', '/wp-comments-post.php', $aForm, ['status' => 302, 'to' => '/', 'sent' => 'comment=x'], $since(null))[0],
+], ['plugin', 'plugin']);
+// Any other website in PHP can't say whose the page is that comes next: they would be sent back and forth.
+$store = $opened();
+$hunts($store, '203.0.113.15', $CHROME);
+check('where nobody can say whose the next page is, they are not sent there', array_map(static function (array $way) use ($at, $store): string {
+    return $at($store, '203.0.113.15', $way[0], $way[1], $way[2])[0];
+}, array_values($ways)), ['plugin', 'plugin', 'plugin']);
 // Whoever follows a list of pages that are gone is held for it, though they were signed in before.
 foreach (range(1, 45) as $page) {
-    $at($store, '203.0.113.11', "/list/page-$page-gone", $inWordPress('luis'), ['status' => 404, 'type' => 'text/html'], $since($clock - 1000));
+    $at($store, '203.0.113.11', "/list/page-$page-gone", ['sec-fetch-mode' => 'navigate', 'sec-fetch-dest' => 'document'] + $inWordPress('luis'), ['status' => 404, 'type' => 'text/html'], $since($clock - 1000));
 }
 check('nobody is let off for what was done with their own sign-in', [$at($store, '203.0.113.11', '/', $inWordPress('luis'), [], $since($clock - 1000))[0], $at($store, '203.0.113.11', '/', $inWordPress('eva'), [], $since($clock - 1000))[0]], ['plugin', 'website']);
 
@@ -522,6 +572,47 @@ $hunts($store, '203.0.113.31', $ahead);
 $elsewhere = ['sec-fetch-site' => 'cross-site', 'sec-fetch-mode' => 'navigate', 'sec-fetch-dest' => 'document'] + $CHROME;
 check('what a browser fetches ahead is held against nobody who looks at that page, nor when they come back from where they paid', [$at($store, '203.0.113.31', '/', $CHROME)[0], $at($store, '203.0.113.31', '/paid', $elsewhere)[0]], ['website', 'website']);
 check('it is kept from the website all the same', $at($store, '203.0.113.32', $CLIMBS[0], $ahead)[0], 'plugin');
+// The browser would show it to whoever follows that link. One that failed it does not keep, and asks once more then.
+$at($store, '203.0.113.32', $CLIMBS[1], $ahead);
+check('it is nothing that a browser would show', [$lately->do, $lately->status, in_array(['Cache-Control', 'no-store'], $lately->headers, true)], [Outcome::ANSWER, 503, true]);
+foreach ([['sec-fetch-dest' => 'image', 'sec-fetch-mode' => 'no-cors'] + $CHROME, ['sec-fetch-dest' => 'iframe'] + $CHROME] as $loads) {
+    $store = $opened();
+    $hunts($store, '203.0.113.34', $loads);
+    check('what somebody else put on the page takes no page away that is fetched ahead: ' . $loads['sec-fetch-dest'], $at($store, '203.0.113.34', '/', $ahead)[0], 'website');
+}
+
+// Of the people on a page hardly anybody may have a picture.
+$store = $opened();
+$signsIn($store, '203.0.113.36', $CHROME, 'mia', $drawn('mia'));
+$mia = ['cookie' => 'sid=' . $drawn('mia')] + $CHROME;
+$shows = ['sec-fetch-dest' => 'image', 'sec-fetch-mode' => 'no-cors'] + $mia;
+foreach (range(1, 60) as $person) {
+    $at($store, '203.0.113.36', '/api/avatars/' . strtr((string) (1000 + $person), '0123456789', 'abcdefghij'), $shows, ['status' => 404]);
+}
+check('those that are there are still shown', $at($store, '203.0.113.36', '/api/avatars/ben', $shows)[0], 'website');
+foreach (range(1, 60) as $place) {
+    $named = strtr((string) (1000 + $place), '0123456789', 'abcdefghij');
+    $at($store, '203.0.113.36', "/$named/" . ['old', 'new', 'test'][$place % 3] . "-$named", $shows, ['status' => 404]);
+}
+check('whoever tries sixty places is caught, though each is said to be a picture', $at($store, '203.0.113.36', '/api/avatars/ben', $shows)[0], 'plugin');
+
+// What somebody did in a browser is held against nobody else's program at that address, and what a program did against all of them.
+$store = $opened();
+$hunts($store, '203.0.113.37', $CHROME);
+check('beside somebody in a browser an app goes on', [$at($store, '203.0.113.37', '/', $CHROME)[0], $at($store, '203.0.113.37', '/api/orders', $APP)[0]], ['plugin', 'website']);
+$hunts($store, '203.0.113.37', $PYTHON);
+check('beside a program it does not', $at($store, '203.0.113.37', '/api/orders', $APP)[0], 'plugin');
+
+// Many a company still has Edge open its own pages with Internet Explorer.
+$store = $opened();
+$EXPLORER = ['user-agent' => 'Mozilla/5.0 (Windows NT 10.0; WOW64; Trident/7.0; rv:11.0) like Gecko', 'accept-language' => 'en'];
+$at($store, '203.0.113.38', $CLIMBS[0], $EXPLORER);
+$at($store, '203.0.113.38', $CLIMBS[1], $EXPLORER);
+$ofTwo = $at($store, '203.0.113.38', '/', $EXPLORER)[0];
+$at($store, '203.0.113.38', $CLIMBS[2], $EXPLORER);
+$ofThree = $at($store, '203.0.113.38', '/', $EXPLORER)[0];
+$clock += 3601;
+check('it is a person\'s: three are a lock, and that is over after an hour', [$ofTwo, $ofThree, $at($store, '203.0.113.38', '/', $EXPLORER)[0]], ['website', 'plugin', 'website']);
 
 // Nobody gets past that they are held by what they put behind an address.
 $store = $opened();

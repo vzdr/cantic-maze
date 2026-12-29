@@ -1,5 +1,35 @@
 # Changes
 
+## 0.15.1
+
+This one is about your own visitors. We went through everything that pages, phones and offices do by themselves, and fixed the places where the plugin got in their way. Please update, also if you don't use any of the new settings.
+
+**Fixed for everyone**
+
+- **Missing pictures.** This hit sites that show pictures only to people who are logged in. If about 15 people on a page had none yet, the pictures of the others vanished too, for an hour. That was so in older versions as well. In 0.15.0, pages that the browser had fetched ahead showed the login page instead.
+- **Lists that ask for many things.** Say a page asks for a certificate for each of 30 courses, and there are only a few. Whoever opened it could be logged out for an hour. Now such questions count as one.
+- **Logging in at an office where someone was locked out.** In many offices everyone has the same browser. With a password, only a few of the others could log in within an hour. Through Google, with the company's account or by a link, nobody could. Now they all can. On Cloudflare and in WordPress you don't have to do anything for it. On Node and Next.js, for logins without a password, [name the cookie](docs/settings.md#which-cookie-says-whos-logged-in) that says who's logged in. [What it can't do](docs/limits.md#who-it-can-hit-by-mistake)
+- **Staying logged in there.** On Cloudflare, colleagues could be logged out if your site renews the login with every answer. Laravel and Rails do that. Now they stay in.
+- **Videos and apps in the same office.** If someone was locked out in their browser, videos that need a login stopped in Safari for everyone there, for half an hour. So did other people's apps, and live connections (WebSockets) in Chrome. Now it only hits the browser that did it, and programs that go by its name.
+- **Internet Explorer mode in Edge, and older televisions.** One strange link was enough to be locked out, for a day. Now they're like any other browser: three things within ten minutes, for an hour.
+- **A login cookie with an ordinary name.** We mark an attacker's browser with a cookie of our own. On a few sites it can have the same name as your login cookie, such as `session`. There, colleagues of someone who was locked out could be logged out, too. Now we go by what's in it, not by its name.
+- **Cloudflare Access.** Whoever logs in there counts as logged in now, also if your site has no login of its own.
+- **On Cloudflare,** a tab that someone had left open could keep colleagues logged out while one of them was locked out.
+
+**Fixed for `CANTIC_DECOYS`**
+
+- **What your pages look for by themselves is yours.** Some apps ask for `/config.json` on every visit and do without it. In 0.15.0 they got a made-up file if it was on the list. Now they get your site's own answer, and it counts against nobody. That goes for offices whose proxy changes what browsers say, too. Your log tells you once if a page seems to ask for an address on your list. Scanners can say they're a page, too. So for names that no page loads, such as `/db.sql`, we don't believe it.
+- **Your own people come first.** If someone is logged in and your site has a page at such an address, they get it. Before, a site that sends every stranger to the login couldn't be asked, so its staff got a made-up page. If your site has nothing there, they see just that, and stay logged in.
+- **No made-up login page for people.** The first admin address on a list gets one. Someone with an old bookmark could have typed their real password into it. Now only programs get it, never a browser.
+- **Nobody waits for it.** In a new copy of your site, such a request waited for our server, up to a second and a half.
+
+**If you wrote your own Cloudflare Worker** around the plugin and take the login cookie off first, please read [what that does to people who are logged in](docs/cloudflare.md#if-your-own-worker-takes-things-off-a-request-first). A few lines fix it.
+
+**Our server**, for every version of the plugin
+
+- **Less noise in your own system.** You can pick how deep somebody has to get before it's told. Pick the hidden area, and you don't hear of every scanner that only asks for `/.env`. One switch sets it for all your websites. Every message also says how deep they are. [More](docs/your-own-system.md#how-deep-somebody-has-to-get)
+- Part of the fixes above works with older versions, too. `/config.json` isn't bait any more unless you put it on your list.
+
 ## 0.15.0
 
 Most of this comes from people who read our code, use it and wrote to us. Thank you.

@@ -1,6 +1,6 @@
 {
   "name": "@cantic/maze",
-  "version": "0.15.0",
+  "version": "0.15.1",
   "description": "Logs attackers out of your website without telling them. For Next.js, Express, Cloudflare Workers and any other Node server. Your visitors notice nothing.",
   "keywords": [
     "security",

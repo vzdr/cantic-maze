@@ -249,6 +249,20 @@ final class Scales
         return $beside >= self::BESIDE_EACH_OTHER;
     }
 
+    /** Of what a visitor was turned away at, the first address that is one of a kind with this one, or this one. */
+    private function firstOfItsKind(string $visitor, string $shape): string
+    {
+        $tally = $this->store->get("t-$visitor") ?? [];
+        foreach (['missing', 'missingPages', 'refused', 'rejected'] as $kind) {
+            foreach (array_keys($tally[$kind] ?? []) as $one) {
+                if (Signs::isOneOfAKind((string) $one, $shape)) {
+                    return (string) $one;
+                }
+            }
+        }
+        return $shape;
+    }
+
     /** @return string[] The addresses a visitor was given something at lately. */
     public function servedAt(string $visitor): array
     {
@@ -521,9 +535,11 @@ final class Scales
         $reads = in_array($asked['method'], self::LOOKS, true);
         $api = !$reads || Signs::isApi($path);
         [$shape, $number] = Signs::shapeOf($path);
-        // Fifty pictures that are not there are one address that has none.
-        $record = $asked['part'] ? '' : $number;
-        $address = $asked['part'] ? $shape : $path;
+        // Fifty pictures that are not there are one address that has none, also where each is called after somebody.
+        $isShown = $asked['isShown'] ?? false;
+        $shape = $isShown ? $this->firstOfItsKind($visitor, $shape) : $shape;
+        $record = $asked['part'] || $isShown ? '' : $number;
+        $address = $asked['part'] || $isShown ? $shape : $path;
         // Some websites answer a wrong sign-in with a page like any other, and say in another way what it was.
         $signingIn = isset($asked['signingIn']) || ($asked['method'] === 'POST' && Signs::isSignIn($path));
         $wrong = isset($asked['signingIn']) ? $asked['signingIn'] === 'wrong' : in_array($status, [400, 401, 403, 422, 429], true);

@@ -8,12 +8,14 @@ On your private page, open **Settings**, then **Alerts**, **Somewhere else** and
 
 1. Paste the address. It has to start with `https://`, and be open to the internet on the usual port, 443. An address with a port in it, such as `:8088`, doesn't work yet.
 2. Does it want a token? Paste it as `Bearer <your token>` behind `Authorization`, or type in the header it asks for. You can add up to ten headers.
-3. Tick **Tell it of everybody who is caught** if you want one message for each of them. You can switch that on and off later.
+3. Tick **Tell it of everybody who is caught** if you want one message for each of them. Too much noise? Most of them only ask for `/.env` and leave. So pick [how deep somebody has to get](#how-deep-somebody-has-to-get) first. You can change both later.
 4. Press **Connect**, then **Send a test**.
 
 Many websites? Open **All websites** and press **Hear of all of them in one place**. Every message says which website it's from.
 
 That saves the same for every website on that page, and replaces what each of them had. If you change one website afterwards, only that one changes. A website you add later isn't included, so save it there once more.
+
+To change only how deep somebody has to get, use **Whom your own system hears of** on the same page. That goes to every website that already writes to a system of yours, with nothing to paste again.
 
 We never show the address or a header's value again. To change one, press **Change** and paste both again. So nobody who gets hold of your page can have your token sent to themselves.
 
@@ -23,7 +25,7 @@ You don't get one for every request. Somebody who is caught may send thousands.
 
 | `event` | When |
 |---|---|
-| `caught` | Somebody was caught. Once for each visitor, the moment it happens. Only if you ticked it |
+| `caught` | Somebody was caught, or got as deep as you picked. Once for each visitor, the moment it happens. Only if you ticked it |
 | `caught-more` | More than 60 were caught within ten minutes. The others are counted in `count` |
 | `hunter` | Somebody worth looking at: an AI agent, someone who keeps at it, or someone in a browser who was locked out |
 | `hunters` | How many more of those there were, at most every six hours. The number is in `count` |
@@ -35,7 +37,18 @@ You don't get one for every request. Somebody who is caught may send thousands.
 | `week` | The week in a few sentences |
 | `test` | You pressed **Send a test** |
 
-`hunter` comes on top of `caught`. If you count attackers, count the different `visitor.id`s in `caught`.
+`hunter` comes on top of `caught`, however deep you picked. If you count attackers, count the different `visitor.id`s in `caught`.
+
+## How deep somebody has to get
+
+| `depth` | `layer` | What they did |
+|---|---|---|
+| 1 | Entrance | Touched bait such as `/.env`, or attacked your site. Most scanners stop here |
+| 2 | Hidden area | Followed the bait into the made-up company |
+| 3 | Stolen keys | Used a key they took from the bait |
+| 4 | The maze | Went on reading records that never end |
+
+Pick 2, and you hear of somebody the moment they open the hidden area. Whoever only asks for `/.env` is locked out all the same, and stands on your private page. If someone in a browser is locked out, you still get `hunter`: that could be one of your own people.
 
 ## What a message looks like
 
@@ -57,7 +70,9 @@ You don't get one for every request. Somebody who is caught may send thousands.
     "signs": ["bait"],
     "why": "Asked for /.env.",
     "requests": 1,
-    "firstSeen": "2026-12-27T14:03:22Z"
+    "firstSeen": "2026-12-27T14:03:22Z",
+    "depth": 1,
+    "layer": "Entrance"
   }
 }
 ```
@@ -82,6 +97,7 @@ About a visitor:
 | `path` | The address they asked for |
 | `signs`, `why` | What gave them away: a word for your code, and a sentence for you |
 | `requests`, `firstSeen` | How many of their requests we know of, and since when |
+| `depth`, `layer` | [How deep they are](#how-deep-somebody-has-to-get) by then, as a number and as a name |
 
 These messages have IP addresses in them. Whoever can read your logs can read those too.
 
