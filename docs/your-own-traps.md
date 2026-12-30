@@ -101,6 +101,21 @@ export default withMaze({
 
 Whoever learns that address can have others locked out with it. So pick one that nobody can guess, and mention it nowhere but in your bait.
 
+**Do people log in on your site?** Then say `"always"` only for those who haven't. With this, a link or a picture on some other page locks out nobody who's logged in:
+
+```js
+export default withMaze({
+    isAttacker: (request) => {
+        if (new URL(request.url).pathname !== "/status-a91f07c3") {
+            return false;
+        }
+        // Put the name of your own login cookie here.
+        const isLoggedIn = /(?:^|; )session=./.test(request.headers.get("cookie") ?? "");
+        return isLoggedIn ? true : "always";
+    },
+});
+```
+
 In PHP, in `config.php` beside the plugin:
 
 ```php

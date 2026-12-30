@@ -19,7 +19,9 @@ $root = dirname(__DIR__);
 $work = sys_get_temp_dir() . '/maze-http-' . bin2hex(random_bytes(4));
 mkdir($work);
 copy(__DIR__ . '/stories/website.php', "$work/index.php");
-$port = 47820;
+// Below 32768: Linux gives the ports from there on to whoever connects somewhere. Whoever knocks at one of those before the website is
+// up can be connected to themselves. They wait for a minute then, and the website does not get its port.
+$port = 17820;
 // PHP keeps the first few thousand letters before they go out, as its own recommended settings have it.
 $server = proc_open([PHP_BINARY, '-d', 'output_buffering=4096', '-S', "127.0.0.1:$port", "$work/index.php"], [['file', '/dev/null', 'r'], ['file', "$work/log", 'a'], ['file', "$work/log", 'a']], $pipes, $work, ['PLUGIN' => "$root/cantic-maze/standalone.php", 'CANTIC_FOLDER' => "$work/kept", 'CANTIC_TRUST_PROXY' => '1', 'PATH' => getenv('PATH')] + ($isAlone ? [] : ['PHP_CLI_SERVER_WORKERS' => $argv[1]]));
 register_shutdown_function(static function () use ($server) {

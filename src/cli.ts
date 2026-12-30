@@ -82,8 +82,8 @@ export interface Surroundings {
     git: Git;
     /** Runs a file in Node with a text given to it, in a folder, and gives what it says. Null where it ends in an error, or takes very long. */
     tool: (args: string[], text: string, cwd: string) => string | null;
-    /** Asks the person a question, or returns null when there is nobody to ask. */
-    ask: (question: string) => Promise<string | null>;
+    /** Asks the person a question, or returns null when there is nobody to ask. Where a time is given it is also null when nobody has begun to type by then. */
+    ask: (question: string, withinMs?: number) => Promise<string | null>;
     /** The person's own folder for this program: what is kept there is theirs, and in no website's code. "" where there is none that lasts, as in a container. */
     home: string;
     /** Opens an address in the person's browser, as far as there is one. */
@@ -125,6 +125,21 @@ interface Enrollment {
     ownerUrl: string;
     endpoint: string;
     package: string;
+    /** Whether there is somebody at the service who writes to whoever wants help. */
+    help?: boolean;
+}
+
+/** A website that was signed up just now, whose owner can leave an email address there (offerHelp). */
+interface Helped {
+    endpoint: string;
+    ownerUrl: string;
+}
+
+/** What is left to ask once everything is done. */
+interface AtTheEnd {
+    helps: Helped[];
+    /** Whether a website guards by itself from now on, and did not before (askToCount). */
+    isAloneNow: boolean;
 }
 
 interface Check {
@@ -233,7 +248,7 @@ export const USAGE = `Cantic Maze ${VERSION}
   ${RUN} <address> <address> ...
       set up one Cloudflare Worker in front of several websites
   ${RUN} alone
-      set it up without our server: only the lock, and nothing is ever sent to anybody
+      set it up without our server: only the lock, and your website never sends anything to anybody
   ${RUN} update
       bring a website that is already set up in this folder up to date
   ${RUN} check
@@ -625,6 +640,17 @@ const WITH_NAMES = "www.yoursite.com=cd_..., app.yoursite.com=cd_...";
 const OLDEST_NODE = 20;
 
 export async function main(argv: string[], around: Surroundings): Promise<number> {
+    const end: AtTheEnd = { helps: [], isAloneNow: false };
+    const code = await carryOut(argv, around, end);
+    await offerHelp(around, end.helps, code !== 0);
+    if (end.isAloneNow) {
+        await askToCount(around);
+    }
+    return code;
+}
+
+/** Does what somebody typed, and notes what is left to ask of them. */
+async function carryOut(argv: string[], around: Surroundings, end: AtTheEnd): Promise<number> {
     let options: Options;
     try {
         options = parse(argv);
@@ -680,7 +706,7 @@ export async function main(argv: string[], around: Surroundings): Promise<number
             throw new Error("Several addresses at once are for one Cloudflare Worker that stands in front of all those websites, and there is none in this folder. Set up one website at a time.");
         }
         if (isOther(found)) {
-            return await (options.command === "check" ? checkOther(options, around, dir, found) : options.command === "remove" ? removeOther(options, around, dir, found) : initOther(options, around, dir, found));
+            return await (options.command === "check" ? checkOther(options, around, dir, found) : options.command === "remove" ? removeOther(options, around, dir, found) : initOther(options, around, dir, found, end));
         }
         let project = found;
         if (options.command !== "check" && hasOldName(dir, project)) {
@@ -724,11 +750,11 @@ export async function main(argv: string[], around: Surroundings): Promise<number
         }
         // Whoever has one Worker in front of several websites means all of them, also where they only name the new one.
         if (options.others.length > 0 || (many.length > 1 && options.key === "" && !options.isAlone)) {
-            return await initMany(options, around, dir, project);
+            return await initMany(options, around, dir, project, end.helps);
         }
         // One that guards by itself goes on doing so until somebody signs it up.
         const isToGoOn = options.site === "" && options.key === "" && findKey(dir, project, around).number === ALONE;
-        return options.isAlone || isToGoOn ? await initAlone(options, around, dir, project) : await init(options, around, dir, project);
+        return options.isAlone || isToGoOn ? await initAlone(options, around, dir, project, end) : await init(options, around, dir, project, end.helps);
     } catch (error) {
         around.out(error instanceof RunsOnPhp ? error.how((options.endpoint || DEFAULT_ENDPOINT).replace(/\/+$/, ""), options.key) : `Stopped: ${(error as Error).message}`);
         return 1;
@@ -751,6 +777,8 @@ interface Work {
     left: string[];
     /** The website's number, to go into its code. It is empty where the website cannot get its key by itself, and has to be given it. */
     number: string;
+    /** The websites that were signed up on the way, and can be helped. */
+    helps: Helped[];
 }
 
 /** Stops before anything is done where a file could not be changed in the end: whoever is signed up by then would be so for nothing. */
@@ -869,7 +897,7 @@ async function whereItIs(typed: string, { around, tell }: Pick<Work, "around" | 
 }
 
 /** Signs a website up. Its private page is kept on this computer before anything else is done: the link is only told once, and whatever stops this from here on, it is not lost. */
-async function signUp(work: Pick<Work, "around" | "dir" | "tell"> & Pick<Kept, "isByHand" | "isOneOfMany">, endpoint: string, typed: string): Promise<{ enrolled: Enrollment; key: string; ownerUrl: string; endpoint: string; isKept: boolean }> {
+async function signUp(work: Pick<Work, "around" | "dir" | "tell" | "helps"> & Pick<Kept, "isByHand" | "isOneOfMany">, endpoint: string, typed: string): Promise<{ enrolled: Enrollment; key: string; ownerUrl: string; endpoint: string; isKept: boolean }> {
     const { around, dir } = work;
     const site = typed !== "" ? typed : await ownAddress((await around.ask("What is your website's address? ")) ?? "", around);
     if (site.trim() === "") {
@@ -882,8 +910,71 @@ async function signUp(work: Pick<Work, "around" | "dir" | "tell"> & Pick<Kept, "
     });
     const { siteKey: key, ownerUrl } = enrolled;
     const at = (enrolled.endpoint || endpoint).replace(/\/+$/, "");
+    if (enrolled.help === true) {
+        work.helps.push({ endpoint: at, ownerUrl });
+    }
     const about = { ...(work.isByHand === true ? { isByHand: true } : {}), ...(work.isOneOfMany === true ? { isOneOfMany: true } : {}), ...(at === DEFAULT_ENDPOINT ? {} : { endpoint: at }) };
     return { enrolled, key, ownerUrl, endpoint: at, isKept: keep(around, { site: enrolled.site, ownerUrl, key: markOf(key), siteKey: key, folder: dir, ...about }) };
+}
+
+/** So long a question at the end waits for a first key: an assistant with a terminal of its own, or somebody who has gone, is not held up by it for good. */
+const LAST_WAITS_MS = 60_000;
+
+/**
+ * The very last thing after a sign-up: whether they want to leave an email address, to be helped. Everything is done by then and nothing depends on it. Where nobody looks on it is not asked,
+ * Enter is a no, and what goes wrong with it is one line.
+ */
+async function offerHelp(around: Surroundings, helps: Helped[], isStuck: boolean): Promise<void> {
+    if (helps.length === 0 || !around.isWatched) {
+        return;
+    }
+    const [website, page] = helps.length === 1 ? ["this website", "private page"] : ["these websites", "private pages"];
+    around.out(`\nWant help ${isStuck ? "with this" : "if you get stuck"}? Leave your email address. We only write to you about ${website}, never a newsletter.`);
+    const question = "Email, or just Enter for no: ";
+    let typed = await around.ask(question, LAST_WAITS_MS);
+    if (typed !== null && typed.trim() !== "" && !/^\s*[^\s@]+@[^\s@]+\.[^\s@]+\s*$/.test(typed)) {
+        around.out("That does not look like an email address.");
+        typed = await around.ask(question, LAST_WAITS_MS);
+    }
+    if (typed === null) {
+        around.out(`You can still leave one on your ${page}.`);
+    }
+    const email = typed?.trim() ?? "";
+    if (email === "") {
+        return;
+    }
+    try {
+        for (const { endpoint, ownerUrl } of helps) {
+            const headers = { "content-type": "application/json", authorization: `Bearer ${ownerUrl.split("/").pop()}` };
+            await call(around.fetch, `${endpoint}/v1/help`, { method: "POST", headers, body: JSON.stringify({ email, now: isStuck }) });
+        }
+    } catch (error) {
+        around.out(`${(error as Error).message}\nYour address was not saved. You can write to us: team@cantic.ai`);
+        return;
+    }
+    around.out(`Thank you. ${isStuck ? "We will write to you" : `If ${helps.length === 1 ? "your website is" : "one of them is"} not connected by tomorrow, we will write to you`}. You can take the address back on your ${page}.`);
+}
+
+/** What is sent of somebody who runs it without our service, beside the version. The service knows no other word. */
+const RUNS_ALONE = "alone";
+
+/**
+ * The same for whoever runs it without our service, and is known to nobody: whether we may count them. Only a yes sends anything: the version and that word, this one time.
+ */
+async function askToCount(around: Surroundings): Promise<void> {
+    if (!around.isWatched) {
+        return;
+    }
+    around.out(`\nMay we count you? If you say yes, this installer sends us two words, once: "${VERSION}" and "${RUNS_ALONE}". Nothing about you or your website.`);
+    if (!/^\s*y(es)?\s*$/i.test((await around.ask("y for yes, or just Enter for no: ", LAST_WAITS_MS)) ?? "")) {
+        return;
+    }
+    try {
+        await call(around.fetch, `${DEFAULT_ENDPOINT}/v1/count`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ version: VERSION, runs: RUNS_ALONE }) });
+        around.out("Thank you.");
+    } catch {
+        around.out("That did not get through, so you are not counted. Nothing depends on it.");
+    }
 }
 
 /** Says where the owner watches. */
@@ -962,7 +1053,7 @@ const goneByHand = (): string[] => [
     "Only then stop it where you started it:\n       docker rm -f cantic-maze\n     or, without Docker:\n       sudo systemctl disable --now cantic-maze",
 ];
 
-async function initOther(options: Options, around: Surroundings, dir: string, other: Other): Promise<number> {
+async function initOther(options: Options, around: Surroundings, dir: string, other: Other, end: AtTheEnd): Promise<number> {
     const changes = changesIn(dir, options.dryRun);
     const tell = options.dryRun ? () => undefined : around.out;
     const run = runOther(around, options);
@@ -985,7 +1076,7 @@ async function initOther(options: Options, around: Surroundings, dir: string, ot
         throw new Error(`This website is not set up in this folder yet. Set it up first: ${run} ${EXAMPLE}`);
     }
     if (its === "" && key === "" && !options.dryRun) {
-        const signed = await signUp({ around, dir, tell, isByHand: !isPut }, endpoint, typed);
+        const signed = await signUp({ around, dir, tell, helps: end.helps, isByHand: !isPut }, endpoint, typed);
         ({ key, ownerUrl, endpoint, isKept } = signed);
         tell(`Signed up ${signed.enrolled.site}. No account needed.${number === "" ? "" : number === ALONE ? "\nIt guarded by itself until now." : `\nThis folder was set up for ${was || "another website"} until now.`}`);
     } else if (!options.dryRun && !isAlone) {
@@ -1042,6 +1133,7 @@ async function initOther(options: Options, around: Surroundings, dir: string, ot
     if (isAlone) {
         around.out(`\n${number === ALONE ? "It goes on guarding by itself, as before." : NOBODY_ELSE}\n${isPut ? `\nTo take it out again: ${run} remove\n` : ""}`);
         sayLeft(around, left);
+        end.isAloneNow = number !== ALONE;
         return 0;
     }
     sayPageOf(around, { ownerUrl, isKept, key, run });
@@ -1112,7 +1204,7 @@ function removeOther(options: Options, around: Surroundings, dir: string, other:
     return 0;
 }
 
-async function init(options: Options, around: Surroundings, dir: string, project: Project): Promise<number> {
+async function init(options: Options, around: Surroundings, dir: string, project: Project, helps: Helped[]): Promise<number> {
     let endpoint = (options.endpoint || DEFAULT_ENDPOINT).replace(/\/+$/, "");
     let key = options.key;
     let ownerUrl = "";
@@ -1122,7 +1214,7 @@ async function init(options: Options, around: Surroundings, dir: string, project
     if (options.package === "" && isNewer(has, VERSION)) {
         throw new Error(`Version ${has} of the plugin is here already, and this installer is older (${VERSION}). Run the newest one: ${RUN} update`);
     }
-    const work: Work = { options, around, dir, project, changes: changesIn(dir, options.dryRun), tell: options.dryRun ? () => undefined : around.out, left: [], number: "" };
+    const work: Work = { options, around, dir, project, changes: changesIn(dir, options.dryRun), tell: options.dryRun ? () => undefined : around.out, left: [], number: "", helps };
     const { tell } = work;
     tell(seenAs(work));
     const typed = await ownAddress(options.site, around);
@@ -1238,8 +1330,8 @@ function keysToPaste(entries: string[]): string {
     return `Give it all the keys. Cloudflare takes no more than 5 KB in one secret, so there are ${lines.length} of them. Run this in its folder:\n${each.join("\n     Then:\n")}`;
 }
 
-async function initMany(options: Options, around: Surroundings, dir: string, project: Project): Promise<number> {
-    const work: Work = { options, around, dir, project, changes: changesIn(dir, options.dryRun), tell: options.dryRun ? () => undefined : around.out, left: [], number: "" };
+async function initMany(options: Options, around: Surroundings, dir: string, project: Project, helps: Helped[]): Promise<number> {
+    const work: Work = { options, around, dir, project, changes: changesIn(dir, options.dryRun), tell: options.dryRun ? () => undefined : around.out, left: [], number: "", helps };
     const { tell, left } = work;
     const many = manyHere(around, dir);
     const before = kept(around).filter(({ folder, siteKey }) => folder === dir && siteKey !== undefined);
@@ -1282,7 +1374,7 @@ async function initMany(options: Options, around: Surroundings, dir: string, pro
                     tell(`${inShort(known.site)} was taken off the service in the meantime. It is signed up once more, and gets a new key and a new page.`);
                     forget(around, known);
                 }
-                const signed = await signUp({ around, dir, tell: () => undefined, isOneOfMany: true }, endpoint, at);
+                const signed = await signUp({ around, dir, tell: () => undefined, helps, isOneOfMany: true }, endpoint, at);
                 sites.push({ site: signed.enrolled.site, ownerUrl: signed.ownerUrl, siteKey: signed.key });
                 spec = options.package || (signed.endpoint === DEFAULT_ENDPOINT ? specAt(DEFAULT_ENDPOINT) : signed.enrolled.package) || spec;
                 endpoint = signed.endpoint;
@@ -1324,7 +1416,7 @@ async function initMany(options: Options, around: Surroundings, dir: string, pro
 /** What somebody is told who asks how a website is that has no private page. */
 const GUARDS_BY_ITSELF = "This website guards by itself. Nothing is sent to us, so there is nothing to ask us either. Who was locked out, and why, stands in your website's own log.";
 /** The same, right after it was set up. */
-const NOBODY_ELSE = "Nobody was signed up, and nothing is ever sent to us or to anybody else. So there is no made-up company, no private page and no alerts. Who was locked out, and why, stands in your website's own log.";
+const NOBODY_ELSE = "Nobody was signed up, and your website never sends anything to us or to anybody else. So there is no made-up company, no private page and no alerts. Who was locked out, and why, stands in your website's own log.";
 /** Where many copies of a website run, each has to know whom another locked out. */
 /** The same word with a text behind it that nobody can guess, for a website of which many copies run. It is made here, so that nobody has to think of one. */
 const withText = (): string => `alone:${randomBytes(16).toString("hex")}`;
@@ -1338,12 +1430,12 @@ const saysWhatIsInFront = (isNext = false): string =>
 const BY_THAT_TEXT = "By that text they know each other. Keep it to yourself, like a password: whoever has it gets past the plugin. The lock is still weaker there than on one server. With our service every copy knows at once.";
 
 /** Puts the plugin into a website's code where it is to guard by itself (keys.ts). Nobody is signed up, and the maze service is asked nothing. */
-async function initAlone(options: Options, around: Surroundings, dir: string, project: Project): Promise<number> {
+async function initAlone(options: Options, around: Surroundings, dir: string, project: Project, end: AtTheEnd): Promise<number> {
     const has = installedVersion(dir, PACKAGE);
     if (options.package === "" && isNewer(has, VERSION)) {
         throw new Error(`Version ${has} of the plugin is here already, and this installer is older (${VERSION}). Run the newest one: ${RUN} update`);
     }
-    const work: Work = { options, around, dir, project, changes: changesIn(dir, options.dryRun), tell: options.dryRun ? () => undefined : around.out, left: [], number: ALONE };
+    const work: Work = { options, around, dir, project, changes: changesIn(dir, options.dryRun), tell: options.dryRun ? () => undefined : around.out, left: [], number: ALONE, helps: [] };
     const { tell, left } = work;
     tell(seenAs(work));
     const before = findKey(dir, project, around);
@@ -1380,6 +1472,7 @@ async function initAlone(options: Options, around: Surroundings, dir: string, pr
     }
     around.out(`\n${isNew ? NOBODY_ELSE : "It goes on guarding by itself, as before."}\n\nTo take it all out again: ${runFrom(spec)} remove\n`);
     sayLeft(around, left);
+    end.isAloneNow = isNew;
     return 0;
 }
 
@@ -1406,7 +1499,7 @@ const hasOldName = (dir: string, project: Project): boolean => hasOldPackage(pro
  */
 async function giveNewName(options: Options, around: Surroundings, dir: string, project: Project): Promise<boolean> {
     const changes = changesIn(dir, options.dryRun);
-    const work: Work = { options, around, dir, project, changes, tell: options.dryRun ? () => undefined : around.out, left: [], number: "" };
+    const work: Work = { options, around, dir, project, changes, tell: options.dryRun ? () => undefined : around.out, left: [], number: "", helps: [] };
     const endpoint = (options.endpoint || findKey(dir, project, around).endpoint || DEFAULT_ENDPOINT).replace(/\/+$/, "");
     around.out(`The plugin is called ${PACKAGE} now, and was ${OLD_PACKAGE} before.`);
     if (options.command !== "remove" && (await putIn(work, endpoint, options.package || specAt(endpoint), installedVersion(dir, PACKAGE))) === null) {
@@ -2069,14 +2162,24 @@ if (isStarted(process.argv[1], import.meta.url) && isKeeping(process.argv.slice(
                 process.stdin.pause();
             }
         },
-        ask: async (question) => {
+        ask: async (question, withinMs) => {
             if (!process.stdin.isTTY) {
                 return null;
             }
             const prompt = createInterface({ input: process.stdin, output: process.stdout });
+            // It is closed by Ctrl+C as well. The question would then never be over.
+            const closed = new Promise<null>((resolve) => prompt.once("close", () => resolve(null)));
+            const timer = withinMs === undefined ? undefined : setTimeout(() => prompt.close(), withinMs);
+            // Whoever has begun to type is there, and is not hurried.
+            process.stdin.once("keypress", () => clearTimeout(timer));
             try {
-                return await prompt.question(question);
+                const typed = await Promise.race([prompt.question(question).catch(() => null), closed]);
+                if (typed === null) {
+                    process.stdout.write("\n");
+                }
+                return typed;
             } finally {
+                clearTimeout(timer);
                 prompt.close();
             }
         },

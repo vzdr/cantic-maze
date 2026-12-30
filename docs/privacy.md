@@ -14,12 +14,13 @@ This is everything our service is told:
 | Someone is inside the maze, where nothing is real | The whole request |
 | Your site gives customer data or a key to someone who isn't signed in | Which address it was, whether it was customer data or a key, and the first word of the tool's name, such as "curl". Not who asked, and not what your site answered |
 | One of your own servers asks for many visitors | A made-up name for that server. Nothing about the visitors |
+| You want help and leave your email address, in the installer or on your page | That address. You never have to. We only write to you about your site, and you can take it back on your page |
 
 Cookies and your visitors' logins are never sent.
 
 **Where it goes:** to servers in the United States. What an attacker did is deleted thirty days after we last saw them. If you have us [write to a system of your own](your-own-system.md), we also keep its address and the headers it wants, until you disconnect it. A copy from before an update of our server may stay for some weeks more. You can delete everything yourself, on your page.
 
-**Don't want any of that?** [Run it without our server](alone.md). Then nothing is ever sent.
+**Don't want any of that?** [Run it without our server](alone.md). Then your site never sends us anything.
 
 ## Check it yourself
 

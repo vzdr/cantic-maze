@@ -39,7 +39,7 @@ function around(cwd: string) {
     const lines: string[] = [];
     const calls: { url: string; body: unknown; isInstalled: boolean }[] = [];
     let keys = [KEY, OTHER_KEY];
-    const it: Surroundings & { lines: string[]; calls: typeof calls; text: () => string; answer: string | null; image: number } = {
+    const it: Surroundings & { lines: string[]; calls: typeof calls; text: () => string; answer: string | null; image: number; help?: boolean } = {
         cwd,
         lines,
         calls,
@@ -72,7 +72,7 @@ function around(cwd: string) {
             if (url.endsWith("/v1/sites")) {
                 const [siteKey = ""] = keys;
                 keys = keys.slice(1);
-                return Response.json({ site: `https://${String(body?.site).replace(/^https?:\/\//, "")}`, siteKey, ownerUrl: OWNER, endpoint: new URL(url).origin, package: "@cantic/maze" });
+                return Response.json({ site: `https://${String(body?.site).replace(/^https?:\/\//, "")}`, siteKey, ownerUrl: OWNER, endpoint: new URL(url).origin, package: "@cantic/maze", help: it.help });
             }
             return Response.json({ connected: false, finding: "The website is up, but the plugin did not answer.", entrances: 0, building: false, mode: "active" });
         }) as typeof fetch,
@@ -109,6 +109,18 @@ describe("what a folder is", () => {
 });
 
 describe("a website in another language that is made into a container", () => {
+    it("is asked for at the end whether its owner wants help, as any other is", async () => {
+        const it = Object.assign(around(folder(DJANGO)), { isWatched: true, help: true, answer: "jane@example.com" });
+        expect(await main(["shop.acme-store.com"], it)).toBe(0);
+        expect(it.calls.at(-1)).toEqual({ url: "/v1/help", body: { email: "jane@example.com", now: false }, isInstalled: false });
+        expect(it.text()).toMatch(/Want help if you get stuck\?[^\n]*\nThank you\. [^\n]*$/);
+        // One that guards by itself has nobody who could help, and is asked whether it may be counted.
+        const alone = Object.assign(around(folder(DJANGO)), { isWatched: true, help: true, answer: "y" });
+        expect(await main(["alone"], alone)).toBe(0);
+        expect(alone.calls).toEqual([{ url: "/v1/count", body: { version: VERSION, runs: "alone" }, isInstalled: false }]);
+        expect(alone.text()).toMatch(/May we count you\?[^\n]*\nThank you\.$/);
+    });
+
     it("is set up with one command: two lines in its Dockerfile, and a deployment", async () => {
         const dir = folder(DJANGO);
         const it = around(dir);
@@ -252,7 +264,7 @@ describe("a website in another language that is to guard by itself", () => {
         expect(alone).toContain('CMD ["/maze/cantic-maze", "cs_alone", "--", "gunicorn", "-b", "0.0.0.0:8000", "shop.wsgi"]');
         expect(it.calls).toEqual([]);
         const text = it.text();
-        expect(text).toContain("Nobody was signed up, and nothing is ever sent to us or to anybody else.");
+        expect(text).toContain("Nobody was signed up, and your website never sends anything to us or to anybody else.");
         expect(text).toMatch(/2 STEPS LEFT:\n  1\. Say what stands in front of your website\.[^]+CANTIC_TRUST_PROXY=1\n[^]+\n  2\. Deploy your website the way you always do\. It does nothing before that\.$/);
 
         const again = around(dir);

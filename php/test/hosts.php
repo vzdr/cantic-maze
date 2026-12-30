@@ -17,7 +17,9 @@ $copy = static function (string $from, string $to) use (&$copy): void {
         is_dir("$from/$entry") ? $copy("$from/$entry", "$to/$entry") : copy("$from/$entry", "$to/$entry");
     }
 };
-$port = 47840;
+// Below 32768: Linux gives the ports from there on to whoever connects somewhere. Whoever knocks at one of those before the website is
+// up can be connected to themselves. They wait for a minute then, and the website does not get its port.
+$port = 17840;
 /** A website of its own, with its own copy of the plugin. change is given its folder before it starts, and gives settings for PHP. */
 $website = static function (string $name, callable $change, array $environment = []) use ($work, $plugin, $copy, &$port): array {
     $at = "$work/$name";
@@ -94,6 +96,12 @@ foreach (['a file that is missing' => 'unlink', 'one that was cut short' => stat
         $got = $ask('198.51.100.7', '/');
         $check("$what: lib/$part.php, and the website goes on", $isPage($got), $got);
     }
+    [$ask] = $website('start-' . (is_string($break) ? 'missing' : 'short'), static function (string $at) use ($break): array {
+        $break("$at/cantic-maze/start.php");
+        return [];
+    });
+    $got = $ask('198.51.100.7', '/');
+    $check("$what: start.php, and the website goes on", $isPage($got), $got);
 }
 
 // Wherever it was cut: in a word, in a comment, in the middle of a class.

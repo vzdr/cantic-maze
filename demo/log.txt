@@ -1,4 +1,4 @@
-Every request of npm run compare, and every answer, on Node. Version 0.15.1, 2026-12-29.
+Every request of npm run compare, and every answer, on Node. Version 0.15.2, 2026-12-30.
 
 demo/compare.mjs wrote this file. "without" is the shop as it is, and "with" the same shop with the plugin.
 Both were asked the same, one after the other. Long answers are cut. All names in them are made up.
@@ -344,11 +344,11 @@ The same, after the owner pressed "Shut it"
    7. GET /.well-known/cantic-decoy-check-c6282f4ac9772d8f
       as:      the service, from 192.0.2.9
       without: 200 cantic-maze: no key
-      with:    200 c6282f4ac9772d8f7644b06246a555895d8e6edece443695fa682c0fcf9b5f0a
+      with:    401 {"error":"Sign in first."}
    8. GET /.well-known/cantic-decoy-check-c6282f4ac9772d8f
       as:      the service, from 192.0.2.9
       without: 200 cantic-maze: no key
-      with:    401 {"error":"Sign in first."}
+      with:    (not asked)
    9. GET /.well-known/cantic-decoy-check-c6282f4ac9772d8f
       as:      the service, from 192.0.2.9
       without: 200 cantic-maze: no key

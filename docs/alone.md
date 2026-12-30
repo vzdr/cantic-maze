@@ -9,11 +9,13 @@ npx @cantic/maze@latest alone
 
 Then deploy as always. You get the lock and nothing else. The plugin never contacts us or anyone else. Nobody is signed up, and there's no key.
 
+At the end the installer asks once whether we may count you. If you say yes, it sends the version and the word "alone", once. If you just press Enter, it sends nothing.
+
 With Docker, in front of any app:
 
 ```yaml
 maze:
-  image: ghcr.io/vzdr/cantic-maze:0.15.1
+  image: ghcr.io/vzdr/cantic-maze:0.15.2
   command: cs_alone web:8000
   ports:
     - "80:8080"

@@ -230,7 +230,7 @@ final class Who
 
 final class Maze
 {
-    public const VERSION = '0.15.1';
+    public const VERSION = '0.15.2';
     public const ENDPOINT = 'https://maze.cantic.ai';
 
     /** How long a visitor is held after the last sign it showed. */

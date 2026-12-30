@@ -235,7 +235,7 @@ import { type Asking, busy, createView, dropped, isBetween, isFixed, isTheWebsit
 import { createScales, ROAMING, ROAMING_IN_A_BROWSER } from "./weigh.js";
 import { createWorth, type Passing } from "./worth.js";
 
-export const VERSION = "0.15.1";
+export const VERSION = "0.15.2";
 export const DEFAULT_ENDPOINT = "https://maze.cantic.ai";
 /** The maze service's address as it was set, or ours. */
 export const endpointFrom = (set: string | undefined): string => (unquoted(set) || DEFAULT_ENDPOINT).replace(/(?<!\/)\/+$/, "");

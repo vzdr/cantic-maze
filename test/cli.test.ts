@@ -73,6 +73,9 @@ interface Fake extends Surroundings {
     enrollStatus: number;
     /** What the service says websites should install; left out by a service that does not say. */
     servicePackage: string | undefined;
+    /** Whether there is somebody at the service who writes to whoever wants help, and what it says to an address that is left. */
+    help?: boolean;
+    helpAnswer: () => Response;
     /** Where the website sends whoever asks for it, if it does. */
     leadsTo?: string;
     /** What the public registry says when it is asked for this version. */
@@ -102,6 +105,7 @@ function surroundings(cwd: string, endpoint = DEFAULT_ENDPOINT): Fake {
         answer: null,
         enrollStatus: 200,
         servicePackage: copyAt(endpoint),
+        helpAnswer: () => Response.json({ open: true }),
         registry: () => Response.json({ version: VERSION }),
         out: (line) => void fake.lines.push(line),
         ask: async () => fake.answer,
@@ -126,7 +130,10 @@ function surroundings(cwd: string, endpoint = DEFAULT_ENDPOINT): Fake {
                 if (fake.enrollStatus !== 200) {
                     return Response.json({ error: "Too many websites were added from your address. Try again in an hour." }, { status: fake.enrollStatus });
                 }
-                return Response.json({ site: "https://shop.acme-store.com", siteKey: KEY, ownerUrl: OWNER, endpoint, package: fake.servicePackage });
+                return Response.json({ site: "https://shop.acme-store.com", siteKey: KEY, ownerUrl: OWNER, endpoint, package: fake.servicePackage, help: fake.help });
+            }
+            if (url.endsWith("/v1/help")) {
+                return fake.helpAnswer();
             }
             const scripted = fake.checks.shift();
             if (scripted) {
@@ -2876,6 +2883,167 @@ describe("somebody who does this for the first time", () => {
     });
 });
 
+describe("the question at the end, whether they want help", () => {
+    const next = { "package.json": pkg({ next: "16.0.0" }), "app/layout.tsx": LAYOUT };
+    const ASKS = "Email, or just Enter for no: ";
+    /** Somebody at a terminal, who answers each question at the end with the next of these. */
+    function person(answers: (string | null)[], dir = project(next)) {
+        const around = surroundings(dir);
+        const asked: { question: string; withinMs?: number; after: string }[] = [];
+        Object.assign(around, { isWatched: true, help: true });
+        around.ask = async (question, withinMs) => {
+            asked.push({ question, withinMs, after: around.lines.at(-1) ?? "" });
+            return answers.shift() ?? null;
+        };
+        const left = () => around.calls.filter(({ url }) => url.endsWith("/v1/help"));
+        return { around, asked, left, said: () => around.lines.join("\n") };
+    }
+
+    it("comes last of all, and sends the address with what opens the website's own page", async () => {
+        const { around, asked, left } = person([" jane@example.com "]);
+        expect(await main(["shop.acme-store.com"], around)).toBe(0);
+        expect(asked).toEqual([{ question: ASKS, withinMs: 60_000, after: "\nWant help if you get stuck? Leave your email address. We only write to you about this website, never a newsletter." }]);
+        const before = around.lines.slice(0, -2);
+        expect(before.at(-1), "what is left to do stands right above it").toMatch(/^ {2}1\. Deploy your website the way you always do\./);
+        expect(left()).toEqual([{ url: `${DEFAULT_ENDPOINT}/v1/help`, method: "POST", auth: `Bearer ${OWNER.split("/").pop()}`, body: { email: "jane@example.com", now: false }, isInstalled: false }]);
+        expect(around.lines.at(-1)).toBe("Thank you. If your website is not connected by tomorrow, we will write to you. You can take the address back on your private page.");
+    });
+
+    it("takes Enter for a no, and somebody who is not there for one as well", async () => {
+        for (const answer of ["", "   "]) {
+            const { around, asked, left } = person([answer]);
+            expect(await main(["shop.acme-store.com"], around)).toBe(0);
+            expect(asked).toHaveLength(1);
+            expect(left()).toEqual([]);
+            expect(around.lines.at(-1)).toContain("Want help if you get stuck?");
+        }
+        const { around, left } = person([null]);
+        expect(await main(["shop.acme-store.com"], around)).toBe(0);
+        expect(left()).toEqual([]);
+        expect(around.lines.at(-1)).toBe("You can still leave one on your private page.");
+    });
+
+    it("is not asked where nobody looks on, nobody would answer, or nobody was signed up", async () => {
+        const script = person(["jane@example.com"]);
+        script.around.isWatched = false;
+        const noOne = person(["jane@example.com"]);
+        noOne.around.help = undefined;
+        const dry = person(["jane@example.com"]);
+        const dir = project(next);
+        await main(["shop.acme-store.com"], surroundings(dir));
+        const again = person(["jane@example.com"], dir);
+        const refused = person(["jane@example.com"]);
+        refused.around.enrollStatus = 429;
+        for (const [who, line, code] of [
+            [script, ["shop.acme-store.com"], 0],
+            [noOne, ["shop.acme-store.com"], 0],
+            [dry, ["shop.acme-store.com", "--dry-run"], 0],
+            [again, ["update"], 0],
+            [again, ["check"], 2],
+            [again, ["remove"], 0],
+            [refused, ["shop.acme-store.com"], 1],
+        ] as const) {
+            expect(await main([...line], who.around), line.join(" ")).toBe(code);
+            expect(who.asked, line.join(" ")).toEqual([]);
+            expect(who.left(), line.join(" ")).toEqual([]);
+        }
+        // Whoever runs it without our service is asked something else, and an address typed there goes nowhere.
+        const alone = person(["jane@example.com"]);
+        expect(await main(["alone"], alone.around)).toBe(0);
+        expect(alone.asked.map(({ question }) => question)).toEqual(["y for yes, or just Enter for no: "]);
+        expect(alone.around.calls).toEqual([]);
+    });
+
+    it("asks once more where that was no address, and then lets it be", async () => {
+        const second = person(["jane", "jane@example.com"]);
+        expect(await main(["shop.acme-store.com"], second.around)).toBe(0);
+        expect(second.said()).toContain("That does not look like an email address.");
+        expect(second.left().map(({ body }) => body)).toEqual([{ email: "jane@example.com", now: false }]);
+        const gone = person(["jane", null]);
+        expect(await main(["shop.acme-store.com"], gone.around)).toBe(0);
+        expect(gone.asked).toHaveLength(2);
+        expect(gone.left()).toEqual([]);
+    });
+
+    it("says it where the address could not be saved, and nothing else has changed by that", async () => {
+        for (const answer of [() => Response.json({ error: "Nobody would read that here at the moment." }, { status: 409 }), () => Promise.reject(new TypeError("fetch failed")) as never]) {
+            const { around, said } = person(["jane@example.com"]);
+            around.helpAnswer = answer;
+            expect(await main(["shop.acme-store.com"], around)).toBe(0);
+            expect(said()).toMatch(/(Nobody would read that here at the moment\.|could not be reached\. Try again in a while\.)\nYour address was not saved\. You can write to us: team@cantic\.ai$/);
+            expect(said()).not.toContain("Thank you");
+        }
+    });
+
+    it("says that they are stuck where the installer stopped after the sign-up", async () => {
+        const { around, asked, left, said } = person(["jane@example.com"]);
+        around.installWorks = false;
+        expect(await main(["shop.acme-store.com"], around)).toBe(1);
+        expect(asked.map(({ after }) => after)).toEqual(["\nWant help with this? Leave your email address. We only write to you about this website, never a newsletter."]);
+        expect(left().map(({ body }) => body)).toEqual([{ email: "jane@example.com", now: true }]);
+        expect(said()).toMatch(/Thank you\. We will write to you\. You can take the address back on your private page\.$/);
+    });
+});
+
+describe("the question at the end, whether we may count them", () => {
+    const files = { "package.json": pkg({ express: "5.1.0" }), "server.js": 'const express = require("express");\nconst app = express();\napp.listen(3000);\n' };
+    function person(answer: string | null, dir = project(files)) {
+        const around = surroundings(dir);
+        const asked: [string, number | undefined][] = [];
+        Object.assign(around, { isWatched: true });
+        around.ask = async (question, withinMs) => (asked.push([question, withinMs]), answer);
+        return { around, asked, dir };
+    }
+
+    it("is for whoever runs it without our service, and sends two words after a yes", async () => {
+        for (const answer of ["y", " Yes "]) {
+            const { around, asked } = person(answer);
+            expect(await main(["alone"], around)).toBe(0);
+            expect(asked).toEqual([["y for yes, or just Enter for no: ", 60_000]]);
+            expect(around.lines.at(-2)).toBe(`\nMay we count you? If you say yes, this installer sends us two words, once: "${VERSION}" and "alone". Nothing about you or your website.`);
+            expect(around.lines.at(-1)).toBe("Thank you.");
+            expect(around.calls).toEqual([{ url: `${DEFAULT_ENDPOINT}/v1/count`, method: "POST", auth: null, body: { version: VERSION, runs: "alone" }, isInstalled: false }]);
+        }
+    });
+
+    it("sends nothing at all without one", async () => {
+        for (const answer of ["", "n", "no", "maybe", "yesterday", null]) {
+            const { around, asked } = person(answer);
+            expect(await main(["alone"], around)).toBe(0);
+            expect(asked).toHaveLength(1);
+            expect(around.calls, String(answer)).toEqual([]);
+        }
+    });
+
+    it("is not asked again, nor where nobody looks on or nothing was set up", async () => {
+        const first = person("y");
+        await main(["alone"], first.around);
+        const again = person("y", first.dir);
+        const dry = person("y");
+        const script = person("y");
+        script.around.isWatched = false;
+        const signedUp = person("y");
+        for (const [who, line] of [
+            [again, ["alone"]],
+            [again, ["update"]],
+            [dry, ["alone", "--dry-run"]],
+            [script, ["alone"]],
+            [signedUp, ["shop.acme-store.com"]],
+        ] as const) {
+            expect(await main([...line], who.around), line.join(" ")).toBe(0);
+            expect(who.asked, line.join(" ")).toEqual([]);
+            expect(who.around.calls.filter(({ url }) => url.endsWith("/v1/count"))).toEqual([]);
+        }
+    });
+
+    it("is no trouble where it does not get through", async () => {
+        const { around } = person("y");
+        around.fetch = (async () => Promise.reject(new TypeError("fetch failed"))) as typeof fetch;
+        expect(await main(["alone"], around)).toBe(0);
+        expect(around.lines.at(-1)).toBe("That did not get through, so you are not counted. Nothing depends on it.");
+    });
+});
+
 describe("a key in somebody's settings", () => {
     const wired = { "package.json": pkg({ next: "16.0.0", "@cantic/maze": "0.9.9" }), "app/layout.tsx": LAYOUT };
     const BEFORE = "cd_fedcba9876543210";
@@ -2972,7 +3140,7 @@ describe("a website where the plugin is to guard by itself", () => {
         expect(file(dir, "server.js")).toContain("app.use(mazeNode());");
         expect([around.calls, around.opened, fs.existsSync(path.join(dir, ".env")), fs.existsSync(around.home)]).toEqual([[], [], false, false]);
         const said = around.lines.join("\n");
-        expect(said).toContain("Nobody was signed up, and nothing is ever sent to us or to anybody else.");
+        expect(said).toContain("Nobody was signed up, and your website never sends anything to us or to anybody else.");
         expect(said).toContain("stands in your website's own log");
         expect(said).toContain("CANTIC_TRUST_PROXY=1");
         expect(said).not.toMatch(/Signed up|private page says|key/);
@@ -3460,6 +3628,34 @@ describe("one Cloudflare Worker in front of several websites", () => {
         around.lines.length = 0;
         expect(await main(["one-more.example"], around)).toBe(1);
         expect(said()).toContain("One Worker takes the keys of 250 websites at the most.");
+    });
+
+    it("asks once whether they want help, for all those that are new", async () => {
+        const { around, said } = worker();
+        const theirs = around.fetch;
+        const left: [string, unknown][] = [];
+        around.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+            if (String(input).endsWith("/v1/help")) {
+                left.push([new Headers(init?.headers).get("authorization") ?? "", JSON.parse(String(init?.body))]);
+                return Response.json({ open: true });
+            }
+            const answer = await theirs(input, init);
+            return String(input).endsWith("/v1/sites") ? Response.json({ ...((await answer.json()) as object), help: true }) : answer;
+        }) as typeof fetch;
+        await main([ANA], around);
+        Object.assign(around, { isWatched: true });
+        const asked: string[] = [];
+        around.ask = async (question) => (asked.push(question), "jane@example.com");
+        around.lines.length = 0;
+        expect(await main([ANA, BEN, UAT], around)).toBe(0);
+        expect(asked).toHaveLength(1);
+        const body = { email: "jane@example.com", now: false };
+        expect(left).toEqual([
+            ["Bearer co_shopbenexample", body],
+            ["Bearer co_uatbenexample", body],
+        ]);
+        expect(said()).toContain("We only write to you about these websites, never a newsletter.");
+        expect(said()).toMatch(/If one of them is not connected by tomorrow, we will write to you\. You can take the address back on your private pages\.$/);
     });
 
     it("keeps the keys there are when one more website is added, and says of each how it is", async () => {

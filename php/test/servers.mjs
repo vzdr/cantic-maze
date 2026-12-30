@@ -137,6 +137,8 @@ async function play(name, port) {
         const due = () => docker("exec", php, "sh", "-c", "rm -f /tmp/kept/pack.php /tmp/kept/refreshing.php");
         // Beside nginx it is asked for once the visitor is gone, which keeps one process busy for a while. Once is enough to see it.
         const dueAgain = () => fpm || due();
+        // What the twelve from before still keep busy is over by then: the first click would wait for a process to be free, on a small machine for a second.
+        await pause(2500);
         due();
         const clicks = [];
         let cookie = "";

@@ -176,6 +176,8 @@ The plugin reads each request inside your Worker, and sends us [nothing about a 
 
 **Put a code in its place, and that's over.** It has to be different for each login, and nobody can turn it back into the login. Your website still has to get the real one, so put it back on the way there. And tell the plugin which cookie it is, with `CANTIC_LOGIN_COOKIE=session`.
 
+**Does your website make that code itself, in a cookie of its own?** Then a login may only work together with its code. Otherwise whoever stole it leaves the code out, and is back in. On the day you switch that on, everybody has to log in once more, because they have no code yet. And every new login gets a new code, even if the browser still has an old one. That's how the login's real owner gets back in.
+
 Open your site in a private window first, and look at that cookie. If there's something in it already, that's what goes into `NOBODY`.
 
 ```js
@@ -234,7 +236,15 @@ export default {
 
 Whoever is caught stays logged out then, in any browser and on any network. Colleagues with the same browser stay logged in.
 
-**Does your Worker call `createMaze` itself?** Then set `kind: "cloudflare"` and `answers: true`, and call `answered()` after each answer of your site, as our own Worker does. Without them the plugin can't tell colleagues apart, code or no code.
+**Does your Worker call `createMaze` itself?** Then set `kind: "cloudflare"` and `answers: true`, and call `answered()` after each answer of your site, as our own Worker does. Without them the plugin can't tell colleagues apart, code or no code. Two more things matter there:
+
+- **Tell it where your site sends people, too.** Many sites answer a wrong password by sending you back to the form. If the plugin only hears the status, it doesn't notice a program that tries one password after another. None of this leaves your Worker:
+
+  ```js
+  await maze.answered(copy, context, answer.status, [], false, answer.headers.get("content-type") ?? "", answer.headers.get("location") ?? "");
+  ```
+
+- **Pass on what `handle()` returns as it is.** There can be a cookie of ours in it. By that, a browser that's locked out is known again on another network. If you want no `Set-Cookie` of your site's in there, take it off in `outside`. That's where your site is asked what it shows a stranger.
 
 **Copy a request with `new Request(request.clone(), { headers })`.** If you read all of it first, with `arrayBuffer()`, a large upload takes several times its size in memory. A Worker has little of that.
 

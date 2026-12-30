@@ -39,6 +39,8 @@ You don't get one for every request. Somebody who is caught may send thousands.
 
 `hunter` comes on top of `caught`, however deep you picked. If you count attackers, count the different `visitor.id`s in `caught`.
 
+**Want an alarm for single events only?** Leave out every message with `"summary": true`. If you ticked **Tell it of everybody who is caught**, you don't miss anyone in a browser that way: each one who's locked out comes as a `hunter`. What's only counted in `hunters` are programs that didn't get as deep as you picked.
+
 ## How deep somebody has to get
 
 | `depth` | `layer` | What they did |
@@ -56,6 +58,7 @@ Pick 2, and you hear of somebody the moment they open the hidden area. Whoever o
 {
   "id": "03f106c4ccbf59f99b622e65",
   "event": "caught",
+  "summary": false,
   "website": "www.yoursite.com",
   "text": "A program was caught on www.yoursite.com, from 198.51.100.23. It asked for /.env. It is shut out now, and has not been told. There is nothing you need to do.",
   "at": "2026-12-27T14:03:22Z",
@@ -80,6 +83,7 @@ Pick 2, and you hear of somebody the moment they open the hidden area. Whoever o
 | Field | What it is |
 |---|---|
 | `id` | The same each time a message is sent again. Use it to drop duplicates |
+| `summary` | `true` in `caught-more`, `hunters` and `week`, which only sum things up. `false` in all others |
 | `website` | Which of your websites |
 | `text` | The same in words, for a person |
 | `at`, `timestamp` | When it happened: as text, and in milliseconds since 1970 |
@@ -164,6 +168,8 @@ By Amazon's guide, CloudWatch takes these messages as they are, with nothing in 
    ```
 
 4. Behind `Authorization`, type `Bearer`, a space, and the secret.
+
+For an alarm that leaves the summaries out, use this filter pattern: `{ $.summary IS FALSE }`.
 
 Amazon's key runs out on the day you chose there. Your private page says so then. More in [Amazon's own guide](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CWL_HTTP_Endpoints_StructuredJSON.html).
 

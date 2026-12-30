@@ -4,7 +4,7 @@ Tags: security, honeypot, firewall, login, bots
 Requires at least: 5.8
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.15.1
+Stable tag: 0.15.2
 License: Apache-2.0
 License URI: https://www.apache.org/licenses/LICENSE-2.0
 
@@ -114,6 +114,10 @@ Yes. Name addresses that nobody needs in wp-config.php: `define('CANTIC_TRIPWIRE
 Yes, in the settings.
 
 == Changelog ==
+
+= 0.15.2 =
+* For websites in PHP that are not WordPress: on PHP 7.0 and older the plugin took the whole website down. Now the website goes on without the plugin, and its log says why.
+* With the maze on, you can leave an email address on your private page if you are stuck. One of us then writes to you.
 
 = 0.15.1 =
 * In many offices everybody has the same browser. If one of them was locked out, the others couldn't log in there through Google, with their company's account or by a link, until the hour was over. With a password only three could. In WordPress they all can now. On other websites in PHP they all can with a password.

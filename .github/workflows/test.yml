@@ -43,6 +43,9 @@ jobs:
       - run: docker run --rm -v "$PWD/php":/p php:${{ matrix.php }}-cli php /p/test/hosts.php
   servers:
     runs-on: ubuntu-latest
+    env:
+      # Below the ports that Linux gives to whoever connects somewhere.
+      TEST_PORTS: 17800
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -51,6 +54,8 @@ jobs:
       - run: sh php/copy-in.sh
       - name: Apache with PHP in it, and nginx with PHP beside it
         run: node php/test/servers.mjs
+      - name: A website on a PHP that is too old for it goes on without it
+        run: node php/test/old.mjs
   launcher:
     runs-on: ubuntu-latest
     steps:

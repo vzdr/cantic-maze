@@ -5,6 +5,7 @@ import * as fs from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { withMaze } from "../src/cloudflare.js";
+import { createMaze, type MazeContext } from "../src/core.js";
 import { ENDPOINT, fakeMaze, OTHER_TRICKS, pack, SITE_KEY, visit } from "./helpers.js";
 
 type Worker = ReturnType<typeof withMaze>;
@@ -72,4 +73,107 @@ it("cloudflare.md, a code in the place of the login", async () => {
     // What one script does with what everybody has who is not logged in costs nobody their order.
     await ask("192.0.2.66", { "user-agent": "python-requests/2.32", ...as(NOBODY) }, OTHER_TRICKS[0]);
     expect(await ask(HOME, { ...SAFARI, ...as(NOBODY), "content-type": "text/plain" }, "/order", "one lamp")).toBe("a guest one lamp");
+});
+
+/** The website of the examples: it knows Ana and Luis by their session, sends everybody else from their account to where one logs in, and whoever types a wrong password back to there. */
+function shopFor(maze: ReturnType<typeof fakeMaze>) {
+    const sessions = new Map([[ANA, "ana"], [LUIS, "luis"]]);
+    return async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        const { hostname, pathname } = new URL(request.url);
+        if (hostname !== "shop.acme-store.com") {
+            return maze.fetch(input, init);
+        }
+        const who = sessions.get(/(?:^|; )session=([^;]*)/.exec(request.headers.get("cookie") ?? "")?.[1] ?? "");
+        if ((pathname === "/account" && who === undefined) || (pathname === "/login" && request.method === "POST")) {
+            return new Response(null, { status: 302, headers: { location: pathname === "/login" ? "/login?wrong=1" : "/login" } });
+        }
+        return new Response(who ?? "a guest", { status: pathname.startsWith("/status-") ? 404 : 200, headers: { "content-type": "text/html", ...(who === undefined ? { "set-cookie": "guest=0a1b2c3d4e5f6a7b8c9d0e1f; Path=/" } : {}) } });
+    };
+}
+const inEnv = { CANTIC_SITE_KEY: SITE_KEY, CANTIC_ENDPOINT: ENDPOINT };
+
+it("your-own-traps.md, always for whoever isn't logged in", async () => {
+    const TRAP = "/status-a91f07c3";
+    const FROM_ELSEWHERE = { "sec-fetch-site": "cross-site" };
+    const PICTURE = { ...FROM_ELSEWHERE, "sec-fetch-mode": "no-cors", "sec-fetch-dest": "image" };
+    for (const [words, isForAll] of [["isLoggedIn ? true", false], ['"/status-a91f07c3" ? "always" : false', true]] as const) {
+        const maze = fakeMaze(pack({ doors: { knows: true }, logins: [], takes: ["shown", "certain", "also"] }));
+        maze.mazeResponse = () => Response.json({ pass: true });
+        vi.stubGlobal("fetch", shopFor(maze));
+        const worker = workerIn("your-own-traps.md", words, ["export default", "export default"]);
+        const ask = async (from: string, path: string, headers: Record<string, string>) => {
+            const later: Promise<unknown>[] = [];
+            const answer = await worker.fetch(visit(path, { ...headers, "cf-connecting-ip": from }), { ...inEnv, CANTIC_LOGIN_COOKIE: "session" }, { waitUntil: (task) => void later.push(task) });
+            const text = await answer.text();
+            await Promise.all(later);
+            return text;
+        };
+        const ana = { ...SAFARI, cookie: `session=${ANA}` };
+        expect(await ask(HOME, "/account", ana)).toBe("ana");
+        // A picture on somebody else's page: her browser sends no login along with that.
+        await ask(HOME, TRAP, { ...SAFARI, ...PICTURE });
+        expect(await ask(HOME, "/account", ana), "a picture").toBe("ana");
+        // A link there that she opens: with that it does.
+        await ask(HOME, TRAP, { ...ana, ...FROM_ELSEWHERE });
+        expect(await ask(HOME, "/account", ana), "a link").toBe(isForAll ? "" : "ana");
+        // Whoever comes from nowhere is caught with a login as well.
+        const luis = { ...CHROME, cookie: `session=${LUIS}` };
+        await ask(OFFICE, TRAP, { ...luis, "sec-fetch-site": "none" });
+        expect(await ask(OFFICE, "/account", luis)).toBe("");
+        // And a script that says it was sent there, and shows no login, is out from then on.
+        const script = { ...CHROME, "accept-language": "en-US,en;q=0.9" };
+        await ask("192.0.2.66", TRAP, { ...script, ...FROM_ELSEWHERE });
+        expect(await ask("192.0.2.66", "/account", { ...script, cookie: `session=${LUIS}` })).toBe("");
+        vi.unstubAllGlobals();
+    }
+});
+
+it("cloudflare.md, what a Worker written by hand has to tell and to pass on", async () => {
+    const page = fs.readFileSync(new URL("../docs/cloudflare.md", import.meta.url), "utf8");
+    const line = /await maze\.answered\(.*\);/.exec(page)?.[0] ?? "";
+    expect(line).toContain("location");
+    const AsyncFunction = Object.getPrototypeOf(async () => undefined).constructor as new (...names: string[]) => (...given: unknown[]) => Promise<void>;
+    for (const [tells, isNoticed] of [[new AsyncFunction("maze", "copy", "context", "answer", line), true], [new AsyncFunction("maze", "copy", "context", "answer", "await maze.answered(copy, context, answer.status);"), false]] as const) {
+        const service = fakeMaze(pack({ doors: { knows: true }, logins: [], takes: ["shown", "certain", "also"] }));
+        service.mazeResponse = () => Response.json({ pass: true });
+        const website = shopFor(service);
+        const maze = createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: service.fetch, kind: "cloudflare", warn: vi.fn() });
+        const ask = async (from: string, path: string, headers: Record<string, string>, body?: string) => {
+            const later: Promise<unknown>[] = [];
+            const copy = visit(path, headers, body === undefined ? "GET" : "POST", body);
+            const stranger = async (address: string, method = "GET") => {
+                const { status, headers: its, body: says } = await website(new URL(address, copy.url), { method });
+                const kept = new Headers(its);
+                kept.delete("set-cookie");
+                return new Response(says, { status, headers: kept });
+            };
+            const context: MazeContext = { clientIp: from, answers: true, waitUntil: (task) => void later.push(task), own: async (address) => (await stranger(address)).status, outside: async (address, method) => stranger(address, method) };
+            const shown = await maze.handle(copy.clone(), context);
+            const answer = shown ?? (await website(copy));
+            if (shown === null) {
+                await tells(maze, copy, context, answer);
+            }
+            await Promise.all(later);
+            return { by: shown === null ? "website" : "plugin", cookies: answer.headers.getSetCookie() };
+        };
+        await ask(HOME, "/", SAFARI);
+        const script = { "user-agent": "python-requests/2.32", "content-type": "application/x-www-form-urlencoded" };
+        const by: string[] = [];
+        for (let time = 0; time < 40; time++) {
+            by.push((await ask(OFFICE, "/login", script, `username=ana&password=wrong-${time}`)).by);
+        }
+        expect(by.includes("plugin"), line).toBe(isNoticed);
+
+        // Whoever does something in a browser is given a cookie of ours, and none of the website's for strangers.
+        const given: string[] = [];
+        for (const path of ["/pricing?ref=..%2F..%2F..%2Fetc%2Fpasswd", ...OTHER_TRICKS, "/", "/account"]) {
+            given.push(...(await ask("192.0.2.70", path, CHROME)).cookies);
+        }
+        expect((await ask("192.0.2.70", "/", CHROME)).by).toBe("plugin");
+        expect(given.filter((one) => one.startsWith("guest="))).toEqual([]);
+        const [pair = ""] = given[0]?.split(";") ?? [];
+        expect((await ask("192.0.2.71", "/", { ...CHROME, cookie: pair })).by, "on another network").toBe("plugin");
+        expect((await ask("192.0.2.72", "/", CHROME)).by, "where it was taken off").toBe("website");
+    }
 });

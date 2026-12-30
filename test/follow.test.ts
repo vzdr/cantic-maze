@@ -266,10 +266,11 @@ describe("a browser that something was done with", () => {
         const site = shop();
         await site.opened();
         const eve: Headers_ = { ...CHROME, ...(await site.signsIn(OFFICE, "eve", CHROME)) };
+        // Before that: whoever signs in after a mark was given may be the next one at that computer, and is let in.
+        const other = await site.signsIn(anywhere(), "ben", FIREFOX);
         await site.hunts(eve, () => OFFICE);
         const mark = markOf(await site.ask(OFFICE, "/pricing?x=1", eve));
         expect(mark).not.toBe("");
-        const other = await site.signsIn(anywhere(), "ben", FIREFOX);
         site.clock.at += HOLD_PERSON_MS - 60_000;
         expect(await site.isIn(anywhere(), { ...CHROME, cookie: `${other.cookie}; ${mark}` })).toBe(false);
         expect(await site.isIn(anywhere(), { ...CHROME, ...other }), "without it").toBe(true);

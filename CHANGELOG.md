@@ -1,5 +1,22 @@
 # Changes
 
+## 0.15.2
+
+Nothing changes for your visitors. If 0.15.1 runs well on your site, there's no hurry.
+
+**Fixed**
+
+- **PHP sites on an old PHP.** This is about PHP sites that aren't WordPress. The plugin needs PHP 7.4. On PHP 7.0 and older it took the whole site down. Now the site goes on without the plugin, and its log says why.
+- **Your own system hears of everyone in a browser who's locked out.** This is for you if you ticked **Tell it of everybody who is caught**. If two people were locked out within six hours, the second was only counted in `hunters`. Now each of them comes as a `hunter`. You don't have to update for that.
+
+**New**
+
+- **Single events or a summary?** Every message to your own system now has `"summary"` in it: `true` if it only sums things up, `false` if not. So you can [sound an alarm for single events only](docs/your-own-system.md#when-you-get-a-message). You don't have to update for that either.
+- **Stuck? Leave your email address.** The installer asks for it at the very end, and your private page has a field for it. One of us then writes to you about your site, and never a newsletter. You don't have to, and you can take it back on your page. [What we do with it](docs/privacy.md)
+- **"May we count you?"** The installer asks that if you run the plugin [without our server](docs/alone.md). Only a yes sends anything: the version and the word "alone", once.
+
+**Did you write your own Worker around `createMaze`?** Our page now names [two more things it has to do](docs/cloudflare.md#if-your-own-worker-takes-things-off-a-request-first). Without them nobody may notice guessed passwords, and a locked-out browser is back in on another network.
+
 ## 0.15.1
 
 This one is about your own visitors. We went through everything that pages, phones and offices do by themselves, and fixed the places where the plugin got in their way. Please update, also if you don't use any of the new settings.
