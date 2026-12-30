@@ -12,7 +12,7 @@ Nothing changes for your visitors. If 0.15.1 runs well on your site, there's no 
 **New**
 
 - **Single events or a summary?** Every message to your own system now has `"summary"` in it: `true` if it only sums things up, `false` if not. So you can [sound an alarm for single events only](docs/your-own-system.md#when-you-get-a-message). You don't have to update for that either.
-- **Stuck? Leave your email address.** The installer asks for it at the very end, and your private page has a field for it. One of us then writes to you about your site, and never a newsletter. You don't have to, and you can take it back on your page. [What we do with it](docs/privacy.md)
+- **Stuck? Leave your email address.** When one of us is there to help, the installer asks for it at the very end, and your private page has a field for it. We then write to you about your site, and never a newsletter. You don't have to, and you can take it back on your page. [What we do with it](docs/privacy.md)
 - **"May we count you?"** The installer asks that if you run the plugin [without our server](docs/alone.md). Only a yes sends anything: the version and the word "alone", once.
 
 **Did you write your own Worker around `createMaze`?** Our page now names [two more things it has to do](docs/cloudflare.md#if-your-own-worker-takes-things-off-a-request-first). Without them nobody may notice guessed passwords, and a locked-out browser is back in on another network.
