@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { withMaze } from "../src/cloudflare.js";
 import { keysOfMany } from "../src/keys.js";
-import { ENDPOINT, pack } from "./helpers.js";
+import { ENDPOINT, pack, settled } from "./helpers.js";
 
 const [ANAS, BENS] = ["cd_anas", "cd_bens"];
 const BOTH = `www.ana.example=${ANAS}, https://Shop.Ben.example/=${BENS}\n uat.ben.example=off`;
@@ -112,4 +112,18 @@ it("says once where a Worker's own code leaves out ctx: without it the plugin is
     // One that is switched off has nothing to finish.
     await worker.fetch(new Request("https://uat.ben.example/"), env);
     expect(warned).toHaveLength(1);
+});
+
+it.each([true, false])("hears how the website answered: with ctx %s", async (isGiven) => {
+    const worker = withMaze({ origin: async () => new Response("Not here", { status: 404 }), warn: () => undefined });
+    const env = { CANTIC_SITE_KEY: ANAS, CANTIC_ENDPOINT: ENDPOINT };
+    const tasks: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (task: Promise<unknown>) => void tasks.push(task) };
+    for (const name of ["search", "health", "version", "status", "metrics"]) {
+        await worker.fetch(new Request(`https://www.ana.example/api/${name}`, { headers: { "user-agent": "curl/8.7.1", "cf-connecting-ip": "198.51.100.9" } }), env, isGiven ? ctx : undefined);
+        await Promise.all(tasks.splice(0));
+        await settled();
+    }
+    // Nothing is there of what it asks for, one thing after the other: that is how one who only guesses is known.
+    expect(asked).toContain(`${ANAS} /v1/maze`);
 });

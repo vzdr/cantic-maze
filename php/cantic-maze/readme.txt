@@ -4,54 +4,81 @@ Tags: security, honeypot, firewall, login, bots
 Requires at least: 5.8
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.15.2
+Stable tag: 0.16.0
 License: Apache-2.0
 License URI: https://www.apache.org/licenses/LICENSE-2.0
 
-Whatever hunts your website for a way in is shut out of it, without being told. Your visitors never notice.
+Locks attackers out of your website without telling them. Activate it, and you're done. Your visitors never notice.
 
 == Description ==
 
-Activate it, and your website is protected. There is nothing to set up, no account, and nothing to look after.
+**Activate it, and your website is protected.** There's nothing to set up, you need no account, and there's nothing to look after.
 
-**It recognises a hunt.** By what something sends, such as a database command in an address or in a form. By the bait it touches, such as a request for a file with passwords. And by how your own website answers it: guessing addresses that are not there, one wrong sign-in after another, going through your users by their numbers.
+Most security plugins say "no" to an attacker. That shows them where the wall is, so they try the next thing. This one says nothing. It takes the login off everything they send from then on. They get what any stranger gets, and nobody tells them why.
 
-**It shuts the hunter out.** From then on it sees your website only as a stranger would, signed out. Where its request holds more than a stranger's, WordPress is sent a clean one in its place, and what WordPress answers is read before it goes out: a list of mail addresses, a password or the inside of an error does not, wherever the plugin recognises one. Even the right password does not work for it. Nothing tells it that anything has changed.
+= How it spots an attacker =
 
-**It knows it again from another network address**, by what it is signed in with, by a cookie it was given, or by a key it took from the maze. One that carries none of them over starts anew, and is shut out at its next trick. Whoever sits beside it, with the very same browser, stays signed in and can sign in.
+* **By what they send,** such as a database command in a form.
+* **By what they ask for,** such as a file with passwords. You don't have one there, and no visitor would look for it.
+* **By how they go about it.** They try one wrong password after another. They guess addresses that don't exist. They go through your users by their numbers.
 
-**It takes care not to shut out the wrong visitor.** People beside a hunter on the same network, payment services that call your website, people who mistype their password, an app with an old one, editors who write script into a page: each of them is a test that has to pass before a version goes out. Google, Bing, Apple, DuckDuckGo, OpenAI and Perplexity are known by the addresses they publish, and left alone.
+= What happens to them =
 
-It keeps what it has to remember in small files in a folder of its own, and asks your database nothing. In our tests a page took as long with it as without it, give or take a thousandth of a second.
+* **They're logged out, and stay logged out.** Even the right password doesn't work for them any more.
+* **They get a stranger's answer.** If their request has more in it than a stranger's would, WordPress is sent a clean one in its place.
+* **They don't get what isn't meant for them.** Say another plugin would hand them a list of email addresses, a password or the inside of an error. Ours reads the answer first and keeps that back, wherever it recognises it.
+* **They're known again from another network address:** by their login, by a cookie they were given, or by a key they took from the maze. If they bring none of these, they start over, and are locked out at their next trick.
 
-= The maze =
+= What happens to everyone else =
 
-If you want, whoever is shut out also ends up in a maze of made-up files, orders, invoices and logs, and you get a private page where you watch it happen. That part is a service of ours. It is off until you press the button for it, and everything above works without it.
+Nothing. Some people are easily mistaken for attackers: a colleague in the same office as one, somebody who mistypes their password, an editor who puts a script into a page, a payment service that calls your website. We test each version with all of them. If one is locked out, the version doesn't go out.
 
-What the button leads to: your website's address is sent to us. We ask your website for some seventy addresses then, and again once a week, to see which of them are free, and a security plugin may well call that a scan. From then on we are told what something that hunts asks for, and which addresses of your website give people's details to whoever asks. "External services" below says all of it. One press switches it off again, and then nothing is sent any more.
+Google, Bing, Apple, DuckDuckGo, OpenAI and Perplexity are known by the network addresses they publish, and left alone.
 
-= What it does not do =
+You won't notice it in your website's speed, either. It keeps its notes in small files in a folder of its own, and asks your database nothing. In our tests a page took about a thousandth of a second longer.
 
-It mends nothing. If there is a hole in a plugin or a theme, update it.
+We tried it next to the 100 most-used plugins in WordPress's directory, a few at a time: shops, page builders, forms, caches and other security plugins. The pages came out the same with it and without it.
 
-It does not stop an attack whose very first request works, where nothing in that request is a trick that the plugin knows. A trick that stands in a whole sentence is not seen in a message, a title or a search. Of a form that was compressed on its way the first 512 KB are looked at, and one that was compressed with Brotli is not opened: PHP cannot do that by itself.
+= The maze, if you want it =
 
-Some hosts do not let a website open itself, so WordPress cannot be sent a clean request there. It sees the one that came, emptied as far as PHP allows. PHP keeps a copy of its own, and code that asks for that one (filter_input, getallheaders) can still read what came with a request for a page. Anything that is sent is refused there all the same. A request for /wp-cron.php is seen in the same way on hosts where its answer goes out before any plugin starts.
+Press one button, and attackers also end up in a maze: files, orders, invoices and logs of a company that doesn't exist. You watch them on a private page.
 
-A file of another plugin that is opened directly, and does not start WordPress, is out of its reach.
+This part is a service of ours. It's off until you press the button, and everything above works without it.
+
+Here's what the button does. It sends us your website's address. Our server then asks your website for about seventy addresses, and again once a week, to see which ones are free. Another security plugin may well call that a scan. After that we're told what attackers ask for, and which addresses of your website give people's details to anyone. "External services" below has all of it. Press again, and nothing is sent any more.
+
+= What it can't do =
+
+* **It fixes no holes.** If there's one in a plugin or a theme, update it.
+* **One normal-looking request can get through,** if there's no trick in it that the plugin knows.
+* **It doesn't see everything in long texts and packed forms.** In a message, a title or a search, it misses a trick that's hidden in a whole sentence. It reads the first 512 KB of a compressed form, and nothing of one that was compressed with Brotli, because PHP can't open that.
+* **Some hosts don't let a website open itself.** Then WordPress can't be sent a clean request. It sees the one that came, emptied as far as PHP allows. PHP keeps a copy of its own, and code that asks for that one (filter_input, getallheaders) can still read what came with a request for a page. Whatever is sent is refused there all the same. A request for /wp-cron.php is seen in the same way on hosts where its answer goes out before any plugin starts.
+* **It can't guard a file that doesn't start WordPress,** such as one of another plugin that somebody opens directly.
 
 == External services ==
 
-This plugin works by itself and contacts nobody. Two things do, and only then:
+This plugin works by itself. It contacts nobody until you switch the maze on, under Settings, Cantic Maze. The copy you get from us also looks for new versions: see the end of this part.
 
-1. **The maze**, if you switch it on under Settings, Cantic Maze. Your website's address is then sent to the maze service at maze.cantic.ai, run by Cantic Ltd. From then on it is told about requests for the maze's addresses, and about requests of something that is held: the method, the address with its query, the network address, the name of the browser, and a mark of the sign-in that is held, from which nobody can read it. It is also told which addresses of your website give people's details or a key to whoever asks, whether that was kept back, and the first word of the name of a tool that asked there. Such a tool, and a server of yours that asks on behalf of many visitors, has a name there that only your website can make. Never a cookie, never a sign-in, never what a form carried, and of whoever is not held nothing that says who they are. The service runs in the United States. When the maze is built, and once a week after that, it asks your website for some seventy addresses, to learn which ones are free: names such as /.git/config, as site-setup-check/1.0. A security plugin or a firewall may well call that a scan. About every five minutes the plugin asks the service for its list, and says with that if it is set to only watch or to leave everything alone. A setting writes everything that is sent into your own error log.
-2. **Updates**, in the copy you get from us and not from wordpress.org: about twice a day, and when you look for updates yourself, WordPress asks maze.cantic.ai which version is the newest. It says which version you have, and not which website asks.
+The maze is a service at maze.cantic.ai, run by Cantic Ltd on servers in the United States. This is all it's told:
+
+* **When you switch it on:** your website's address.
+* **About every five minutes:** that the plugin wants the newest list, and whether it's set to only watch or to leave everything alone.
+* **When someone asks for an address of the maze, or someone who is locked out asks for anything:** the method, the address with its query, the network address, the name of the browser, and a mark of the login that's locked out. Nobody can read the login from that mark.
+* **When an address of your website gives people's details or a key to anyone who asks:** which address it was, whether that was kept back, and the first word of the name of the tool that asked. Such a tool, and a server of yours that asks on behalf of many visitors, gets a name there that only your website can make.
+
+It's never told a cookie, a login or what somebody typed into a form. Of everyone who isn't locked out, it hears nothing that says who they are.
+
+It also asks your website for some seventy addresses when the maze is built, and once a week after that, to learn which ones are free. Those are names such as /.git/config, and it calls itself site-setup-check/1.0. A security plugin or a firewall may well call that a scan.
+
+One setting writes everything that's sent into your own error log.
+
+**Updates**, in the copy you get from us and not from wordpress.org: about twice a day, and when you look for updates yourself, WordPress asks maze.cantic.ai which version is the newest. It says which version you have, and not which website asks.
 
 Terms and privacy: https://maze.cantic.ai (see the foot of the page).
 
 == Installation ==
 
-1. Upload the plugin and activate it. That is all.
+1. Upload the plugin and activate it. That's all.
 2. If you like, press "See it work" under Settings, Cantic Maze.
 3. New versions of the copy you get from us put themselves in place. To switch that off, press "Disable auto-updates" beside it in the list of plugins.
 
@@ -59,61 +86,84 @@ Terms and privacy: https://maze.cantic.ai (see the foot of the page).
 
 = Can I safely put this on my company's website? =
 
-It works by itself on your own server. It asks your database nothing, tells nobody anything of your website until you switch the maze on, and changes none of your pages. The copy you get from us asks twice a day whether there is a newer version. If something goes wrong inside it, WordPress carries on as if it were not there. Deactivate it, and everything is as it was. To see first what it would do, choose "Only watch, and list it here" under Settings, Cantic Maze: it shows what it would shut out, and shuts out nobody.
+Yes. It works on your own server, asks your database nothing and changes none of your pages. Until you switch the maze on, it tells nobody anything about your website. The copy you get from us asks twice a day whether there is a newer version. If something goes wrong inside it, WordPress carries on as if it weren't there. Deactivate it, and everything is as it was.
+
+Want to see first what it would do? Choose "Only watch, and list them here" under Settings, Cantic Maze. It then shows who it would lock out, and locks out nobody.
 
 = Can I lock myself out? =
 
-Not in a browser in which you have opened wp-admin, and neither can anybody else who may write on the website. Try whatever you like: it is kept from your website like anybody's, and never held against you. In any other browser you are a stranger, and three different attacks within ten minutes shut it out for an hour. It may be given a cookie meanwhile, which keeps it shut out for the rest of the day, or until you sign in after that hour. Then use your own one, or another. If you ever need it, `define('CANTIC_MAZE_OFF', true);` in wp-config.php switches the plugin off.
+Not in a browser in which you've opened wp-admin. The same goes for anyone else who may write on your website. Try whatever you like: your website doesn't get to see it, and it's never held against you.
 
-= Somebody was shut out who should not be. =
+In any other browser you're a stranger. Three different attacks within ten minutes lock that browser out for an hour. It may also be given a cookie that keeps it locked out for the rest of the day, or until you log in after that hour. Then use your own browser, or another one.
 
-Press "Let everybody go" under Settings, Cantic Maze. And please tell us, because that is a mistake of ours.
+If you ever need it: `define('CANTIC_MAZE_OFF', true);` in wp-config.php switches the plugin off.
 
-= A program of ours is refused a list that it always got. =
+= Someone was locked out who shouldn't be. =
 
-Lists of people's details go only to browsers, and to programs that were there from the first day on. A program that is not signed in, and comes later, is told to sign in. Is the list meant for everybody, such as a calendar with its organisers and their mail addresses? Then press "This is public" beside its address under Settings, Cantic Maze, and every program gets it again.
+Press "Let everybody go" under Settings, Cantic Maze. And please tell us, because that's a mistake of ours.
+
+= A program of ours no longer gets a list that it always got. =
+
+Lists of people's details only go to browsers, and to programs that were there from the first day on. A program that comes later and isn't logged in is told to log in.
+
+Is the list meant for everybody, such as a calendar with the email addresses of its organisers? Press "This is public" beside its address under Settings, Cantic Maze. Then every program gets it again.
 
 = What does it write down about my visitors? =
 
-Under Settings, Privacy, Policy Guide, WordPress shows you a text for your privacy policy. It says what is kept, of whom and for how long, the way you have set the plugin, and you can publish it as it is.
+WordPress shows you a text for your privacy policy under Settings, Privacy, Policy Guide. It says what is kept, about whom and for how long, the way you've set the plugin. You can publish it as it is.
 
 = Does it work with a page cache? =
 
-Yes, with a plugin's and with nginx's own. What is made for something that is held says that nothing may keep it. A page that a cache hands out before WordPress starts is one that any stranger gets.
+Yes, with a plugin's and with nginx's own. Whatever is made for someone who is locked out says that nothing may keep it. A page that a cache hands out before WordPress starts is one that any stranger gets.
 
-One thing to know if you have told a service in front to keep pages whatever they say. If something that is held asks it for a page with several people's data on it, it may keep the "not found" that came back, and show that to others until it asks again.
+One thing to know if you've told a service in front of your website to keep pages whatever they say. If someone who is locked out asks it for a page with several people's details, it may keep the "not found" that came back, and show that to others until it asks again.
 
 = My website is behind a proxy of my own. =
 
-That is found out by itself, from the pages you open in wp-admin, and with the maze on also by trying it out. If you know better, say how many servers stand in front: `define('CANTIC_TRUST_PROXY', 1);` in wp-config.php. Cloudflare needs nothing. Where nothing says who a visitor is nobody can be shut out, and every trick is refused by itself.
+The plugin finds that out by itself, from the pages you open in wp-admin, and with the maze on also by trying it out. If you know better, say how many servers stand in front: `define('CANTIC_TRUST_PROXY', 1);` in wp-config.php. Cloudflare needs nothing.
+
+If nothing says who a visitor is, nobody can be locked out. Then each trick is refused by itself.
 
 = Can somebody see that I have this plugin? =
 
-Not from your pages: nothing of it is in them. On Apache and LiteSpeed, asking for its files gives what a plugin you do not have gives. On nginx, whoever guesses the address of its readme can open it, which tells them nothing that helps them. To hide it there as well, put this into the website's nginx settings:
+Not from your pages: nothing of it is in them. On Apache and LiteSpeed, whoever asks for its files gets what they'd get for a plugin you don't have. On nginx, someone who guesses the address of its readme can open it, which doesn't help them. To hide it there as well, put this into your website's nginx settings:
 
 `location ^~ /wp-content/plugins/cantic-maze/ { rewrite ^ /index.php last; }`
 
 = Is there a command line? =
 
-Yes, with WP-CLI: `wp cantic-maze status`, `wp cantic-maze on` and `wp cantic-maze off`. "on" switches the maze on, and waits until it is there. Run it as the user your website runs as.
+Yes, with WP-CLI: `wp cantic-maze status`, `wp cantic-maze on` and `wp cantic-maze off`. "on" switches the maze on, and waits until it's there. Run it as the user your website runs as.
 
 = Does it work in a network of websites? =
 
-Yes. Each website has its own settings, and whoever works on one is a visitor on the next. The maze needs a website with an address of its own: for one in a folder, such as example.com/blog, it cannot be switched on. Everything else works there.
+Yes. Each website has its own settings, and whoever works on one is a visitor on the next. The maze needs a website with an address of its own. For one in a folder, such as example.com/blog, it can't be switched on. Everything else works there.
 
 = Will it be in the way of our security scan? =
 
-No. Scanners that publish their network addresses, such as Qualys, Tenable, Trustwave, Invicti, Intruder, Detectify and Rapid7, see your website as it is, holes and all. Name your own in wp-config.php: `define('CANTIC_SCANNERS', '203.0.113.7,198.51.100.0/24');`
+No. Scanners that publish their network addresses see your website as it is, holes and all: Qualys, Tenable, Trustwave, Invicti, Intruder, Detectify and Rapid7. Name your own in wp-config.php: `define('CANTIC_SCANNERS', '203.0.113.7,198.51.100.0/24');`
 
 = Can I set traps of my own? =
 
-Yes. Name addresses that nobody needs in wp-config.php: `define('CANTIC_TRIPWIRES', '/old-admin/,/export.csv');` A program that asks for one is shut out for a day, and a person in a browser after three different ones within ten minutes. If code of yours already spots bots, it can say so with the filter `cantic_maze_is_attacker`: whoever it says `true` for is shut out at once, unless another website may have had their browser ask for that. With `'always'` it counts then as well. Put it into a file in wp-content/mu-plugins, because it is asked before other plugins are there.
+Yes. Name addresses that nobody needs in wp-config.php: `define('CANTIC_TRIPWIRES', '/old-admin/,/export.csv');` A program that asks for one is locked out for a day, and a person in a browser after three different ones within ten minutes.
+
+If code of yours already spots bots, it can say so with the filter `cantic_maze_is_attacker`. Whoever it says `true` for is locked out at once, unless another website may have had their browser ask for that. With `'always'` it counts then as well. Put it into a file in wp-content/mu-plugins, because it's asked before other plugins are there.
 
 = Can I add addresses that are never touched? =
 
 Yes, in the settings.
 
 == Changelog ==
+
+= 0.16.0 =
+* **Forged logins.** Some plugins let people log in with a token that says who they are. If an attacker changes a word in theirs, or takes off its signature, that never reaches WordPress any more.
+* **One person with several accounts.** Say somebody asks with one login for what belongs to another, with a tool such as curl. The settings page says so after three tries. Nobody is locked out for that alone. Browsers and apps are never judged by this.
+* **Better fakes.** What's made up says the same things along with every answer as your own pages do, in the same order. Before, that could give it away.
+* **If something in this plugin fails,** your website goes on and your visitor gets the page. There were gaps in that. A mistake in our check for updates could have kept your other plugins from updating, for example. Nobody has told us that it happened to them. Now we make the plugin's functions fail on purpose before each version, one at a time, and look at what your visitors get.
+* If some of the plugin's files were missing, everyone with an account could read that in wp-admin, customers included. Now only those who can switch plugins on see it.
+* When someone is locked out, the plugin asks your website what a stranger would see there. If that visitor had written your website's name in an odd way, the question could go to another server. They got nothing back from it. Now only your own server is ever asked.
+* It asks by WordPress's own functions now.
+* This page is written in plainer words.
+* For websites in PHP that are not WordPress: they take the plugin with one uploaded file now, a PrestaShop as a module, and one that is kept in Git with one command. Whoever is signed in to the back office there is never locked out in that browser.
 
 = 0.15.2 =
 * For websites in PHP that are not WordPress: on PHP 7.0 and older the plugin took the whole website down. Now the website goes on without the plugin, and its log says why.

@@ -1515,3 +1515,22 @@ describe("a search that says its words twice", () => {
         }
     });
 });
+
+it("what is asked beside the website's answer says nothing where it fails, and never throws at whoever builds on it", async () => {
+    const plugin = createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: fakeMaze(pack()).fetch, warn: () => { throw new Error("the log is out of order"); } });
+    await plugin.matches("/");
+    await settled();
+    /** Something that cannot be read in any way, where a request or an address should be. */
+    const broken = <T>() => new Proxy(() => undefined, { get: () => { throw new Error("nobody has thought of this"); }, apply: () => { throw new Error("nor of this"); } }) as T;
+    const [request, context] = [broken<Request>(), {}];
+    expect(await plugin.handle(request, context)).toBeNull();
+    expect(await plugin.instead(request, context, 404)).toBeNull();
+    expect(await plugin.answered(request, context, 404)).toBeUndefined();
+    expect(await plugin.isHeld(request, context)).toBe(false);
+    expect(await plugin.matches(broken<string>())).toBe(false);
+    expect(await plugin.inside(broken<string>())).toBe(false);
+    expect(plugin.lookAt(broken<MazeContext>())).toBeNull();
+    expect(await plugin.robots("User-agent: *\nDisallow: /cart\n", broken())).toBe("User-agent: *\nDisallow: /cart\n");
+    expect(await plugin.hasRobotsEntrances(broken())).toBe(false);
+    expect(await plugin.tunnelsHtml(broken())).toBe("");
+});

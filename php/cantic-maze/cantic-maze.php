@@ -2,8 +2,8 @@
 /**
  * Plugin Name:       Cantic Maze
  * Plugin URI:        https://maze.cantic.ai
- * Description:       Whatever hunts your website for a way in is shut out of it, without being told. Your visitors never notice. It works from the moment you activate it, with nothing to set up.
- * Version:           0.15.2
+ * Description:       Locks attackers out of your website without telling them. Your visitors never notice. It works from the moment you activate it, with nothing to set up.
+ * Version:           0.16.0
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Author:            Cantic
@@ -24,6 +24,10 @@ if (!defined('ABSPATH')) {
 // copies of the plugin on one website the second would take the website down.
 if (defined('CANTIC_MAZE')) {
     add_action('admin_notices', static function (): void {
+        // Only for whoever can do something about it. Customers may have an account here, too.
+        if (!current_user_can('activate_plugins')) {
+            return;
+        }
         echo '<div class="notice notice-info"><p>' . esc_html__('Another copy of Cantic Maze protects this website already, so this one has nothing to do. You can deactivate it.', 'cantic-maze') . '</p></div>';
     });
     return;
@@ -33,10 +37,13 @@ if (defined('CANTIC_MAZE')) {
     $missing = static function (): void {
         // The website goes on without it. Whoever runs it is told, where they look after their plugins.
         add_action('admin_notices', static function (): void {
+            if (!current_user_can('activate_plugins')) {
+                return;
+            }
             echo '<div class="notice notice-warning"><p>' . esc_html__('Cantic Maze is not at work: some of its files are missing or were cut short. Install it once more. Your settings are kept.', 'cantic-maze') . '</p></div>';
         });
     };
-    $parts = ['Rules', 'Signs', 'Reading', 'Sent', 'Visitors', 'Whose', 'Leaks', 'Held', 'Store', 'Scales', 'View', 'Inert', 'Beside', 'Given', 'Logins', 'Marks', 'Signed', 'Maze', 'Input', 'Later', 'Look', 'Outgoing', 'Site', 'WordPress'];
+    $parts = ['Rules', 'Signs', 'Reading', 'Sent', 'Visitors', 'Whose', 'Leaks', 'Held', 'Store', 'Scales', 'View', 'Inert', 'Beside', 'Given', 'Logins', 'Hands', 'Tokens', 'House', 'Marks', 'Signed', 'Count', 'Maze', 'Input', 'Later', 'Look', 'Outgoing', 'Site', 'WordPress'];
     foreach ($parts as $part) {
         if (!is_file(__DIR__ . "/lib/$part.php")) {
             // Somebody is just copying the files here, or some were lost on the way.

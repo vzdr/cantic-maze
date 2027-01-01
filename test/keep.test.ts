@@ -1,6 +1,6 @@
 // What stands in front of a website is kept running, and the website that is started from there finds everything as it did before: its port, its signals and how it ends.
 
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, fork, spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as http from "node:http";
 import * as https from "node:https";
@@ -15,6 +15,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { isKeeping } from "../src/cli.js";
 import { believesOnly, keepingFrom } from "../src/keep.js";
 import { portIn, portSet, settingsWith, withPort } from "../src/ports.js";
+import { ownAddress } from "../src/relay.js";
 import { inTime } from "./helpers.js";
 
 const NUMBER = `cs_${"ab".repeat(16)}`;
@@ -25,8 +26,10 @@ describe("what is asked for on the command line", () => {
     });
 
     it("is where the website listens, or what starts it", () => {
-        const none = { site: "", place: "", port: 0, portName: "", host: "", command: [] };
+        const none = { site: "", place: "", port: 0, portName: "", host: "", called: "", command: [] };
         expect(keepingFrom([NUMBER, "3000"])).toEqual({ ...none, site: NUMBER, place: "3000" });
+        // The way a Linux server is told where Apache calls the website by its place (server.ts).
+        expect(keepingFrom(["front", NUMBER, "3000", "--port", "20001", "--host", "127.0.0.1", "--called", "localhost:3000"])).toEqual({ ...none, site: NUMBER, place: "3000", port: 20001, host: "127.0.0.1", called: "localhost:3000" });
         expect(keepingFrom(["front", "app:3000", "--port", "80", "--host", "127.0.0.1"])).toEqual({ ...none, place: "app:3000", port: 80, host: "127.0.0.1" });
         expect(keepingFrom([NUMBER, "--port", "8000", "--", "gunicorn", "-b", ":8000", "--", "app"])).toEqual({ ...none, site: NUMBER, port: 8000, command: ["gunicorn", "-b", ":8000", "--", "app"] });
         expect(keepingFrom([NUMBER, "--port", "PORT:3000", "--", "puma"])).toEqual({ ...none, site: NUMBER, port: 3000, portName: "PORT", command: ["puma"] });
@@ -172,6 +175,8 @@ const [, , how = ""] = process.argv;
 const server = http.createServer((req, res) => {
     if (req.url === "/slow") {
         setTimeout(() => res.end("slow but there"), 1500);
+    } else if (req.url === "/from") {
+        res.end(req.socket.remoteAddress);
     } else if (req.url === "/end") {
         res.end("bye", () => process.exit(7));
     } else {
@@ -255,6 +260,99 @@ server.listen(how === "fixed" ? Number(process.argv[3]) : Number(process.env.POR
         const shop = await start([NUMBER, "--", process.execPath, "shop.mjs"], { MAZE_ASIDE_NODE_OPTIONS: "--no-deprecation" });
         await isUp(shop.port);
         expect(await ask(shop.port, "/set")).toMatch(/ --no-deprecation$/);
+    }, 20_000);
+
+    /** Another machine than this one: which addresses it has, and what becomes of a connection from "gone" or "silent". Nothing here can take an address away for real. */
+    const onMachine = (code: string) => {
+        const file = path.join(top, "machine.cjs");
+        fs.writeFileSync(
+            file,
+            `const fs = require("node:fs"), net = require("node:net"), os = require("node:os"), connect = net.Socket.prototype.connect;
+const has = (...all) => (os.networkInterfaces = () => Object.fromEntries(all.map((address, nth) => ["eth" + nth, [{ address, family: "IPv4", internal: false }]])));
+const from = (address, what) => (net.Socket.prototype.connect = function (...all) {
+    const asked = Array.isArray(all[0]) ? all[0][0] : all[0];
+    if (asked?.localAddress !== address || !what()) return connect.apply(this, all);
+    // The way Node does it: it is said that it cannot be done before anybody can have listened for that.
+    this.connecting = true;
+    if (what() === "gone") process.nextTick(() => this.destroy(Object.assign(new Error("bind EADDRNOTAVAIL " + address), { code: "EADDRNOTAVAIL" })));
+    return this;
+});
+${code}`,
+        );
+        return { NODE_OPTIONS: `--require=${file}` };
+    };
+    /** What the website says who asks it, where somebody comes from elsewhere. */
+    const seenFrom = (port: number, own: string) =>
+        new Promise<string>((resolve) => {
+            http.get({ host: own, localAddress: own, port, path: "/from", agent: false, timeout: 5_000 }, (res) => {
+                let text = "";
+                res.on("data", (part: Buffer) => (text += part.toString())).on("end", () => resolve(text.replace("::ffff:", "")));
+            }).on("error", (error: NodeJS.ErrnoException) => resolve(error.code ?? error.message));
+        });
+
+    it("lets people in where the machine's first address never answers itself, as a VPN's may not, and asks from the next one", async () => {
+        const own = ownAddress();
+        const shop = await start([NUMBER, "--", process.execPath, "shop.mjs"], onMachine(`has("198.51.100.7", ${JSON.stringify(own || "127.0.0.1")}); from("198.51.100.7", () => "silent");`));
+        const since = Date.now();
+        await isUp(shop.port);
+        expect(Date.now() - since).toBeLessThan(5_000);
+        if (own !== "") {
+            expect(await seenFrom(shop.port, own)).toBe(own);
+        }
+    }, 20_000);
+
+    it("goes on for everybody when its machine goes by another address", async () => {
+        const own = ownAddress();
+        if (own === "") {
+            return;
+        }
+        const moved = path.join(top, "moved");
+        const shop = await start([NUMBER, "--", process.execPath, "shop.mjs"], onMachine(`const isMoved = () => fs.existsSync(${JSON.stringify(moved)}); has(${JSON.stringify(own)}); const before = os.networkInterfaces; has("127.0.0.1"); const after = os.networkInterfaces;
+os.networkInterfaces = () => (isMoved() ? after() : before()); from(${JSON.stringify(own)}, () => isMoved() && "gone");`));
+        await isUp(shop.port);
+        expect(await seenFrom(shop.port, own)).toBe(own);
+        fs.writeFileSync(moved, "");
+        try {
+            expect(await seenFrom(shop.port, own)).toBe("127.0.0.1");
+            expect(await seenFrom(shop.port, own)).toBe("127.0.0.1");
+        } finally {
+            fs.rmSync(moved);
+        }
+    }, 20_000);
+
+    /** Counts what goes wrong in each of its processes without anybody having thought of it. */
+    const counted = () => {
+        const [file, into] = [path.join(top, "counts.cjs"), path.join(top, `counted-${Math.random()}`)];
+        fs.writeFileSync(file, `process.on("uncaughtExceptionMonitor", (error) => require("node:fs").appendFileSync(process.env.COUNTED_INTO, error.message + "\\n"));`);
+        return { env: { NODE_OPTIONS: `--require=${file}`, COUNTED_INTO: into }, all: () => (fs.existsSync(into) ? fs.readFileSync(into, "utf8").trim().split("\n") : []) };
+    };
+    const nobodyReads = ({ stdout, stderr }: ChildProcess) => [stdout, stderr].forEach((stream) => stream?.destroy());
+
+    it("goes on where nobody reads any more what it says, and does not say so without an end", async () => {
+        const { env, all } = counted();
+        const shop = await start([NUMBER, "--", process.execPath, "shop.mjs"], env);
+        await isUp(shop.port);
+        nobodyReads(shop.child);
+        // It has something to say each time: that it is started again.
+        for (const _time of [1, 2]) {
+            const now = worker(shop);
+            process.kill(now, "SIGKILL");
+            await inTime(() => expect([0, now]).not.toContain(worker(shop)));
+            await isUp(shop.port);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect(all()).toEqual([]);
+    }, 30_000);
+
+    it("does not stay behind where what started it ended before it was quite there", async () => {
+        const { env, all } = counted();
+        const child = fork(cli, ["front", NUMBER, "3000", "--port", String(await free())], { cwd: top, silent: true, env: { PATH: process.env.PATH, TMPDIR: top, MAZE_PLACE: "3000", CANTIC_ENDPOINT: "http://127.0.0.1:9", ...env } });
+        running.add(child);
+        const ended = new Promise((resolve) => child.on("exit", (code, signal) => resolve(signal ?? code)));
+        nobodyReads(child);
+        child.disconnect();
+        expect(await ended).toBe(0);
+        expect(all()).toEqual([]);
     }, 20_000);
 
     it("does not outlive what started it, even where that is ended by force", async () => {
@@ -356,6 +454,32 @@ process.on("SIGTERM", () => server.close(() => process.exit(4)));`);
         shop.child.kill("SIGTERM");
         expect(await slow).toBe("slow but there");
         expect(await shop.ended).toBe(0);
+    }, 40_000);
+
+    it("goes along where its website has moved to, and so does the next one, and whoever passes everybody on unseen", async () => {
+        const [one, two] = ["one", "two"].map((name) => http.createServer((_req, res) => res.end(name)));
+        const [first, second] = await Promise.all([one, two].map((server) => new Promise<number>((resolve) => server.listen(0, "127.0.0.1", () => resolve((server.address() as AddressInfo).port)))));
+        const settings = path.join(top, "shop.conf");
+        const says = (port: number) => fs.writeFileSync(settings, `# Cantic Maze for shop.com begins. Before: proxy_pass http://127.0.0.1:${port};\nproxy_pass http://ours;\n# Cantic Maze for shop.com ends.\n`);
+        says(first);
+        const front = await start([NUMBER, `127.0.0.1:${first}`, "--port", "PORT", "--host", "127.0.0.1"], { MAZE_SETTINGS: `shop.com|${settings}`, MAZE_BEHIND: "nginx" });
+        await vi.waitFor(async () => expect(await ask(front.port)).toBe("one"), { timeout: 10_000, interval: 50 });
+        says(second);
+        await vi.waitFor(async () => expect(await ask(front.port)).toBe("two"), { timeout: 10_000, interval: 50 });
+        one.closeAllConnections();
+        await new Promise((resolve) => one.close(resolve));
+        for (let turn = 0; turn < 3; turn++) {
+            const now = worker(front);
+            process.kill(now, "SIGKILL");
+            await inTime(() => expect(worker(front)).not.toBe(now));
+            expect(await ask(front.port)).toBe("two");
+        }
+        expect(front.said()).toContain("For a minute it passes everybody on without looking at them");
+        expect(await ask(front.port)).toBe("two");
+        front.child.kill("SIGTERM");
+        expect(await front.ended).toBe(0);
+        two.closeAllConnections();
+        two.close();
     }, 40_000);
 
     it("has its place taken as soon as that is free: an older copy may still be ending there", async () => {

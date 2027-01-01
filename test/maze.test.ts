@@ -1098,7 +1098,7 @@ describe("how the plugin asks its own website", () => {
             "http://shop.example/elsewhere": () => new Response(null, { status: 301, headers: { location: "https://other.example/elsewhere" } }),
             "http://shop.example/renamed": () => new Response(null, { status: 301, headers: { location: "https://shop.example/new-name" } }),
         });
-        expect(await readOwnRobots(new URL("http://shop.example/anything"), INNER, new Headers(), doFetch)).toBe("User-agent: *\nDisallow: /cart\n");
+        expect((await readOwnRobots(new URL("http://shop.example/anything"), INNER, new Headers(), doFetch))?.text).toBe("User-agent: *\nDisallow: /cart\n");
         expect(await ownStatus(new URL("http://shop.example/"), "/openapi.json", INNER, new Headers(), doFetch)).toBe(404);
         // Anywhere else it is sent is the website's own answer, and is not followed.
         expect(await ownStatus(new URL("http://shop.example/"), "/elsewhere", INNER, new Headers(), doFetch)).toBe(301);
@@ -1125,9 +1125,14 @@ describe("a website's own robots.txt", () => {
         ["an API's word in several lines", "application/json", '{\n  "disallow": "/cart"\n}', ""],
         ["another kind of file", "application/xml", "<urlset></urlset>", ""],
         ["a page", "text/html", "<p>User-agent: *</p>", ""],
+        ["a page that shows one", "text/html", "\n  <!doctype html>\n<pre>\nUser-agent: *\nDisallow: /cart\n</pre>", ""],
+        ["a word in place of one", "text/html", "There is nothing here.", ""],
+        // Many a website makes it with a script, and its server then calls it a page.
+        ["one that its server calls a page", "text/html; charset=utf-8", "\ufeffUser-agent: *\r\nDisallow: /cart\r\n", "User-agent: *\r\nDisallow: /cart\r\n"],
     ])("is only what is one: %s", async (_what, type, text, is) => {
         const doFetch = (async () => new Response(new TextEncoder().encode(text), { headers: type === null ? {} : { "content-type": type } })) as typeof fetch;
-        expect(await readOwnRobots(new URL("http://shop.example/"), "inner", new Headers(), doFetch)).toBe(is);
+        const own = await readOwnRobots(new URL("http://shop.example/"), "inner", new Headers(), doFetch);
+        expect([own?.text, own?.its === null]).toEqual([is, is === ""]);
     });
 });
 
@@ -1136,11 +1141,11 @@ describe("what nobody reads of the website's answer to a question", () => {
         let open = 0;
         const endless = (status: number, type: string) => {
             open++;
-            return new Response(new ReadableStream({ cancel: () => void open-- }), { status, headers: { "content-type": type } });
+            return new Response(new ReadableStream({ start: (sends) => sends.enqueue(new TextEncoder().encode("\n<html>")), cancel: () => void open-- }), { status, headers: { "content-type": type } });
         };
         for (const [status, type, is] of [[200, "text/html", ""], [404, "text/plain", ""], [410, "text/html", ""], [500, "text/plain", null], [403, "text/html", null]] as const) {
             const doFetch = (async () => endless(status, type)) as typeof fetch;
-            expect(await readOwnRobots(new URL("http://shop.example/"), "inner", new Headers(), doFetch), `${status} ${type}`).toBe(is);
+            expect((await readOwnRobots(new URL("http://shop.example/"), "inner", new Headers(), doFetch))?.text ?? null, `${status} ${type}`).toBe(is);
             expect(await ownStatus(new URL("http://shop.example/"), "/x", "inner", new Headers(), doFetch)).toBe(status);
             expect(open, `${status} ${type}`).toBe(0);
         }
@@ -1868,6 +1873,33 @@ describe("Cloudflare Worker", () => {
         const supplied = await worker.fetch(visit("/robots.txt"), { CANTIC_SITE_KEY: SITE_KEY });
         expect(supplied.status).toBe(200);
         expect(await supplied.text()).toBe(`User-agent: *\nDisallow: ${ADMIN}\nDisallow: ${BACKUP}\n`);
+
+        // Many a website has one that its server calls a page.
+        robots = new Response("User-agent: *\nDisallow: /cart\n", { headers: { "content-type": "text/html; charset=utf-8" } });
+        const called = await worker.fetch(visit("/robots.txt"), { CANTIC_SITE_KEY: SITE_KEY });
+        expect([await called.text(), called.headers.get("content-type")]).toEqual([WITH_ENTRANCES, "text/html; charset=utf-8"]);
+
+        // A website that answers every address with its home page has none.
+        robots = new Response("<html>home</html>", { headers: { "content-type": "text/html" } });
+        const instead = await worker.fetch(visit("/robots.txt"), { CANTIC_SITE_KEY: SITE_KEY });
+        expect([await instead.text(), instead.headers.get("content-type")]).toEqual([`User-agent: *\nDisallow: ${ADMIN}\nDisallow: ${BACKUP}\n`, "text/plain; charset=utf-8"]);
+        // That it moved, or cannot be had, is said as it is.
+        for (const status of [301, 403, 500]) {
+            robots = new Response(null, { status });
+            expect(await worker.fetch(visit("/robots.txt"), { CANTIC_SITE_KEY: SITE_KEY })).toBe(robots);
+        }
+    });
+
+    it("says of the site's robots.txt what the site says of it, but not that it is that very text", async () => {
+        const its = { "content-type": "text/plain", "cache-control": "public, max-age=3600", "x-shop": "yes", etag: '"abc"', "last-modified": "Tue, 01 Dec 2026 10:00:00 GMT", "content-encoding": "gzip", "content-length": "9" };
+        const origin = async () => new Response("User-agent: *\nDisallow: /cart\n", { headers: its });
+        const merged = await withMaze({ endpoint: ENDPOINT, fetch: fakeMaze().fetch, origin, ...quiet }).fetch(visit("/robots.txt"), { CANTIC_SITE_KEY: SITE_KEY });
+        expect(await merged.text()).toBe(WITH_ENTRANCES);
+        expect(Object.fromEntries(merged.headers)).toEqual({ "content-type": "text/plain", "cache-control": "public, max-age=3600", "x-shop": "yes" });
+        // Where there is nothing to add it is the site's own to the letter.
+        const own = await origin();
+        const none = fakeMaze(pack({ advertise: { robots: [], links: [], comments: [] } }));
+        expect(await withMaze({ endpoint: ENDPOINT, fetch: none.fetch, origin: async () => own, ...quiet }).fetch(visit("/robots.txt"), { CANTIC_SITE_KEY: SITE_KEY })).toBe(own);
     });
 
     it("hands on every page of the site just as it is, whatever Cloudflare could do to it on the way", async () => {

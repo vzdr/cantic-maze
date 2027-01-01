@@ -8,23 +8,9 @@ import { createMaze } from "../src/core.js";
 import { goesThroughKnownHole, huntInOrdinary, signsOf } from "../src/hunt.js";
 import { BUILT_IN } from "../src/built-in.js";
 import { isSigned, ORDINARY, readRules, rules, RULES_KEY, speaksAgainst, takeRules, useBuiltIn } from "../src/rules.js";
-import { huntInOrdinarySent } from "../src/sent.js";
 import { ENDPOINT, fakeMaze, mazeCalls, pack, quiet, settled, SITE_KEY, visit, within } from "./helpers.js";
+import { KEY, newer, signed, take, written, type Written } from "./newer.js";
 
-const toBase64 = (bytes: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
-const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
-const KEY = toBase64(await crypto.subtle.exportKey("spki", pair.publicKey));
-const signed = async (text: string) => toBase64(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pair.privateKey, new TextEncoder().encode(text)));
-
-type Written = ReturnType<typeof written>;
-const written = () => JSON.parse(BUILT_IN) as { number: number; known?: { hole?: string; method?: string; address?: string; header?: string; says?: string; sent?: string }[]; signs: { inText: [string, string][]; tools: string; [name: string]: unknown }; leaks: { inside: string[] }; enough: Record<string, number>; people: Record<string, number>; addresses: { lures: string[]; [name: string]: unknown } };
-const newer = (change: (rules: Written) => void) => {
-    const made = written();
-    made.number = rules().number + 1;
-    change(made);
-    return JSON.stringify(made);
-};
-const take = async (text: string) => takeRules(text, await signed(text), (goBy) => huntInOrdinary(goBy) ?? huntInOrdinarySent(goBy), KEY);
 const BREW = "/pricing?brew=teapot-418-now";
 const seen = () => signsOf({ method: "GET", target: BREW, headers: new Headers({ "user-agent": "x/1" }) }).map((found) => found.sign);
 const withTeapot = () =>
@@ -204,6 +190,16 @@ describe("newer rules", () => {
         }
         expect(await take(newer((made) => (made.enough.missing = 4)))).toBeNull();
         expect(rules().enough.missing).toBe(4);
+    });
+
+    it("say which signs are only noted: the plugin's own list goes on where they say nothing of it, and an empty one is an empty one", async () => {
+        // Only a sign that holds a login for what a tool did with it can be on the list (holdsLogins in core.ts).
+        expect([...rules().noted].filter((sign) => !["accounts", "harvest"].includes(sign))).toEqual([]);
+        expect(await take(newer((made) => delete made.noted))).toBeNull();
+        expect([...rules().noted]).toEqual(["accounts"]);
+        expect(await take(newer((made) => (made.noted = [])))).toBeNull();
+        expect(rules().noted.size).toBe(0);
+        expect(await take(newer((made) => ((made as Record<string, unknown>).noted = "accounts")))).toMatch(/cannot be read/);
     });
 
     it("are left alone when they are broken in any way", async () => {

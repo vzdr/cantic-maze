@@ -37,6 +37,8 @@ export type Sign =
     | "tool"
     | "loot"
     | "harvest"
+    | "accounts"
+    | "forged"
     | "walked"
     | "refused"
     | "rejected"
@@ -811,6 +813,10 @@ export function isSignIn(pathname: string): boolean {
     return rules().addresses.signIn.test(pathname);
 }
 
+/** Where somebody makes an account for themselves. Under an API that may be the list that they are put on. */
+const SIGNS_UP = /(?:^|\/)(?:sign-?up|register|registration|registro|join|create-?(?:user|account))(?:\/|$)|(?:^|\/)(?:users?|accounts?|customers?|members?)\/?$/i;
+export const isSignUp = (pathname: string): boolean => SIGNS_UP.test(pathname);
+
 /** Whether an address is for signing in or for what comes with it: a second step, or another token for the one that ran out. */
 export const isAboutSignIn = (pathname: string): boolean => isSignIn(pathname) || rules().addresses.signInToo.test(pathname);
 
@@ -1030,7 +1036,7 @@ export function showsBy(headers: Headers): Shows {
 }
 
 /** A part of an address, or of its query, that nobody can guess. */
-const isUnguessable = (part: string): boolean => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(part) || hasLongRow(part);
+export const isUnguessable = (part: string): boolean => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(part) || hasLongRow(part);
 
 /** A number that was drawn (UUID), alone or with an ending behind it. Others of the kind are made from the time, or count up. */
 const WAS_DRAWN = /^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?:\.\w{1,16})?$/i;

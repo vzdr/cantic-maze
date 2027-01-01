@@ -773,6 +773,12 @@ final class Signs
         return self::isSignIn($path) || preg_match(Rules::current()->addresses['signInToo'], $path) === 1;
     }
 
+    /** Where somebody makes an account for themselves. Under an API that may be the list that they are put on. */
+    public static function isSignUp(string $path): bool
+    {
+        return preg_match('~(?:^|/)(?:sign-?up|register|registration|registro|join|create-?(?:user|account))(?:/|$)|(?:^|/)(?:users?|accounts?|customers?|members?)/?$~iD', $path) === 1;
+    }
+
     /** Whether a request is another service calling the website: a payment that went through, a parcel that left. */
     public static function isCallback(string $method, string $path): bool
     {
@@ -979,11 +985,17 @@ final class Signs
     public static function wasToldOf(string $path, string $query): bool
     {
         foreach (array_merge(explode('/', $path), array_column(self::fieldsIn($query), 1)) as $part) {
-            if (preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iD', $part) === 1 || self::hasLongRow($part)) {
+            if (self::isUnguessable($part)) {
                 return true;
             }
         }
         return false;
+    }
+
+    /** A part of an address, or of its query, that nobody can guess. */
+    public static function isUnguessable(string $part): bool
+    {
+        return preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iD', $part) === 1 || self::hasLongRow($part);
     }
 
     /**

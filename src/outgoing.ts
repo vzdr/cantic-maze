@@ -11,12 +11,16 @@
 //     waits at all. The bytes go out as they come, and a copy of them is looked at afterwards.
 //
 // Of HTTP/2 Node has no such list, and nothing is looked at there.
+//
+// All of this happens in the middle of the website's own work: whatever is thrown here is thrown at the website, which would break off, and Node might end it for that.
+// So what is decided here is asked with a net under it (orElse), and where it fails the answer goes out as it is.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type * as Http from "node:http";
 import type * as Zlib from "node:zlib";
 
 import { isLookedThrough, isOnlyBegun, type Look, LOOKED_THROUGH, WAITED_AT_MOST_MS, WAITED_FOR_MS } from "./leaks.js";
+import { orElse } from "./small.js";
 
 type Then = (error?: Error | null) => void;
 interface Waiting {
@@ -43,9 +47,11 @@ interface Inside {
 }
 type Answer = ServerResponse & Inside;
 
+/** Whether an answer is one of Node's, in which nothing is nailed down that has to be taken in hand: half of this is worse than nothing. */
 const isKnown = (res: ServerResponse): res is Answer => {
     const { outputData, outputSize, _writeRaw, _flush, _onPendingData } = res as Partial<Answer>;
-    return Array.isArray(outputData) && typeof outputSize === "number" && [_writeRaw, _flush, _onPendingData].every((one) => typeof one === "function");
+    const isLoose = ["_writeRaw", "_flush", "end", "writableLength", "writableHighWaterMark"].every((name) => Object.getOwnPropertyDescriptor(res, name)?.configurable !== false);
+    return Array.isArray(outputData) && typeof outputSize === "number" && [_writeRaw, _flush, _onPendingData].every((one) => typeof one === "function") && isLoose && Object.isExtensible(res);
 };
 
 /** What opens an answer that is pressed. It may stop in the middle. */
@@ -62,7 +68,8 @@ const OPENS: Record<string, (pressed: Buffer, zlib: typeof Zlib) => Buffer> = {
 /** What a head says under a name. */
 const saidIn = (head: string, name: string): string => new RegExp(`\\r\\n${name}:[ \\t]*([^\\r\\n]*)`, "i").exec(head)?.[1].trim().toLowerCase() ?? "";
 /** Whether an answer with this head is one to look at. */
-const isToBeRead = (status: number, head: string, { ofPages }: Look): boolean => status >= 200 && status < 300 && isLookedThrough(saidIn(head, "content-type"), ofPages) && OPENS[saidIn(head, "content-encoding")] !== undefined;
+const isToBeRead = (status: number, head: string, { ofPages }: Look): boolean =>
+    orElse(() => status >= 200 && status < 300 && isLookedThrough(saidIn(head, "content-type"), ofPages) && OPENS[saidIn(head, "content-encoding")] !== undefined, false);
 
 /** An answer that goes out in pieces says before each how long it is. This is what stands in them, as far as it goes. */
 function piecesOf(bytes: Buffer): Buffer {
@@ -127,20 +134,24 @@ export function watch(answer: ServerResponse, look: Look, zlib: typeof Zlib) {
     let size = 0;
     const own = res._writeRaw;
     const putBack = putInside(res, "_writeRaw", function (data, encoding, callback, length) {
-        if (res._header !== null) {
-            if (seen.length === 0 && !isToBeRead(res.statusCode, res._header, look)) {
-                putBack();
-            } else {
-                // Whoever wrote it may use its memory for something else afterwards.
-                seen.push({ data: typeof data === "string" ? data : Buffer.from(data), encoding: typeof encoding === "function" ? null : encoding, callback: null });
-                size += data.length;
-                if (size >= LOOKED_THROUGH) {
-                    over();
-                }
-            }
-        }
+        orElse(() => keep(data, typeof encoding === "function" ? null : encoding), undefined);
         return own.call(res, data, encoding, callback, length);
     });
+    function keep(data: string | Uint8Array, encoding: Waiting["encoding"]) {
+        if (res._header === null) {
+            return;
+        }
+        if (seen.length === 0 && !isToBeRead(res.statusCode, res._header, look)) {
+            putBack();
+            return;
+        }
+        // Whoever wrote it may use its memory for something else afterwards.
+        seen.push({ data: typeof data === "string" ? data : Buffer.from(data), encoding, callback: null });
+        size += data.length;
+        if (size >= LOOKED_THROUGH) {
+            over();
+        }
+    }
     function over() {
         const [head, waiting] = [res._header, seen.splice(0)];
         putBack();
@@ -203,7 +214,7 @@ export function hold(req: IncomingMessage, answer: ServerResponse, look: Look, {
             state = "waits";
             // An answer that goes on for as long as somebody listens is never through.
             timer = setTimeout(() => {
-                if (!isOnlyBegun(saidSoFar())) {
+                if (isBegun()) {
                     lookNow();
                     return;
                 }
@@ -220,7 +231,7 @@ export function hold(req: IncomingMessage, answer: ServerResponse, look: Look, {
             if (state !== "waits") {
                 return;
             }
-            if (res.writableEnded || (isLate && !isOnlyBegun(saidSoFar()))) {
+            if (res.writableEnded || (isLate && isBegun())) {
                 lookNow();
             } else if (typeof one.callback === "function") {
                 // Whoever writes the next piece only once this one is out would wait for us, and we for the next piece.
@@ -269,15 +280,8 @@ export function hold(req: IncomingMessage, answer: ServerResponse, look: Look, {
         }
     }
 
-    /** What there is of it by now, as text. */
-    function saidSoFar(): string {
-        try {
-            return textOf(res._header ?? "", res.outputData, zlib);
-        } catch {
-            // It cannot be opened: then it is not worth a wait either.
-            return "?";
-        }
-    }
+    /** Whether there is something of it to look at by now. What cannot be opened is not worth a wait either. */
+    const isBegun = (): boolean => orElse(() => !isOnlyBegun(textOf(res._header ?? "", res.outputData, zlib)), true);
 
     function lookNow() {
         if (isLooking || state !== "waits") {
@@ -295,7 +299,8 @@ export function hold(req: IncomingMessage, answer: ServerResponse, look: Look, {
         if (seen === null) {
             letGo();
         } else {
-            void putInItsPlace(seen);
+            // Half of another answer is nothing that anybody could do something with.
+            void putInItsPlace(seen).catch(() => res.destroy());
         }
     }
 

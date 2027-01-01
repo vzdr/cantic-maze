@@ -1,6 +1,6 @@
 # Settings
 
-You don't need any of these to start. Set them where your site runs, like any other environment variable.
+You don't need any of these to start. Set them where your site runs, like any other environment variable. [On a Linux server without Docker](any-language.md#on-a-server-without-docker) they have a file of their own.
 
 | Setting | What it does |
 |---|---|

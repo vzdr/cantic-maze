@@ -46,7 +46,7 @@ final class Updater
     }
 
     /** What there is to say of the plugin, as WordPress shows it under "View details": what its own readme says. */
-    private static function details(): object
+    private static function details(): array
     {
         $readme = (string) @file_get_contents(__DIR__ . '/readme.txt');
         $named = static function (string $name) use ($readme): string {
@@ -61,8 +61,7 @@ final class Updater
             /* translators: 1: the newest version, 2: the one that is installed */
             $sections['changelog'] = '<p>' . esc_html(sprintf(__('Version %1$s is out. What is new in it stands here once you have it. This is what was new up to %2$s, the one you have.', 'cantic-maze'), $newest['version'], Maze::VERSION)) . '</p>' . ($sections['changelog'] ?? '');
         }
-        return (object) [
-            'name' => 'Cantic Maze', 'slug' => 'cantic-maze', 'external' => true, 'author' => '<a href="https://cantic.ai">Cantic</a>', 'homepage' => 'https://maze.cantic.ai',
+        return [
             'version' => $isOutdated ? $newest['version'] : Maze::VERSION, 'download_link' => $isOutdated ? $newest['package'] : '',
             // WordPress compares them to the letter, and 7.2.1 is a 7.2.
             'requires' => $named('Requires at least'), 'requires_php' => $named('Requires PHP'), 'tested' => strncmp("$here.", "$tested.", strlen($tested) + 1) === 0 ? $here : $tested,
@@ -110,20 +109,29 @@ final class Updater
     public static function start(): void
     {
         // WordPress asks the host named in the plugin's Update URI, and nobody else, about this plugin.
-        add_filter('update_plugins_maze.cantic.ai', static function ($update, $data, $file) {
+        add_filter('update_plugins_maze.cantic.ai', Plugin::safely(static function ($update, $data, $file) {
             $newest = $file === self::PLUGIN ? self::newest() : null;
             if ($newest === null) {
                 return $update;
             }
             return self::entry($newest);
-        }, 10, 3);
+        }), 10, 3);
         // What there is to say of a plugin WordPress asks wordpress.org, which does not know this one.
         add_filter('plugins_api', static function ($said, $what = '', $about = null) {
-            return $said === false && $what === 'plugin_information' && ($about->slug ?? '') === 'cantic-maze' ? self::details() : $said;
+            if ($said !== false || $what !== 'plugin_information' || ($about->slug ?? '') !== 'cantic-maze') {
+                return $said;
+            }
+            $basics = ['name' => 'Cantic Maze', 'slug' => 'cantic-maze', 'external' => true, 'author' => '<a href="https://cantic.ai">Cantic</a>', 'homepage' => 'https://maze.cantic.ai',
+                'version' => Maze::VERSION, 'sections' => ['description' => '<p><a href="https://maze.cantic.ai">maze.cantic.ai</a></p>']];
+            try {
+                return (object) (self::details() + $basics);
+            } catch (\Throwable $error) {
+                return (object) $basics;
+            }
         }, 10, 3);
         // By itself, from the start: a lock that is out of date is a poor one. It is WordPress's own switch
         // that is put on here, once, so the owner sees it in the list of plugins and can put it off.
-        register_activation_hook(__DIR__ . '/cantic-maze.php', static function (): void {
+        register_activation_hook(__DIR__ . '/cantic-maze.php', Plugin::safely(static function (): void {
             $on = (array) get_site_option('auto_update_plugins', []);
             if (!in_array(self::PLUGIN, $on, true)) {
                 update_site_option('auto_update_plugins', array_merge($on, [self::PLUGIN]));
@@ -134,36 +142,55 @@ final class Updater
                 $known->no_update = [self::PLUGIN => (object) (self::entry(['version' => Maze::VERSION, 'package' => '']) + ['new_version' => Maze::VERSION, 'plugin' => self::PLUGIN])] + (array) ($known->no_update ?? []);
                 set_site_transient('update_plugins', $known);
             }
-        });
+        }));
         // An update replaces every file, this one's work along with them.
-        add_action('upgrader_process_complete', [self::class, 'hide'], 10, 0);
+        add_action('upgrader_process_complete', Plugin::safely([self::class, 'hide']), 10, 0);
         // Whatever is to take this plugin's place, whatever it is called and wherever it lies, is one that we have signed.
         add_filter('upgrader_pre_download', static function ($reply, $package, $upgrader = null, $about = []) {
             $ours = ($about['plugin'] ?? '') === self::PLUGIN || (is_string($package) && preg_match('~/pkg/cantic-maze-[^/]*$~D', $package) === 1);
             if ($reply !== false || !$ours) {
                 return $reply;
             }
-            $newest = self::newest();
-            if ($newest === null || $newest['package'] !== $package) {
-                return new \WP_Error('cantic_maze_unknown', __('This version of Cantic Maze is not one that was offered.', 'cantic-maze'));
+            try {
+                return self::fetched($package);
+            } catch (\Throwable $error) {
+                // Left to itself, WordPress would fetch it and put it in place without a look at who signed it.
+                return self::unsigned();
             }
-            require_once ABSPATH . 'wp-admin/includes/file.php';
-            $agent = static function (): string {
-                return self::AGENT;
-            };
-            add_filter('http_headers_useragent', $agent);
-            $file = download_url($package, 60);
-            remove_filter('http_headers_useragent', $agent);
-            if (is_wp_error($file)) {
-                return $file;
-            }
-            // The version is signed along with the file: an old one, with a hole in it that is known by now, cannot be passed off as new.
-            if (!Rules::isSigned('cantic-decoy-plugin:' . $newest['version'] . ':' . hash_file('sha256', $file), $newest['signature'])) {
-                wp_delete_file($file);
-                return new \WP_Error('cantic_maze_unsigned', __('This version of Cantic Maze is not signed by Cantic, so it was not installed.', 'cantic-maze'));
-            }
-            return $file;
         }, 10, 4);
+    }
+
+    /** @return string|\WP_Error where the new version lies now, or why it is not put in place */
+    private static function fetched(string $package)
+    {
+        $newest = self::newest();
+        if ($newest === null || $newest['package'] !== $package) {
+            return new \WP_Error('cantic_maze_unknown', __('This version of Cantic Maze is not one that was offered.', 'cantic-maze'));
+        }
+        require_once ABSPATH . 'wp-admin/includes/file.php';
+        $agent = static function (): string {
+            return self::AGENT;
+        };
+        add_filter('http_headers_useragent', $agent);
+        try {
+            $file = download_url($package, 60);
+        } finally {
+            remove_filter('http_headers_useragent', $agent);
+        }
+        if (is_wp_error($file)) {
+            return $file;
+        }
+        // The version is signed along with the file: an old one, with a hole in it that is known by now, cannot be passed off as new.
+        if (!Rules::isSigned('cantic-decoy-plugin:' . $newest['version'] . ':' . hash_file('sha256', $file), $newest['signature'])) {
+            wp_delete_file($file);
+            return self::unsigned();
+        }
+        return $file;
+    }
+
+    private static function unsigned(): \WP_Error
+    {
+        return new \WP_Error('cantic_maze_unsigned', __('This version of Cantic Maze is not signed by Cantic, so it was not installed.', 'cantic-maze'));
     }
 }
 

@@ -1,9 +1,12 @@
 <?php
-// Holds the PHP plugin to what the JavaScript plugin says (vectors.json, made by vectors.mjs), and
+// Holds the PHP plugin to what the JavaScript plugin says (vectors.json and vectors-days.json, made by vectors.mjs), and
 // plays the stories that are PHP's own: what a stranger's request looks like, what is written, and
 // that nothing that goes wrong takes the website down.
 //
 //   php php/test/run.php [how many differences to show]
+//
+// With PART=2/4 it plays every fourth day only, beginning with the second: then the four of them can run side by side. The stories are in the first, all of them, because one goes by what another
+// has said before.
 
 namespace Cantic\Maze;
 
@@ -17,7 +20,7 @@ set_error_handler(static function ($level, $said, $file, $line) {
     return false;
 });
 $root = dirname(__DIR__) . '/cantic-maze';
-foreach (['Rules', 'Signs', 'Reading', 'Sent', 'Visitors', 'Whose', 'Leaks', 'Held', 'Store', 'Scales', 'View', 'Inert', 'Beside', 'Given', 'Logins', 'Marks', 'Signed', 'Maze', 'Input', 'Later', 'Look', 'Outgoing', 'Site'] as $part) {
+foreach (['Rules', 'Signs', 'Reading', 'Sent', 'Visitors', 'Whose', 'Leaks', 'Held', 'Store', 'Scales', 'View', 'Inert', 'Beside', 'Given', 'Logins', 'Hands', 'Tokens', 'House', 'Marks', 'Signed', 'Count', 'Maze', 'Input', 'Later', 'Look', 'Outgoing', 'Site'] as $part) {
     require "$root/lib/$part.php";
 }
 
@@ -29,6 +32,11 @@ final class Checked
     public static $shown = 12;
 }
 Checked::$shown = (int) ($argv[1] ?? Checked::$shown);
+/** Whether a day is in the part that is played here, by its place among all of them. */
+$isPlayed = static function (int $at): bool {
+    [$part, $parts] = array_map('intval', explode('/', getenv('PART') ?: '1/1'));
+    return $at % $parts === $part - 1;
+};
 function check(string $what, $is, $should): void
 {
     Checked::$all++;
@@ -406,6 +414,19 @@ foreach ($small['signedInWith'] as [$headers, $query, $should]) {
     // JavaScript gives all of them, and picks some later (Logins::shownIn does both).
     check('signed in with ' . substr((string) json_encode([$headers, $query]), 0, 200), $asOne($itself->shownIn($headers, $query)), array_slice($should, 0, 16));
 }
+foreach ($small['tokens'] as [$value, $should]) {
+    $token = Tokens::of($value, 'session', 'cd_x');
+    if ($token !== null) {
+        sort($token['names'], SORT_STRING);
+    }
+    check('as a token: ' . substr($value, 0, 160), $token === null ? null : [$token['isSigned'], $token['signature'] !== '', $token['way'], $token['key'], $token['names'], $token['called']], $should);
+}
+foreach ($small['tokensIn'] as [$headers, $should]) {
+    $found = array_map(static function (array $token): array {
+        return [$token['way'], $token['called'], count($token['names'])];
+    }, $itself->tokensIn($headers));
+    check('tokens in ' . substr((string) json_encode($headers), 0, 200), [$found, Tokens::mayBeIn($headers) || $found === []], [$should, true]);
+}
 foreach ($small['handedOut'] as [$lines, $signsIn, $should]) {
     check('handed out by ' . json_encode([$lines, $signsIn]), $asOne($itself->setBy($lines, $signsIn)), $should);
 }
@@ -413,9 +434,9 @@ foreach ($small['saidBack'] as [$type, $text, $should]) {
     check("said back as $type: $text", $asOne($itself->saidBy($type, $text)), $should);
 }
 foreach ($small['typed'] as [$type, $text, $should]) {
-    check('whether a name is said in ' . substr((string) json_encode([$type, $text]), 0, 200), Logins::saysAName($type, $text), $should);
+    check('the name that is said in ' . substr((string) json_encode([$type, $text]), 0, 200), Logins::nameTyped($type, $text), $should);
 }
-check('a form that PHP has taken apart says the same', [Logins::saysAName('', '', ['user' => ['email' => 'Ana@Mail.net', 'password' => 'x'], 'remember' => '1']), Logins::saysAName('', '', ['password' => 'x'])], [true, false]);
+check('a form that PHP has taken apart says the same', [Logins::nameTyped('', '', ['user' => ['email' => 'Ana@Mail.net', 'password' => 'x'], 'remember' => '1']), Logins::nameTyped('', '', ['password' => 'x'])], ['Ana@Mail.net', '']);
 foreach ($small['markings'] as [$key, $when, $whose, $names, $saidAlong, $made, $asked]) {
     $marks = new Marks($key);
     check("the marks of $key", [$marks->names(), $marks->saidAlong(), $marks->made($when, $whose)], [$names, $saidAlong, $made]);
@@ -431,6 +452,8 @@ final class Memory implements Store
 {
     public $kept = [];
     public $writes = 0;
+    /** What the website says with everything is about no visitor (House.php): how often that is written is counted apart (stories/house.php). */
+    public $ofTheWebsite = 0;
     private $now;
 
     public function __construct(callable $now)
@@ -446,7 +469,7 @@ final class Memory implements Store
 
     public function put(string $name, array $value, int $seconds): void
     {
-        $this->writes++;
+        strncmp($name, 'house-', 6) === 0 ? $this->ofTheWebsite++ : $this->writes++;
         $this->kept[$name] = [($this->now)() + $seconds, $value];
     }
 
@@ -476,6 +499,75 @@ $clock = 0;
 $now = static function () use (&$clock) {
     return $clock;
 };
+foreach ($small['counted'] as $nth => [$servers, $comes]) {
+    $clock = 1810000000;
+    $count = new Count(new Memory($now), $now);
+    $whose = [];
+    foreach ($comes as [$later, $connected, $headers]) {
+        $clock += $later;
+        // Where the web server has taken away what there was to count, PHP goes by who connected. Node never does: it is the web server there.
+        $whose[] = isset($headers['x-forwarded-for']) ? $count->whose($servers, $connected, $headers) : null;
+    }
+    $should = array_map(static function (array $come): ?array {
+        return isset($come[2]['x-forwarded-for']) ? $come[3] : null;
+    }, $comes);
+    check("whose requests they are by how many servers were counted, day $nth", $whose, $should);
+}
+// Which tokens the website is seen to make, and which ones somebody made of them.
+$clock = 1810000000;
+foreach ($small['forgeries']['played'] as $nth => $steps) {
+    $forgeries = new Tokens(new Memory($now), $now);
+    $as = static function (int $at, string $called) use ($small): array {
+        return ['mark' => "m$at"] + Tokens::of($small['forgeries']['all'][$at], $called, 'cd_x');
+    };
+    foreach ($steps as $step => [$what, $at, $called, $by]) {
+        if ($what === 'makes') {
+            $forgeries->makes([$as($at, $called)], $by);
+            continue;
+        }
+        [$login, $should] = [$steps[$step][4], $steps[$step][5]];
+        $forged = $forgeries->forgedIn([$as($at, $called)], $by, static function () use ($login): string {
+            return $login === null ? '' : "l$login";
+        });
+        check("forged at website $nth, step $step", $forged, $should === null ? null : ['mark' => "m$should[0]", 'own' => "m$should[1]", 'login' => $should[2] === null ? '' : "l$should[2]", 'isOneOfSeveral' => $should[3]]);
+    }
+}
+// One hand with the logins of several people: which of them have been at it, and when.
+$timesKnown = 0;
+foreach ($small['hands']['played'] as $nth => $steps) {
+    $hands = new Hands(new Memory($now), $now);
+    foreach ($steps as $step => [$clock, $host, $at, $method, $id, $whose, $status, $should, $rests]) {
+        $involved = array_keys($hands->answered('a tool', new Request($method, $small['hands']['things'][$at], ['host' => $host], '203.0.113.9'), ['id' => "id $id", 'whose' => "whose $whose", 'name' => "name $id"], $status));
+        natsort($involved);
+        $involved = array_values($involved);
+        check("known in hand $nth, step $step", $involved, array_map(static function (int $one): string {
+            return "id $one";
+        }, $should));
+        if ($should !== []) {
+            $timesKnown++;
+            $hands->forget('a tool', $rests);
+        }
+    }
+}
+check('and that is so in some hundreds of them', $timesKnown > 200, true);
+// What a website says along with whatever it answers.
+foreach ($small['houses'] as $nth => $steps) {
+    $house = new House(new Memory($now), $now, static function (array $list) {
+        return $list[0];
+    });
+    foreach ($steps as $step => $said) {
+        $clock = $said[0];
+        if (count($said) === 5) {
+            $house->hears($said[1], $said[2], $said[3], $said[4]);
+            continue;
+        }
+        $known = $house->says($said[1]);
+        check("what website $nth says with everything, step $step", $known === null ? null : [array_map(null, array_map('strval', array_keys($known['headers'])), array_values($known['headers'])), $known['names']], $said[2]);
+    }
+}
+// What has been played goes, here and after the days: PHP 7.4 has no room for all of it at once.
+unset($small, $as, $vectors['small']);
+$clock = 0;
 /** What the maze service says of the website's addresses, of what stands in front of it, for how long its list is good, and whom other copies of the plugin hold. */
 [$doors, $front, $ttl, $elsewhere, $light] = [null, null, 3600, [], []];
 /** Stands in for the maze service. */
@@ -493,7 +585,11 @@ $service = static function (string $method, string $address, array $headers, ?st
     return ['status' => 200, 'body' => json_encode($said['observe'] ? ['pass' => true] : ['pass' => false, 'status' => $said['held'] && $said['method'] !== 'GET' ? 403 : 200, 'headers' => [['content-type', 'text/plain']], 'bodyBase64' => 'eA=='])];
 };
 $agree = 0;
-foreach ($vectors['days'] as $day => ['began' => $clock, 'doors' => $doors, 'front' => $front, 'ttl' => $ttl, 'held' => $elsewhere, 'light' => $light, 'leftOut' => $leftOut, 'steps' => $steps]) {
+['texts' => $texts, 'days' => $days] = json_decode((string) file_get_contents(__DIR__ . '/vectors-days.json'), true);
+foreach ($days as $day => ['began' => $clock, 'doors' => $doors, 'front' => $front, 'ttl' => $ttl, 'held' => $elsewhere, 'light' => $light, 'leftOut' => $leftOut, 'steps' => $steps]) {
+    if (!$isPlayed($day)) {
+        continue;
+    }
     $store = new Memory($now);
     $options = ['key' => $vectors['siteKey'], 'connected' => true, 'send' => $service, 'freshRules' => false, 'sessionCookies' => $leftOut, 'warn' => 'strlen'];
     (new Maze($store, $options, $now))->refresh();
@@ -520,7 +616,7 @@ foreach ($vectors['days'] as $day => ['began' => $clock, 'doors' => $doors, 'fro
         }
         $isLooked = $outcome === null && $text !== null && $maze->isDue($request);
         $isSample = $isLooked && $maze->isSample($request);
-        $isKept = $isLooked && $status < 300 && Leaks::isLookedThrough($type) && $maze->keepsBack($request, $type, $vectors['texts'][$text], 'shop.example.com', $isSample) !== null;
+        $isKept = $isLooked && $status < 300 && Leaks::isLookedThrough($type) && $maze->keepsBack($request, $type, $texts[$text], 'shop.example.com', $isSample) !== null;
         if ($outcome === null) {
             $maze->answered($request, $status, $step[15] ?? [], null, '', false, $step[12] ?? false, $type, $step[16] ?? '');
         }
@@ -534,10 +630,11 @@ foreach ($vectors['days'] as $day => ['began' => $clock, 'doors' => $doors, 'fro
         }
     }
 }
-echo count($vectors['days']) . " days, $agree requests decided alike\n";
+echo count(array_filter(array_keys($days), $isPlayed)) . " days, $agree requests decided alike\n";
 [$doors, $front, $ttl, $elsewhere, $light] = [null, null, 3600, [], []];
+unset($days, $texts, $steps, $step);
 
-foreach (glob(__DIR__ . '/stories/*.php') ?: [] as $story) {
+foreach ($isPlayed(0) ? glob(__DIR__ . '/stories/*.php') : [] as $story) {
     require $story;
 }
 

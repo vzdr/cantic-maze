@@ -79,6 +79,19 @@ describe("what ordinary use costs", () => {
         expect(all.seen).toBeLessThan(200);
     });
 
+    it("little for a tool that reads all that there is with a login, though what it is told is compared with what it is told with the next one", () => {
+        const [compared, alone] = [true, false].map((isCompared) => {
+            const { ask } = website();
+            return (kind: string, many: number) => Array.from({ length: many }, (_, nth) => ask(`/api/${kind}/${nth}`, { from: "198.51.100.7", bare: false, walker: "a login", isCompared }));
+        });
+        const timesSeen = (all: boolean[]) => all.filter(Boolean).length;
+        const products = compared("products", 1000);
+        // The first ones are each seen, and so are as many of every kind.
+        expect([products.slice(0, 30), compared("letters", 30)]).toEqual([Array(30).fill(true), Array(30).fill(true)]);
+        expect(timesSeen(products) - timesSeen(alone("products", 1000))).toBeLessThanOrEqual(30);
+        expect(timesSeen(products)).toBeLessThan(200);
+    });
+
     it("nothing for a monitor, once it was given the same a few times, and nothing for visitors in a browser", () => {
         const { ask, all } = website();
         for (let minute = 0; minute < 500; minute++) {

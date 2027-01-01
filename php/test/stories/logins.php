@@ -635,4 +635,334 @@ foreach (range(1, 14) as $guess) {
 }
 check('wrong passwords are counted there as anywhere', [$guesses[0], end($guesses)], ['website', 'plugin']);
 $pack = [];
+
+// ---- one hand with the logins of several people (Hands.php)
+
+/** Anna, Ben and Cleo have letters of their own, by the thousands in their numbers, and nobody is given somebody else's. */
+$reads = static function (Store $store, string $from, array $shows, string $who, array $numbers, array $says = [], array $more = []) use ($at): array {
+    return array_map(static function (int $number) use ($at, $store, $from, $shows, $who, $says, $more): string {
+        $isTheirs = intdiv($number, 1000) === ['anna' => 1, 'ben' => 2, 'cleo' => 3][$who];
+        return $at($store, $from, "/api/letters/$number", $shows, ($isTheirs ? ['status' => 200] : []) + $says + ['status' => 403], $more)[0];
+    }, $numbers);
+};
+$cookieOf = static function (string $who) use ($drawn): array {
+    return ['cookie' => 'sid=' . $drawn($who)];
+};
+$tokenOf = static function (string $who) use ($drawn): array {
+    return ['authorization' => 'Bearer ' . $drawn($who)];
+};
+$inToken = static function (string $who) use ($drawn): array {
+    return ['type' => 'application/json', 'text' => json_encode(['token' => $drawn($who)]), 'cookies' => []];
+};
+$signs = static function () use (&$told): array {
+    return array_values(array_filter(array_column($told, 'tripped')));
+};
+$from = 0;
+/** Somewhere else each time. */
+$anywhere = static function () use (&$from): string {
+    $from++;
+    return '198.18.' . intdiv($from, 250) . '.' . (1 + $from % 250);
+};
+// What counts and what does not is played in both languages (vectors.mjs), and told one by one in plugin/test/hands.test.ts. This is what becomes of it, and what is written down.
+[$asTheyAre, $withALock] = array_map(static function (array $other): Rules {
+    return Rules::read((string) json_encode($other + json_decode((string) file_get_contents(dirname(__DIR__, 2) . '/cantic-maze/rules.json'), true), JSON_UNESCAPED_SLASHES));
+}, [[], ['noted' => []]]);
+/** Ben reads a letter of his own, and then asks for so many of Anna's. */
+$bensWay = [2001, 1001, 1002, 1003];
+$isAccounts = static function (array $one): bool {
+    return in_array($one['tripped'][0] ?? '', ['accounts', 'harvest'], true);
+};
+foreach (['a cookie' => [$cookieOf, 403], 'a token' => [$tokenOf, 404], 'a cookie, on a website that says of everything that nobody is signed in' => [$cookieOf, 401]] as $by => [$shownBy, $no]) {
+    foreach ([[], ['accounts']] as $takes) {
+        foreach (['only noted' => $asTheyAre, 'locked out for' => $withALock] as $what => $rules) {
+            Rules::goBy($rules);
+            [$pack, $isNoted, $about] = [['takes' => $takes], $rules === $asTheyAre, "$what, with $by"];
+            [$store, $told, $there] = [$opened(), [], $anywhere()];
+            foreach (['anna', 'ben'] as $who) {
+                $signsIn($store, $there, $PYTHON, $who, $drawn($who), $shownBy === $tokenOf ? $inToken($who) : []);
+            }
+            $signsIn($store, $anywhere(), $CHROME, 'ben', $drawn('ben at home'));
+            $goesOn = static function () use ($reads, $store, $there, $shownBy, $PYTHON, $bensWay, $no): array {
+                return array_merge($reads($store, $there, $shownBy('anna') + $PYTHON, 'anna', [1001, 1002, 1003]), $reads($store, $there, $shownBy('ben') + $PYTHON, 'ben', $bensWay, ['status' => $no]));
+            };
+            check("Anna's letters are asked for, and then with Ben's login: $about", $goesOn(), array_fill(0, 7, 'website'));
+            $no === 401 && check('that counts once the website says who Ben is after all', $at($store, $there, '/api/me', $shownBy('ben') + $PYTHON)[0], 'website');
+            check("the service is told of it once, in a word that it knows, and of whom only where they are out: $about", array_map(static function (array $one): array {
+                return [$one['tripped'], $one['held'], $one['watch'], $one['visitor'] === '', $one['address'] === ''];
+            }, array_values(array_filter($told, $isAccounts))), [[[$takes === [] ? 'harvest' : 'accounts'], !$isNoted, $isNoted, $isNoted, true]]);
+            check("tools are out with both, wherever they are shown, or nobody is: $about", array_map(static function (array $headers) use ($at, $store, $anywhere): string {
+                return $at($store, $anywhere(), '/account', $headers)[0];
+            }, [$shownBy('anna') + $PYTHON, $shownBy('ben') + $PYTHON, $shownBy('anna') + ['user-agent' => 'curl/8.7'], $shownBy('anna') + $CHROME, $shownBy('ben') + $APP, $cookieOf('ben at home') + $CHROME]), array_merge(array_fill(0, 3, $isNoted ? 'website' : 'plugin'), array_fill(0, 3, 'website')));
+            $itsOwner = (new Maze($store, ['key' => 'cd_logins'], $now))->caught();
+            check("and the owner on their own page: $about", [count($itsOwner), $itsOwner[0]['signs'], isset($itsOwner[0]['noted'])], [1, ['accounts'], $isNoted]);
+            check('nobody finds in what is kept who that was, or what they read', [stripos($written($store), 'anna'), strpos(json_encode(array_intersect_key($store->kept, array_flip(preg_grep('/^l-/', array_keys($store->kept)))), JSON_UNESCAPED_SLASHES), 'letters')], [false, false]);
+            $told = [];
+            $isNoted && $goesOn() && $no === 401 && $at($store, $there, '/api/me', $shownBy('ben') + $PYTHON);
+            check("whoever goes on like that is no more news within the hour: $about", array_filter($told, $isAccounts), []);
+            $clock += 3601;
+            check("after an hour everybody is in: $about", $at($store, $there, '/account', $shownBy('ben') + $PYTHON)[0], 'website');
+            $goesOn();
+            $no === 401 && $at($store, $there, '/api/me', $shownBy('ben') + $PYTHON);
+            check("and it is news again: $about", count(array_filter($told, $isAccounts)), 1);
+        }
+    }
+}
+$pack = [];
+
+// From here on there is a lock on it: whatever is nothing then is nothing at all.
+[$store, $told, $there] = [$opened(), [], $anywhere()];
+foreach (['anna', 'ben', 'cleo'] as $who) {
+    $signsIn($store, $there, $PYTHON, $who, $drawn($who));
+}
+foreach ([1001, 2001, 3001, 1002, 2002, 3002, 1003, 2003, 3003] as $number) {
+    foreach (['anna', 'ben', 'cleo'] as $who) {
+        $reads($store, $there, $cookieOf($who) + $PYTHON, $who, [$number]);
+    }
+}
+check('somebody looks for parcels with one login after the other', [$at($store, $there, '/account', $cookieOf('anna') + $PYTHON)[0], array_filter($told, $isAccounts)], ['website', []]);
+
+// A website's own pages may be made in Python: it asks for each of its customers, and is known for that.
+[$store, $told, $there] = [$opened(), [], $anywhere()];
+foreach (['cleo', 'dora', 'eva'] as $who) {
+    $signsIn($store, $there, $PYTHON, $who, $drawn("$who there"));
+    foreach (['/account', '/api/orders', '/api/me'] as $address) {
+        $at($store, $there, $address, $cookieOf("$who there") + $PYTHON);
+    }
+}
+$clock += 3 * 86400;
+foreach (['anna' => [1001, 1002, 1003, 1004], 'ben' => [2001, 1001, 1002, 1003, 1004]] as $who => $numbers) {
+    $signsIn($store, $there, $PYTHON, $who, $drawn($who));
+    $reads($store, $there, $cookieOf($who) + $PYTHON, $who, $numbers);
+}
+check('a front end in Python asks for its customers', [$at($store, $there, '/account', $cookieOf('ben') + $PYTHON)[0], array_filter($told, $isAccounts), preg_grep('/^l-hand-/', array_keys($store->kept))], ['website', [], []]);
+
+// Whoever is nobody of the kind.
+foreach (['an app' => $APP, 'a browser' => $CHROME, 'a server' => ['user-agent' => 'node'], 'a front end' => ['user-agent' => 'axios/1.7']] as $what => $headers) {
+    [$store, $there] = [$opened(), $anywhere()];
+    $got = [];
+    foreach (['anna', 'ben'] as $who) {
+        $signsIn($store, $there, $headers, $who, $drawn($who));
+        $reads($store, $there, $cookieOf($who) + $headers, $who, [2001, 1001, 1002, 1003, 1004]);
+        $got[] = $at($store, $there, '/account', $cookieOf($who) + $headers)[0];
+    }
+    check("two people behind $what go on, and nothing is written down of it", [$got, preg_grep('/^l-(?:hand|whose|own)-/', array_keys($store->kept))], [['website', 'website'], []]);
+}
+[$store, $there] = [$opened(), $anywhere()];
+foreach (['anna', 'ben'] as $who) {
+    $signsIn($store, $anywhere(), $CHROME, $who, $drawn($who));
+    $reads($store, $there, $cookieOf($who) + $PYTHON, $who, [2001, 1001, 1002, 1003, 1004]);
+}
+check('of a login that a browser was given nobody knows whose it is', [$at($store, $there, '/account', $cookieOf('ben') + $PYTHON)[0], preg_grep('/^l-(?:hand|whose|own)-/', array_keys($store->kept))], ['website', []]);
+[$store, $there] = [$opened(), $anywhere()];
+$got = [];
+foreach (range(1001, 1006) as $number) {
+    // They sign in for everything that they do, take the letter away, and ask whether it is gone.
+    foreach (['once' => 200, 'twice' => 404] as $time => $status) {
+        $at($store, $there, '/api/login', $PYTHON, ['sent' => json_encode(['email' => $time === 'once' ? 'anna@mail.net' : ' Anna@Mail.net', 'password' => 'x']), 'cookies' => ['sid=' . $drawn("anna $number $time") . '; HttpOnly']]);
+        $got[] = $at($store, $there, "/api/letters/$number", $cookieOf("anna $number $time") + $PYTHON, ['status' => $status])[0];
+    }
+}
+check('whoever signs in twice is one person', array_unique($got), ['website']);
+[$store, $there] = [$opened(), $anywhere()];
+foreach (['anna', 'ben'] as $who) {
+    $signsIn($store, $there, $PYTHON, $who, $drawn($who));
+}
+$page = array_map(static function (string $part): string {
+    return "/api/teams/3f2b8c1e-5d47-4a90-9c36-7e1f0b2d8a54$part";
+}, ['', '/members', '/files', '/bills', '/history', '/letters/1001', '/letters/1002']);
+foreach ([['anna', 200], ['ben', 403]] as [$who, $status]) {
+    foreach ($page as $address) {
+        $at($store, $there, $address, $cookieOf($who) + $PYTHON, ['status' => $status]);
+    }
+}
+check('the link of one team is one thing, whatever stands on its page', $at($store, $there, '/account', $cookieOf('ben') + $PYTHON)[0], 'website');
+foreach (['anna' => [2001], 'ben' => [2001, 1001, 1002]] as $who => $numbers) {
+    $who === 'anna' && $reads($store, $there, $cookieOf('anna') + $PYTHON, 'anna', [1001, 1002]);
+    $clock += $who === 'anna' ? 601 : 0;
+    $who === 'ben' && $reads($store, $there, $cookieOf('ben') + $PYTHON, 'ben', $numbers);
+}
+$reads($store, $there, $cookieOf('anna') + $PYTHON, 'anna', [1003]);
+$reads($store, $there, $cookieOf('ben') + $PYTHON, 'ben', [1003]);
+check('what somebody had more than ten minutes before says nothing', $at($store, $there, '/account', $cookieOf('ben') + $PYTHON)[0], 'website');
+foreach (['goes on' => 'plugin', 'is let go by the owner in between' => 'website'] as $what => $by) {
+    [$store, $there] = [$opened(), $anywhere()];
+    foreach (['anna' => [1001, 1002, 1003], 'ben' => [2001, 1001, 1002]] as $who => $numbers) {
+        $signsIn($store, $there, $PYTHON, $who, $drawn($who));
+        $reads($store, $there, $cookieOf($who) + $PYTHON, $who, $numbers);
+    }
+    $by === 'website' && (new Maze($store, ['key' => 'cd_logins'], $now))->forgetCounts();
+    $reads($store, $there, $cookieOf('ben') + $PYTHON, 'ben', [1003]);
+    check("whoever $what", $at($store, $there, '/account', $cookieOf('ben') + $PYTHON)[0], $by);
+}
+
+// Where the website only watches it is told of, and nobody is held, whatever the rules say.
+foreach ([$asTheyAre, $withALock] as $rules) {
+    Rules::goBy($rules);
+    [$store, $told, $there, $watches] = [$opened(), [], $anywhere(), ['hunt' => 'watch']];
+    foreach (['anna' => [1001, 1002, 1003], 'ben' => $bensWay] as $who => $numbers) {
+        $signsIn($store, $there, $PYTHON, $who, $drawn($who), [], $watches);
+        $reads($store, $there, $cookieOf($who) + $PYTHON, $who, $numbers, [], $watches);
+    }
+    check('a website that only watches is told once', [$signs(), $at($store, $there, '/account', $cookieOf('ben') + $PYTHON, [], $watches)[0]], [[['harvest']], 'website']);
+}
+
+// WordPress says itself whose a login is, whatever that was handed out to, and nothing is written of who it was.
+$store = $opened();
+$there = $anywhere();
+$as = static function (string $who) use ($since, $clock): array {
+    return $since($clock) + ['signedInAs' => static function () use ($who): string {
+        return ['anna' => '12', 'ben' => '7', 'cleo' => ''][$who];
+    }];
+};
+foreach (['anna' => [1001, 1002, 1003], 'cleo' => [3001, 1001, 1002, 1003], 'ben' => $bensWay] as $who => $numbers) {
+    $reads($store, $there, ['cookie' => $inWordPress($who)['cookie']] + $PYTHON, $who, $numbers, [], $as($who));
+    $got = $at($store, $there, '/account', ['cookie' => $inWordPress($who)['cookie']] + $PYTHON, [], $as($who))[0];
+    check("in a WordPress, asked with a login of $who", $got, $who === 'ben' ? 'plugin' : 'website');
+}
+check('their owners are not held for it there', $at($store, $anywhere(), '/account', $inWordPress('ben'), [], $as('ben'))[0], 'website');
+
+// Many a website signs somebody in with that they made an account.
+foreach (['a cookie' => $cookieOf, 'a token' => $tokenOf] as $by => $shownBy) {
+    [$store, $there] = [$opened(), $anywhere()];
+    foreach (['anna', 'ben'] as $who) {
+        $at($store, $there, '/api/register', $PYTHON, ($shownBy === $tokenOf ? $inToken($who) : ['cookies' => ['sid=' . $drawn($who) . '; HttpOnly']]) + ['status' => 201, 'sent' => json_encode(['email' => "$who@mail.net", 'password' => 'x'])]);
+        $reads($store, $there, $shownBy($who) + $PYTHON, $who, $who === 'anna' ? [1001, 1002, 1003] : $bensWay);
+    }
+    check("two accounts that were made just now are in one hand as well, by $by", [$at($store, $there, '/account', $shownBy('anna') + $PYTHON)[0], $at($store, $anywhere(), '/account', $shownBy('ben') + $PYTHON)[0], $at($store, $anywhere(), '/account', $shownBy('ben') + $CHROME)[0]], ['plugin', 'plugin', 'website']);
+}
+// A script of the shop's own puts one person after the other on its list, and tidies up. Its own cookie is another one with every answer.
+[$store, $there] = [$opened(), $anywhere()];
+$signsIn($store, $there, $PYTHON, 'admin', $drawn('admin 0'));
+$got = [];
+foreach (range(1, 12) as $turn) {
+    $renewed = ['cookies' => ['sid=' . $drawn("admin $turn") . '; HttpOnly']];
+    $at($store, $there, '/api/users', $cookieOf('admin ' . ($turn - 1)) + $PYTHON, ['sent' => json_encode(['email' => "new$turn@mail.net", 'password' => 'x']), 'status' => 201] + $renewed);
+    $at($store, $there, '/api/letters/' . (1000 + $turn), $cookieOf("admin $turn") + $PYTHON);
+    $got[] = $at($store, $there, '/api/letters/' . (999 + $turn), $cookieOf("admin $turn") + $PYTHON, ['status' => 404])[0];
+}
+check('whoever puts others on a list is the same one after it', array_unique($got), ['website']);
+Rules::goBy($asTheyAre);
+
+// ---- logins that the website never made (Tokens.php). What counts and what does not is played in both languages (vectors.mjs). This is what is written down of it, and where.
+
+$in64 = static function (array $what): string {
+    return rtrim(strtr(base64_encode((string) json_encode($what)), '+/', '-_'), '=');
+};
+$written64 = static function (string $who, array $more = [], ?string $sign = null, array $head = []) use ($in64, $drawn): string {
+    return $in64($head + ['alg' => 'RS256', 'typ' => 'JWT', 'kid' => 'the-key-of-the-shop']) . '.' . $in64(['sub' => $who, 'email' => "$who@mail.net", 'iat' => 1810000000] + $more) . '.' . ($sign ?? $drawn("signed for $who " . json_encode($more)));
+};
+$handsOver = static function (string $token, string $as = 'token'): array {
+    return $as === 'cookie' ? ['cookies' => ["session=$token; Path=/; HttpOnly"]] : ['type' => 'application/json', 'text' => json_encode(['token' => $token]), 'cookies' => []];
+};
+$shows64 = static function (string $token, string $as = 'token'): array {
+    return $as === 'cookie' ? ['cookie' => "lang=en; session=$token"] : ['authorization' => "Bearer $token"];
+};
+$withTokens = static function (string $as = 'token') use ($opened, $signsIn, $CHROME, $written64, $handsOver): Memory {
+    $store = $opened();
+    foreach (['ben', 'cleo', 'dora'] as $number => $who) {
+        $signsIn($store, "198.51.101.$number", $CHROME, $who, '', $handsOver($written64($who), $as));
+    }
+    return $store;
+};
+$signatureOf = static function (string $token): string {
+    return explode('.', $token)[2];
+};
+foreach (['token', 'cookie'] as $as) {
+    foreach (['other words' => ['eve', ['sub' => 'ben']], 'no signature' => ['eve', ['sub' => 'ben'], '', ['alg' => 'none']]] as $what => $made) {
+        [$store, $told, $there] = [$withTokens($as), [], $anywhere()];
+        $own = $written64('eve');
+        $made[1] = ['sub' => 'ben'];
+        $forged = $written64('ben', [], $made[2] ?? $signatureOf($own), $made[3] ?? []);
+        $signsIn($store, $there, $PYTHON, 'eve', '', $handsOver($own, $as));
+        $got = [];
+        foreach ([$own, $forged, $own] as $token) {
+            $got[] = $at($store, $there, '/api/me', $shows64($token, $as) + $PYTHON)[0];
+        }
+        check("a login with $what, in a $as, is caught at the first", $got, ['website', 'plugin', 'plugin']);
+        check('its owner is told of it, in a word that an older service knows', $signs(), [['exploit'], ['exploit']] === $signs() ? $signs() : [['exploit']]);
+        check('the one that it was made of is out of tools, and stays in the browser', [$at($store, $anywhere(), '/api/me', $shows64($own, $as) + ['user-agent' => 'curl/8.7'])[0], $at($store, $anywhere(), '/account', $shows64($own, $as) + $CHROME)[0]], ['plugin', 'website']);
+        $kept = $written($store);
+        check('nobody finds in what is kept who that was, or any part of a token', array_filter(['eve', 'ben', 'mail.net', $own, $forged, $signatureOf($own), explode('.', $own)[1]], static function (string $secret) use ($kept): bool {
+            return strpos($kept, $secret) !== false;
+        }), []);
+    }
+}
+
+// Ordinary people cost next to nothing.
+$store = $withTokens('cookie');
+$signsIn($store, '203.0.113.5', $CHROME, 'ana', '', $handsOver($written64('ana'), 'cookie'));
+$before = $store->writes;
+for ($visit = 0; $visit < 40; $visit++) {
+    $clock++;
+    $at($store, '203.0.113.5', ['/', '/pricing', '/about'][$visit % 3], $shows64($written64('ana'), 'cookie') + $CHROME, ['type' => 'text/html']);
+}
+check('nothing is written while somebody looks around who has a token', $store->writes, $before);
+for ($visit = 0; $visit < 200; $visit++) {
+    $clock++;
+    $at($store, '203.0.113.5', '/account', $shows64($written64('ana', ['iat' => $clock - 1]), 'cookie') + $CHROME, ['type' => 'text/html'] + $handsOver($written64('ana', ['iat' => $clock]), 'cookie'));
+}
+// How many exactly depends on what the tokens happen to look like: 29 to 41 of 200.
+check('and hardly anything where they are given another one with every page', $store->writes - $before < 60, true);
+$store = $withTokens();
+for ($visit = 0; $visit < 3000; $visit++) {
+    $signsIn($store, '198.51.' . (102 + intdiv($visit, 250)) . '.' . ($visit % 250), $CHROME, "p$visit", '', $handsOver($written64("p$visit")));
+}
+check('three thousand of them are in so many files', count(preg_grep('/^sig-/', array_keys($store->kept))) <= 256, true);
+check('of which none is large', max(array_map(static function (array $entry): int {
+    return strlen((string) json_encode($entry));
+}, array_intersect_key($store->kept, array_flip(preg_grep('/^sig-/', array_keys($store->kept)))))) < 6000, true);
+
+// Somebody signs in every third day, and a guest gets one that nobody signed every day. What stands for a signature goes in time, and a changed one is told from the website's own all along.
+$store = $opened();
+[$oldest, $got] = [0, []];
+for ($day = 0; $day < 90; $day++) {
+    $clock += 86400;
+    $at($store, $anywhere(), '/', $CHROME, $handsOver($written64("guest $day", [], '', ['alg' => 'none']), 'cookie'));
+    if ($day % 3 === 0) {
+        $own = $written64("d$day");
+        $signsIn($store, $anywhere(), $CHROME, "d$day", '', $handsOver($own, 'cookie'));
+    }
+    $got[] = $day < 6 ? 'too early' : $at($store, $anywhere(), '/account', $shows64($written64('ben', [], $signatureOf($own)), 'cookie') + $CHROME)[0];
+    foreach (preg_grep('/^(?:sig-|signatures)/', array_keys($store->kept)) as $name) {
+        foreach ($store->get($name) ?? [] as $one) {
+            $oldest = max($oldest, $clock - (is_array($one) ? $one[4] : $one));
+        }
+    }
+}
+check('a changed one never reaches the website, however few sign in', array_count_values($got), ['too early' => 6, 'plugin' => 84]);
+check('and nothing that stands for a signature is older than four weeks', $oldest >= 13 * 86400 && $oldest < 28 * 86400, true);
+check('that guests get one which nobody signed is known by nothing but when that was', array_keys($store->get('tokens') ?? []), ['unsigned']);
+
+// In a WordPress nothing is known of what it hands out, but for what a tool is given something with.
+$store = new Memory($now);
+$there = $anywhere();
+$at($store, '198.51.100.9', '/api/orders', $CHROME, ['status' => 401], $since(null));
+$own = $written64('eve');
+$got = [];
+foreach ([$own, $written64('ben', [], $signatureOf($own)), $own] as $token) {
+    $got[] = $at($store, $there, '/api/orders', $shows64($token) + $PYTHON, [], $since(null))[0];
+}
+check('in a WordPress, one that another plugin takes', $got, ['website', 'plugin', 'plugin']);
+
+// Its owner tests it, from an address that they named: with a token that they changed, and with two accounts.
+[$store, $told, $there] = [$withTokens(), [], $anywhere()];
+$isTheirs = ['scanners' => [$there]];
+$got = [];
+foreach ([$own, $written64('ben', [], $signatureOf($own)), $own] as $token) {
+    $got[] = $at($store, $there, '/api/me', $shows64($token) + $PYTHON, [], $isTheirs)[0];
+}
+foreach (['anna', 'ben'] as $who) {
+    $signsIn($store, $there, $PYTHON, $who, $drawn($who), [], $isTheirs);
+    $got = array_merge($got, $reads($store, $there, $cookieOf($who) + $PYTHON, $who, [1001, 1002, 1003, 1004], [], $isTheirs));
+}
+check('whoever tests their own website from an address that they named is left alone', [array_unique($got), $signs()], [['website'], []]);
+
+// A website that only watches.
+[$store, $told, $there] = [$withTokens(), [], $anywhere()];
+$signsIn($store, $there, $PYTHON, 'eve', '', $handsOver($own), $watches);
+$got = [];
+foreach ([$own, $written64('ben', [], $signatureOf($own)), $own] as $token) {
+    $got[] = $at($store, $there, '/api/me', $shows64($token) + $PYTHON, [], $watches)[0];
+}
+check('a website that only watches keeps nobody out for it, and is told', [$got, $signs()], [['website', 'website', 'website'], [['exploit']]]);
 $clock = 0;

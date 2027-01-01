@@ -141,14 +141,18 @@ export async function play(port, watch = {}) {
     };
     await owner.before(at);
     await anOrdinaryDay(at);
-    const result = { first: await run(FIRST), hunters: await run(HUNTERS), visitors: await run(VISITORS) };
-    // How long the shop takes over a page, for somebody in a browser: the middle one of three thousand.
-    const { ask } = at(CHROME, { ...says("same-origin", "document"), cookie: STAFF });
-    const times = [];
+    return { first: await run(FIRST), hunters: await run(HUNTERS), visitors: await run(VISITORS) };
+}
+
+/** How many milliseconds the shops at these ports take over a page, for somebody in a browser: the middle one of three thousand. They are asked in turn, so a busy moment of this computer counts for all of them. */
+export async function aPageTakes(ports) {
+    const shops = ports.map((port) => ({ ...visitor(port, "203.0.116.1", { "user-agent": CHROME, ...says("same-origin", "document"), cookie: STAFF }), times: [] }));
     for (let time = 0; time < 3500; time++) {
-        const from = process.hrtime.bigint();
-        await ask("/pricing?plan=pro");
-        times.push(Number(process.hrtime.bigint() - from) / 1e6);
+        for (const { ask, times } of time % 2 === 0 ? shops : shops.toReversed()) {
+            const from = process.hrtime.bigint();
+            await ask("/pricing?plan=pro");
+            times.push(Number(process.hrtime.bigint() - from) / 1e6);
+        }
     }
-    return { ...result, ms: times.slice(500).sort((a, b) => a - b)[1500] };
+    return shops.map(({ times }) => times.slice(500).sort((a, b) => a - b)[1500]);
 }

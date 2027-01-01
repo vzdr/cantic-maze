@@ -44,30 +44,43 @@ Better you hear it from us.
 
 ## Install
 
-**1. Run this in your website's folder.** Put your own address at the end:
+**You'd rather not touch code?** Add your website on [maze.cantic.ai](https://maze.cantic.ai). It looks at your website and shows you the one way that fits.
+
+| Your site | What to do there |
+|---|---|
+| Behind Cloudflare, whatever it's made with | Press **Connect Cloudflare**. [We put it in front of your site](docs/cloudflare.md) |
+| PrestaShop | [Upload one module](docs/php.md#prestashop) in your shop's back office |
+| Joomla, Drupal, OpenCart or other PHP | [Upload one file](docs/php.md#one-file-for-everything-else). The page does the rest |
+| WordPress | [Upload the plugin](docs/php.md#wordpress) and press Activate |
+| Your own code on a Linux server | [Copy one line](docs/any-language.md#on-a-server-without-docker) and run it on that server |
+
+**You have the code?** Run this in its folder, with your own address at the end. Then commit and deploy like you always do.
 
 ```sh
 npx @cantic/maze@latest yourwebsite.com
 ```
 
-**2. Commit and deploy** like you always do.
-
-You get a link to a private page where you can watch what walks in. Press **Check the maze** there to send in a test intruder.
-
-| Your site | What to do |
+| Your site | What the command does |
 |---|---|
-| Next.js, Express or another Node server | The command above. It adds the package and a few lines |
-| Python, Ruby, Java, Go, .NET or anything else | The same command. It adds two lines to your Dockerfile. [No Dockerfile?](docs/any-language.md) |
-| WordPress or PHP | [Download the plugin](https://maze.cantic.ai/cantic-maze.zip), upload it under Plugins, Add New, and press Activate. It works without our server until you turn on the maze |
-| On Vercel, Netlify or AWS Lambda | The same command, plus one setting. The installer shows you which |
-| Behind Cloudflare, whatever it's made with | [One line in a Worker](docs/cloudflare.md), and nothing in your own code |
+| Next.js, Express or another Node server | It adds the package and a few lines |
+| Laravel, Symfony or other PHP in Git | [It adds a folder and one line](docs/php.md#if-you-deploy-from-git) |
+| Python, Ruby, Java, Go, .NET or anything else | It adds two lines to your Dockerfile. [More](docs/any-language.md) |
+| On Vercel, Netlify or AWS Lambda | The same, plus one setting. The installer shows you which |
+
+**You have a Linux server without Docker?** Then run this there instead. It works behind nginx, Caddy and Apache. Your code stays as it is, and there's nothing to deploy. [What it does](docs/any-language.md#on-a-server-without-docker)
+
+```sh
+curl -fsSL https://maze.cantic.ai/linux.sh | sh -s -- yourwebsite.com
+```
+
+Either way you get a link to a private page where you can watch what walks in. Press **Check the maze** there to send in a test intruder.
 
 - **Let your AI assistant do it:** `npx skills add vzdr/cantic-maze`, then ask it to protect your site.
 - **Look first:** add `--dry-run`. It shows every change and makes none.
 - **Start carefully:** set `CANTIC_HUNT=watch`. It lists who it would lock out, and locks out nobody. [From there to the lock](docs/watch-first.md)
 - **You already spot attackers yourself?** Let your own traps or your own code [lock them out](docs/your-own-traps.md).
 - **Without our server:** `npx @cantic/maze@latest alone`. [You get the lock, and it never contacts us](docs/alone.md).
-- **Take it out:** `npx @cantic/maze@latest remove`.
+- **Take it out:** `npx @cantic/maze@latest remove`, or the way your private page says under **Settings**.
 
 ## Does it work?
 
@@ -99,7 +112,7 @@ Not for being on the same network as an attacker. If they have exactly the same 
 On your private page, and wherever you like: Slack, Discord, Teams, Google Chat, Telegram, ntfy on your phone, or [a system of your own](docs/your-own-system.md). If somebody in a browser is locked out, you always get a message, because it might be a customer.
 
 **Does it slow my site down?**
-A page takes 0.05 to 0.3 milliseconds longer.
+A page takes 0.05 to 0.3 milliseconds longer. On WordPress and other PHP it's about 1.
 
 **What's closed, and what leaves my site?**
 Everything that runs on your site is open. The server that makes up the fake company is ours, in the United States, and closed. It's told what an attacker asks for, and nothing about normal visitors. [Exactly what is sent](docs/privacy.md) If that's still too much for you, [run it without our server](docs/alone.md).
@@ -117,6 +130,7 @@ No. Fred Cohen gave attackers false answers on real systems [more than twenty ye
 - [Watch first, then lock](docs/watch-first.md)
 - [Python, Ruby, Java, Go, .NET and other languages](docs/any-language.md)
 - [In front of any website, with Cloudflare](docs/cloudflare.md)
+- [WordPress, shops and other websites in PHP](docs/php.md)
 - [Other Node servers, and sites with their own middleware](docs/node.md)
 - [Without our server](docs/alone.md)
 - [Your own traps, and your own code](docs/your-own-traps.md)

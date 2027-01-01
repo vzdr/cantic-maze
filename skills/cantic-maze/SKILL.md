@@ -36,6 +36,31 @@ Work in the website's folder.
 
 It prints a link to a private page. Give that link to the person only. Don't put it in the code, a commit or an issue.
 
+## Without the website's code
+
+Is it a shop or a club's website on ordinary hosting, or does it go through Cloudflare? Then nobody has to run anything. Send the person to https://maze.cantic.ai. They add their address there, and the page shows them the one way that fits:
+
+- behind Cloudflare: press **Connect Cloudflare**
+- PrestaShop: upload a module in the back office
+- Joomla, Drupal, OpenCart or other PHP: upload one file
+
+If you have the code and it's PHP, the command above does it.
+
+## On a Linux server without Docker
+
+Does the website run on the person's own Linux server, behind nginx, Caddy or Apache? If it isn't PHP, one line on that server does it. It doesn't touch the website's code, and there's nothing to deploy.
+
+It changes the settings of the web server, and it needs root: it calls `sudo` by itself. So ask the person first, and show them what would change:
+
+```sh
+curl -fsSL https://maze.cantic.ai/linux.sh | sh -s -- shop.example.com --dry-run
+```
+
+If they agree, run it without `--dry-run`. It compares the website before and after, and puts everything back if something is different. If it says it can't do it, tell the person what it said. Don't edit the web server's settings yourself.
+
+- `/opt/cantic-maze/cantic-maze check` says whether it works, `update` gets the newest version, and `remove` takes it out.
+- More: https://github.com/vzdr/cantic-maze/blob/main/docs/any-language.md#on-a-server-without-docker
+
 ## WordPress
 
 Download https://maze.cantic.ai/cantic-maze.zip, upload it under Plugins, Add New, and press Activate. It works without the maker's server until somebody presses the button for the maze.

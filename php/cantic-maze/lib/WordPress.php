@@ -108,13 +108,13 @@ final class WordPressSite extends Site
         }
         if (isset($how['to'])) {
             // It sends everybody on who asked for an address with one letter too many at its end.
-            add_action('template_redirect', static function () use ($how): void {
+            add_action('template_redirect', Plugin::safely(static function () use ($how): void {
                 if (is_404() && has_action('template_redirect', 'redirect_canonical') !== false) {
                     $home = (array) wp_parse_url(home_url());
                     wp_redirect("{$home['scheme']}://{$home['host']}" . (isset($home['port']) ? ":{$home['port']}" : '') . $how['to'], 301); // phpcs:ignore WordPress.Security.SafeRedirect.wp_redirect_wp_redirect -- to an address of this very website, with nothing in it that is not plain
                     exit;
                 }
-            }, 9);
+            }), 9);
         }
         if (isset($how['method'])) {
             $this->asksRest($how['method']);
@@ -124,23 +124,23 @@ final class WordPressSite extends Site
         }
         if (isset($how['sent'])) {
             // Somebody who sends something is not sent on to where the page would rather be read.
-            add_action('template_redirect', static function (): void {
+            add_action('template_redirect', Plugin::safely(static function (): void {
                 remove_action('template_redirect', 'redirect_canonical');
-            }, 0);
+            }), 0);
         }
         if (isset($how['untried'])) {
             // A password is not tried where it cannot be right anyway.
-            add_filter('wp_authenticate_user', static function ($user) {
+            add_filter('wp_authenticate_user', Plugin::safely(static function ($user) {
                 if ($user instanceof \WP_User) {
                     $user = clone $user;
                     $user->data = clone $user->data;
                     $user->data->user_pass = '*';
                 }
                 return $user;
-            }, PHP_INT_MAX);
-            add_action('login_init', static function (): void {
+            }), PHP_INT_MAX);
+            add_action('login_init', Plugin::safely(static function (): void {
                 remove_all_actions('wp_login_failed');
-            }, PHP_INT_MAX);
+            }), PHP_INT_MAX);
         }
     }
 
@@ -177,12 +177,12 @@ final class WordPressSite extends Site
         }
         parent::showFirst($isSample);
         foreach (['init', 'wp_loaded', 'template_redirect', 'rest_api_init'] as $moment) {
-            add_action($moment, [$this->outgoing, 'start'], 0, 0);
+            add_action($moment, Plugin::safely([$this->outgoing, 'start']), 0, 0);
         }
-        add_filter('rest_pre_serve_request', function ($served) {
+        add_filter('rest_pre_serve_request', Plugin::safely(function ($served) {
             $this->outgoing->start();
             return $served;
-        }, PHP_INT_MAX);
+        }), PHP_INT_MAX);
     }
 
     /**
@@ -193,9 +193,9 @@ final class WordPressSite extends Site
     {
         parent::lookThrough($outcome);
         foreach (['init', 'wp_loaded', 'template_redirect', 'rest_api_init'] as $moment) {
-            add_action($moment, [$this->look, 'again'], 0, 0);
+            add_action($moment, Plugin::safely([$this->look, 'again']), 0, 0);
         }
-        add_action('shutdown', [$this->look, 'websiteIsDone'], 2, 0);
+        add_action('shutdown', Plugin::safely([$this->look, 'websiteIsDone']), 2, 0);
     }
 
     /**
@@ -266,9 +266,10 @@ final class WordPressSite extends Site
     private function asksRest(string $method): void
     {
         // Only the API hears of it that something was to be done. Everything else sees somebody who reads.
-        add_action('parse_request', static function () use ($method): void {
+        add_action('parse_request', Plugin::safely(static function () use ($method): void {
             $_SERVER['REQUEST_METHOD'] = $method;
-        }, 9);
+        }), 9);
+        // This one stands without a net on purpose: where it fails nothing may be done either.
         add_filter('rest_dispatch_request', static function () {
             return new \WP_Error('rest_forbidden', __('Sorry, you are not allowed to do that.', 'default'), ['status' => 401]); // phpcs:ignore WordPress.WP.I18n.TextDomainMismatch -- WordPress's own words, in WordPress's own translation
         }, PHP_INT_MAX);
@@ -277,7 +278,7 @@ final class WordPressSite extends Site
     /** A comment is turned away with one of WordPress's own reasons: it is closed, or it takes somebody who is signed in, or they come too fast. */
     private function comments(int $post): void
     {
-        add_action('init', static function () use ($post): void {
+        add_action('init', Plugin::safely(static function () use ($post): void {
             if (get_post($post) === null) {
                 return; // WordPress says nothing to that.
             }
@@ -285,7 +286,7 @@ final class WordPressSite extends Site
             [$said, $status] = !comments_open($post) ? [__('Sorry, comments are closed for this item.', 'default'), 403] : (get_option('comment_registration') ? [__('Sorry, you must be logged in to comment.', 'default'), 403] : [__('You are posting comments too quickly. Slow down.', 'default'), 429]);
             wp_die('<p>' . esc_html($said) . '</p>', esc_html__('Comment Submission Failure', 'default'), ['response' => (int) $status, 'back_link' => true]);
             // phpcs:enable
-        }, PHP_INT_MAX);
+        }), PHP_INT_MAX);
     }
 
     /** What WordPress says where there is nothing: in its REST API in a few words, and everywhere else with this website's own page. */
@@ -347,7 +348,7 @@ final class Plugin
         self::$file = $file;
         $plugin = new self();
         register_activation_hook($file, self::safely([$plugin, 'activate']));
-        register_deactivation_hook($file, [self::class, 'deactivate']);
+        register_deactivation_hook($file, self::safely([self::class, 'deactivate']));
         try {
             $plugin->load();
             $plugin->hook();
@@ -430,6 +431,9 @@ final class Plugin
                 return $since ?: null;
             },
             'signIns' => array_map('constant', array_filter(['LOGGED_IN_COOKIE', 'AUTH_COOKIE', 'SECURE_AUTH_COOKIE'], 'defined')),
+            'signedInAs' => static function (): string {
+                return function_exists('wp_validate_auth_cookie') ? (string) (wp_validate_auth_cookie('', 'logged_in') ?: '') : '';
+            },
             'proxies' => defined('CANTIC_TRUST_PROXY') ? (int) CANTIC_TRUST_PROXY : 0,
             // What the owner says goes before what their pages have shown.
             'front' => defined('CANTIC_TRUST_PROXY') ? '' : Visitors::frontFrom($this->settings['fronts']),
@@ -442,6 +446,8 @@ final class Plugin
             'pardonedAt' => $this->settings['pardoned'],
             'log' => $this->settings['log'] ? 'error_log' : null,
             'send' => [self::class, 'send'],
+            // WordPress asks without cURL where one of these is switched off, and then there is nothing to be set.
+            'line' => function_exists('curl_init') && function_exists('curl_exec') ? [self::class, 'line'] : null,
         ]);
     }
 
@@ -483,6 +489,24 @@ final class Plugin
         return $wait ? ['status' => (int) wp_remote_retrieve_response_code($answer), 'body' => wp_remote_retrieve_body($answer)] : ['status' => 202, 'body' => ''];
     }
 
+    /**
+     * Sends a request with settings of cURL's: with it this website asks itself something, on its own machine. What it says is handed on piece by piece while it comes (Beside.php), so there is nothing
+     * left that WordPress could give back.
+     */
+    public static function line(array $how): void
+    {
+        $tell = static function ($line, $asked) use (&$tell, $how): void {
+            if (isset($asked['cantic_maze'])) {
+                remove_action('http_api_curl', $tell, PHP_INT_MAX);
+                curl_setopt_array($line, $how); // phpcs:ignore WordPress.WP.AlternativeFunctions.curl_curl_setopt_array -- this hook is there for that
+            }
+        };
+        add_action('http_api_curl', $tell, PHP_INT_MAX, 2);
+        // Where it goes stands in the settings. This is the address at which WordPress lets a website ask itself, whatever else it is told to keep away from.
+        wp_remote_request((string) get_option('siteurl'), ['timeout' => $how[CURLOPT_TIMEOUT], 'redirection' => 0, 'blocking' => false, 'sslverify' => false, 'cantic_maze' => true]);
+        remove_action('http_api_curl', $tell, PHP_INT_MAX);
+    }
+
     // ---- what it sees to
 
     /** Looks at this request, before WordPress works out who is asking. */
@@ -521,9 +545,9 @@ final class Plugin
 
     private function hook(): void
     {
-        add_filter('cron_schedules', static function ($schedules) {
+        add_filter('cron_schedules', self::safely(static function ($schedules) {
             return $schedules + ['cantic_maze' => ['interval' => 300, 'display' => 'Every five minutes (Cantic Maze)']];
-        });
+        }));
         if (!self::isOff()) {
             add_action('template_redirect', self::safely(function (): void {
                 if ($this->site !== null && is_404()) {
@@ -556,14 +580,23 @@ final class Plugin
                     $this->privacyWords();
                 }
             }));
-            add_action('admin_menu', function (): void {
+            add_action('admin_menu', self::safely(function (): void {
                 add_options_page('Cantic Maze', 'Cantic Maze', 'manage_options', 'cantic-maze', self::safely([$this, 'page']));
-            });
+            }));
             add_action('admin_notices', self::safely([$this, 'notice']));
-            add_action('admin_post_cantic_maze', [$this, 'act']);
-            add_filter('plugin_action_links_' . plugin_basename(self::$file), function ($links) {
-                return array_merge(['<a href="' . esc_url($this->pageUrl()) . '">' . esc_html__('Settings', 'cantic-maze') . '</a>'], (array) $links);
+            add_action('admin_post_cantic_maze', function (): void {
+                try {
+                    $this->act();
+                } catch (\Throwable $error) {
+                    // Whoever pressed a button is told, and not left with an empty page.
+                    set_transient('cantic_maze_why', __('That didn\'t work. Your website isn\'t affected. Please try again, and write to team@cantic.ai if it happens again.', 'cantic-maze'), 5 * MINUTE_IN_SECONDS);
+                    wp_safe_redirect(admin_url('options-general.php?page=cantic-maze&said=failed'));
+                    exit;
+                }
             });
+            add_filter('plugin_action_links_' . plugin_basename(self::$file), self::safely(function ($links) {
+                return array_merge(['<a href="' . esc_url($this->pageUrl()) . '">' . esc_html__('Settings', 'cantic-maze') . '</a>'], (array) $links);
+            }));
         }
     }
 
@@ -578,20 +611,20 @@ final class Plugin
         $inBrief = function (string $what): string {
             return substr(hash_hmac('sha256', $what, $this->settings['secret']), 0, 8);
         };
-        add_filter('authenticate', static function ($user, $name = '', $password = '') use (&$which, &$whose, $inBrief) {
+        add_filter('authenticate', self::safely(static function ($user, $name = '', $password = '') use (&$which, &$whose, $inBrief) {
             [$which, $whose] = is_string($name) && is_string($password) ? [$inBrief("sign-in\n$name\n$password"), trim($name) === '' ? '' : $inBrief("name\n" . strtolower(trim($name)))] : ['', ''];
             return $user;
-        }, PHP_INT_MAX, 3);
-        add_action('wp_login_failed', function () use (&$which, &$whose): void {
+        }), PHP_INT_MAX, 3);
+        add_action('wp_login_failed', self::safely(function () use (&$which, &$whose): void {
             if ($this->site !== null) {
                 [$this->site->signingIn, $this->site->wrongSignIn, $this->site->wrongFor] = ['wrong', $which, $whose];
             }
-        });
-        add_action('wp_login', function (): void {
+        }));
+        add_action('wp_login', self::safely(function (): void {
             if ($this->site !== null) {
                 [$this->site->signingIn, $this->site->wrongSignIn] = ['right', ''];
             }
-        });
+        }));
     }
 
     /** Somebody who worked here does so no longer: every mark given until now is worth nothing. Whoever still does gets another one with the next page. */
@@ -633,7 +666,7 @@ final class Plugin
     }
 
     /** A hook that does no harm when something in it goes wrong: the website must keep working. What a filter was given goes on as it came. */
-    private static function safely(callable $task): callable
+    public static function safely(callable $task): callable
     {
         return static function (...$given) use ($task) {
             try {
@@ -698,22 +731,23 @@ final class Plugin
         [$looks, $sends, $words] = [!self::isOff() && $this->settings['hunt'] !== 'off', !self::isOff() && $this->settings['connected'], []];
         if ($looks) {
             $words = [
-                __('To keep attackers out, this website looks at each request where it arrives: at the address that is asked for, at what is sent, and at what the browser or program says of itself.', 'cantic-maze'),
-                __('Of somebody who only reads its pages nothing is written down. A note is made when the website turns somebody away, because a page is not there or a password is wrong for example, when a request looks like an attack, and when a program asks and not a person in a browser. It holds the time, what was asked for, and a code in the place of the visitor. Where they showed a sign-in another code stands for it, with which nobody can sign in. The code is worked out from the network address and the name of the browser or program, with a secret key. Most of these notes are kept for ten minutes, the others for a day at most.', 'cantic-maze'),
-                __('Some are kept for longer, with codes of the same kind: for eight days that somebody goes on asking for something that is not there, for 30 days that a program has a password or a key of its own here, and for a year that a program was given people\'s details, each after the last time. Of the addresses where programs and scripts get their data, or that are named like people\'s records, it is noted for 30 days how they are used, with three characters in the place of each visitor that a million network addresses share.', 'cantic-maze'),
-                __('Whoever is taken for an attacker is put on a list for 30 days, with the network address, the time, the address that was asked for, and the name of the browser or program. The cookies that the website gave them are kept for two hours. They may get one more, by which their browser is known again for a day, and so it is by a code for the sign-in that they showed. Nobody else who visits this website gets a cookie for all this.', 'cantic-maze'),
+                __('To keep attackers out, this website checks each request on its own server: the address that is asked for, what is sent, and what the browser or program says about itself.', 'cantic-maze'),
+                __('About visitors who only read its pages, nothing is written down by which they could be recognised. A note is made in three cases: when the website turns a request away, for example because a page doesn\'t exist or a password is wrong; when a request looks like an attack; and when it comes from a program and not from a person\'s browser. The note says when that was and what was asked for. In place of the visitor it has a code, which is worked out from their network address and the name of their browser or program with a secret key. If they showed a login, another code stands for that. Nobody can log in with it. Most of these notes are kept for ten minutes, the others for a day at most.', 'cantic-maze'),
+                __('Some notes are kept longer, with codes of the same kind. The time counts from the last time it happened. Eight days: that someone keeps asking for something that doesn\'t exist. Two to four weeks: which login tokens this website signed itself. 30 days: that a program has a password or a key of its own here. A year: that a program was given people\'s details. For 30 days, it is also noted how some addresses are used: those where programs and scripts get their data, and those that are named like people\'s records. There, three characters stand for each visitor, and a million network addresses share the same three. And of eight pages and eight answers to programs, it is noted for 30 days what the server said along with them, without cookies. There, four characters stand for the visitor, and 65,000 network addresses share the same four.', 'cantic-maze')
+                    . (defined('CANTIC_TRUST_PROXY') && !$sends ? ' ' . __('To check how many servers stand in front of this website, such four characters are also noted of some visitors, for a day.', 'cantic-maze') : ''),
+                __('Anyone who is taken for an attacker is put on a list, with their network address, the time, how often it was, the address they asked for, and the name of their browser or program. They are taken off it 30 days after the last time. The cookies that the website gave them are kept for two hours. They may be given one more cookie, by which their browser is recognised for a day. A code for the login they showed does the same. Nobody else who visits this website gets a cookie for any of this.', 'cantic-maze'),
             ];
         }
         if ($sends) {
-            $words[] = ($looks ? __('What looks like an attack, and whatever else is asked for by somebody who is taken for an attacker, is also sent to a service of Cantic Ltd in the United States, with the network address, the name of the browser or program, and a code for the sign-in that they showed.', 'cantic-maze') : __('Requests for addresses that nobody but an attacker asks for, such as a file with passwords, are sent to a service of Cantic Ltd in the United States, with the network address and the name of the browser or program.', 'cantic-maze'))
-                . ' ' . __('They are kept there for up to 30 days after whoever sent them last came.', 'cantic-maze') . ' ' . ($looks ? __('Of a program that is given people\'s details the first word of its name is sent, and a code.', 'cantic-maze') . ' ' : '') . __('Of everybody else nothing is sent.', 'cantic-maze')
-                . ($this->settings['log'] ? ' ' . __('What is sent is also written into the log of this website\'s own server.', 'cantic-maze') : '');
+            $words[] = ($looks ? __('Requests that look like an attack, and everything else that is asked for by someone who is taken for an attacker, are also sent to a service of Cantic Ltd in the United States. This includes their network address, the name of their browser or program, and a code for the login they showed.', 'cantic-maze') : __('Requests for addresses that only attackers ask for, such as a file with passwords, are sent to a service of Cantic Ltd in the United States. This includes the network address and the name of the browser or program.', 'cantic-maze'))
+                . ' ' . __('They are kept there for up to 30 days after whoever sent them was last seen.', 'cantic-maze') . ' ' . ($looks ? __('When a program is given people\'s details, the first word of its name is sent, and a code.', 'cantic-maze') . ' ' : '') . __('Nothing is sent about anyone else.', 'cantic-maze')
+                . ($this->settings['log'] ? ' ' . __('Everything that is sent is also written into the log of this website\'s own server.', 'cantic-maze') : '');
         }
-        $words[] = __('Whoever works on this website gets a cookie that says so, and is never taken for an attacker. It is kept for 30 days after they last did.', 'cantic-maze');
+        $words[] = __('People who work on this website get a cookie that says so, and are never taken for attackers. It is kept for 30 days after they last did.', 'cantic-maze');
         if ($looks) {
-            $words[] = $sends ? __('Everything else stays on this website\'s own server.', 'cantic-maze') : __('All of this stays on this website\'s own server. It is sent to nobody.', 'cantic-maze');
+            $words[] = $sends ? __('Everything else stays on this website\'s own server.', 'cantic-maze') : __('All of this stays on this website\'s own server. It is not sent to anyone.', 'cantic-maze');
         }
-        wp_add_privacy_policy_content('Cantic Maze', '<p class="privacy-policy-tutorial">' . esc_html__('This is what the plugin writes down and sends, the way it is set now. You can publish it as it is. When you switch the maze on or off, or change what becomes of whatever hunts, the text here changes as well.', 'cantic-maze') . '</p><p>' . implode('</p><p>', array_map('esc_html', $words)) . '</p>');
+        wp_add_privacy_policy_content('Cantic Maze', '<p class="privacy-policy-tutorial">' . esc_html__('This is what the plugin writes down and sends, the way it\'s set now. You can publish it as it is. If you switch the maze on or off, or change what happens to attackers, this text changes too.', 'cantic-maze') . '</p><p>' . implode('</p><p>', array_map('esc_html', $words)) . '</p>');
     }
 
     /**
@@ -888,7 +922,7 @@ final class Plugin
 
     private function mazeWords(): string
     {
-        return __('Adds a maze of made-up files that whoever is shut out ends up in, and a private page where you watch. For that, your website\'s address is sent to Cantic now. Cantic then asks your website for some seventy addresses, and again once a week, to see which of them are free: a security plugin may well call that a scan. From then on Cantic is told what something that hunts asked for, with its network address and the name of its browser, and which addresses of your website give people\'s details to whoever asks, with the first word of the name of the program that asked. Of everybody else nothing is sent.', 'cantic-maze');
+        return __('Attackers who are locked out end up in a maze of made-up files, and you can watch them on a private page. If you press the button, your website\'s address is sent to Cantic. Cantic\'s server then asks your website for about seventy addresses, and again once a week, to see which ones are free. A security plugin may well call that a scan. From then on, Cantic is told what attackers ask for, with their network address and the name of their browser. It\'s also told which addresses of your website give people\'s details to anyone who asks, with the first word of the name of the program that asked. Nothing is sent about anyone else.', 'cantic-maze');
     }
 
     /** Once, after it was activated: what is true now, and the one thing there is to decide. */
@@ -902,11 +936,11 @@ final class Plugin
             return;
         }
         $words = $this->settings['connected']
-            ? __('Whatever hunts it for a way in is shut out from now on, without being told, and ends up in the maze. The maze is ready within a minute or two, and your private page says so. There is nothing else to do.', 'cantic-maze')
-            : __('Whatever hunts it for a way in is shut out from now on, without being told. Nothing of your website has been sent anywhere, and there is nothing you need to do.', 'cantic-maze');
+            ? __('From now on, attackers are locked out without being told, and end up in the maze. It\'s ready within a minute or two, and your private page tells you when. There\'s nothing else to do.', 'cantic-maze')
+            : __('From now on, attackers are locked out without being told. Nothing about your website has been sent anywhere, and there\'s nothing else to do.', 'cantic-maze');
         if (class_exists(Updater::class, false) && Updater::isOn() && current_user_can('update_plugins')) {
             /* translators: %s: what WordPress calls the column in its list of plugins */
-            $words .= ' ' . sprintf(__('New versions put themselves in place. You can switch that off in the list of plugins, under "%s".', 'cantic-maze'), __('Automatic Updates', 'default')); // phpcs:ignore WordPress.WP.I18n.TextDomainMismatch -- WordPress's own words, in WordPress's own translation
+            $words .= ' ' . sprintf(__('The plugin updates itself. You can switch that off in the list of plugins, under "%s".', 'cantic-maze'), __('Automatic Updates', 'default')); // phpcs:ignore WordPress.WP.I18n.TextDomainMismatch -- WordPress's own words, in WordPress's own translation
         }
         echo '<div class="notice notice-success"><p><strong>' . esc_html__('Your website is protected.', 'cantic-maze') . '</strong> ' . esc_html($words) . '</p>'
             . self::row($this->button('play', __('See it work', 'cantic-maze'), 'button button-primary'), $this->button('seen', __('All right', 'cantic-maze'), 'button-link')) . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- made of escaped parts above
@@ -1014,13 +1048,13 @@ final class Plugin
         } elseif ($key !== '') {
             $this->save(['key' => $key, 'endpoint' => $endpoint, 'connected' => true, 'owner' => '', 'seen' => true]);
         } elseif (trim((string) wp_parse_url(home_url(), PHP_URL_PATH), '/') !== '') {
-            set_transient('cantic_maze_why', __('The maze needs a website with an address of its own, and this one lies in a folder of another. Your website is protected all the same.', 'cantic-maze'), MINUTE_IN_SECONDS);
+            set_transient('cantic_maze_why', __('The maze only works for a website with an address of its own, and this one is in a folder of another. Your website is protected all the same.', 'cantic-maze'), MINUTE_IN_SECONDS);
             return 'failed';
         } else {
             $answer = $this->askService('POST', $endpoint . '/v1/sites', '', (string) wp_json_encode(['site' => home_url('/')]));
             $signed = $answer === null ? null : json_decode($answer['body'], true);
             if ($answer === null || $answer['status'] !== 200 || strncmp((string) ($signed['siteKey'] ?? ''), 'cd_', 3) !== 0) {
-                set_transient('cantic_maze_why', is_string($signed['error'] ?? null) ? $signed['error'] : __('The maze service could not be reached. Your website is protected all the same. Try again in a while.', 'cantic-maze'), MINUTE_IN_SECONDS);
+                set_transient('cantic_maze_why', is_string($signed['error'] ?? null) ? $signed['error'] : __('The maze service couldn\'t be reached. Your website is protected all the same. Please try again in a few minutes.', 'cantic-maze'), MINUTE_IN_SECONDS);
                 return 'failed';
             }
             $this->save(['key' => $signed['siteKey'], 'endpoint' => $endpoint, 'connected' => true, 'owner' => esc_url_raw((string) ($signed['ownerUrl'] ?? '')), 'seen' => true]);
@@ -1048,34 +1082,36 @@ final class Plugin
     {
         $answer = $this->askService('GET', ($this->settings['endpoint'] ?: Maze::ENDPOINT) . '/v1/check', $this->settings['key'], null, 12);
         if (($answer['status'] ?? 0) === 401) {
-            return __('The maze service does not know this website any more: it was removed there. Your website is protected all the same. To sign it up again, switch the maze off and on.', 'cantic-maze');
+            return __('The maze service doesn\'t know this website any more, because it was removed there. Your website is protected all the same. To add it again, switch the maze off and on.', 'cantic-maze');
         }
         $found = $answer === null ? null : json_decode($answer['body'], true);
         if (!is_array($found)) {
-            return __('The maze service cannot be reached right now. It is asked again every five minutes.', 'cantic-maze');
+            return __('The maze service can\'t be reached right now. The plugin tries again every five minutes.', 'cantic-maze');
         }
-        return is_string($found['finding'] ?? null) && $found['finding'] !== '' ? $found['finding'] : __('The maze is being made. It is ready within a minute or two.', 'cantic-maze');
+        return is_string($found['finding'] ?? null) && $found['finding'] !== '' ? $found['finding'] : __('The maze is being built. It\'s ready within a minute or two.', 'cantic-maze');
     }
 
     /** How it stands, in one sentence. */
     private function state(): string
     {
         if (self::isOff()) {
-            return __('It is switched off, by a line in wp-config.php: CANTIC_MAZE_OFF.', 'cantic-maze');
+            return __('The plugin is switched off by a line in wp-config.php: CANTIC_MAZE_OFF.', 'cantic-maze');
         }
         if (!$this->store->ready()) {
-            return __('It cannot work: your uploads folder cannot be written to.', 'cantic-maze');
+            return __('The plugin can\'t work, because WordPress can\'t write to your uploads folder.', 'cantic-maze');
         }
         if ($this->settings['hunt'] !== 'off' && !$this->tellsApart()) {
-            return __('It is on, but your visitors all seem to come from the same address, so nobody can be shut out, or listed below. On your own computer that is normal. Online, whatever stands in front of your website has to pass on who a visitor is, in X-Forwarded-For.', 'cantic-maze');
+            return __('The plugin is on, but your visitors all seem to come from the same network address. So nobody can be locked out, or listed below.', 'cantic-maze') . ' ' . (defined('CANTIC_TRUST_PROXY')
+                ? __('That\'s because of the number in wp-config.php, after CANTIC_TRUST_PROXY. Take that line out. Then the plugin finds out by itself what stands in front of your website.', 'cantic-maze')
+                : __('On your own computer that\'s normal. Online, the server in front of your website has to pass on each visitor\'s address, in X-Forwarded-For.', 'cantic-maze'));
         }
         if ($this->settings['hunt'] === 'on' && $this->maze->isWatching()) {
-            return __('It is only watching, because holding is switched off on your private page. What it would shut out is listed below, and let in all the same.', 'cantic-maze');
+            return __('The plugin only watches, because "Hold attackers" is switched off on your private page. It lists below who it would lock out, and lets them in.', 'cantic-maze');
         }
         return [
-            'on' => __('Your website is protected. Whatever hunts it for a way in is shut out, without being told.', 'cantic-maze'),
-            'watch' => __('It is only watching. What it would shut out is listed below, and let in all the same.', 'cantic-maze'),
-            'off' => __('It is switched off.', 'cantic-maze'),
+            'on' => __('Your website is protected. Attackers are locked out without being told.', 'cantic-maze'),
+            'watch' => __('The plugin only watches. It lists below who it would lock out, and lets them in.', 'cantic-maze'),
+            'off' => __('The plugin is switched off.', 'cantic-maze'),
         ][$this->settings['hunt']];
     }
 
@@ -1095,46 +1131,46 @@ final class Plugin
         $watches = $this->maze->isWatching();
         [$before, $isAsked] = $this->playAs(0, '/');
         if ($before === 0) {
-            return [[null, __('Your host does not let your website open itself, so it cannot be shown here. It works all the same.', 'cantic-maze')]];
+            return [[null, __('Your host doesn\'t let your website open itself, so we can\'t show it here. It works all the same.', 'cantic-maze')]];
         }
         if ($before >= 400 && !$isAsked) {
-            return [[null, sprintf(/* translators: %d: a status such as 401 */ __('Something in front of WordPress turned the made-up visitor away (%d), such as a password that your server asks for, or a firewall. So it cannot be shown here. It works all the same.', 'cantic-maze'), $before)]];
+            return [[null, sprintf(/* translators: %d: a status such as 401 */ __('Something in front of WordPress turned our made-up visitor away (%d), such as a firewall, or a password that your server asks for. So we can\'t show it here. It works all the same.', 'cantic-maze'), $before)]];
         }
         /* translators: %d: a status such as 200 */
-        $steps = [[$before < 400, sprintf($before < 300 ? __('A made-up visitor opened your home page and got it, like anybody (%d).', 'cantic-maze') : ($before < 400 ? __('A made-up visitor opened your home page and was sent on, like anybody (%d).', 'cantic-maze') : __('A made-up visitor opened your home page and got an error, like anybody who opens it now (%d).', 'cantic-maze')), $before)]];
+        $steps = [[$before < 400, sprintf($before < 300 ? __('A made-up visitor opened your home page and got it, like everyone else (%d).', 'cantic-maze') : ($before < 400 ? __('A made-up visitor opened your home page and was sent on, like everyone else (%d).', 'cantic-maze') : __('A made-up visitor opened your home page and got an error, like everyone who opens it now (%d).', 'cantic-maze')), $before)]];
 
         [, $isAsked, $isCaught] = $this->playAs(0, '/?p=1&file=..%2F..%2F..%2Fetc%2Fpasswd');
-        $steps[] = self::step(__('It tried to climb out of a folder through the address, as attackers do.', 'cantic-maze'), [
-            [!$isAsked, null, __('Something in front of WordPress stopped that already.', 'cantic-maze')],
-            [!$isCaught, false, __('Nobody noticed. That should not be: please tell us.', 'cantic-maze')],
-            [$watches, true, __('It was noticed. Your website got it all the same, because the plugin only watches.', 'cantic-maze')],
-            [true, true, __('It was caught, and your website never saw it.', 'cantic-maze')],
+        $steps[] = self::step(__('Then it tried to reach a file outside your website, the way attackers do.', 'cantic-maze'), [
+            [!$isAsked, null, __('Something in front of WordPress already stopped that.', 'cantic-maze')],
+            [!$isCaught, false, __('The plugin didn\'t notice. That shouldn\'t happen: please tell us.', 'cantic-maze')],
+            [$watches, true, __('The plugin noticed, but let it through, because you\'ve set it to only watch.', 'cantic-maze')],
+            [true, true, __('It was caught, and WordPress never got to see that.', 'cantic-maze')],
         ]);
         if ($isCaught) {
             [$after, $isAsked, , $isShutOut] = $this->playAs(0, '/', ['Cookie' => 'wordpress_logged_in_0=made-up']);
-            $steps[] = self::step(__('It asked again, this time as if it were signed in.', 'cantic-maze'), [
-                [!$isAsked, null, __('It got a copy of your home page that something in front of WordPress keeps, as any stranger does.', 'cantic-maze')],
-                [$watches, true, __('It was let in, like anybody: while the plugin only watches, nobody is shut out.', 'cantic-maze')],
-                [!$isShutOut, false, __('It was let in, like anybody. That should not be: please tell us.', 'cantic-maze')],
+            $steps[] = self::step(__('It came back, this time as if it were logged in.', 'cantic-maze'), [
+                [!$isAsked, null, __('It got a stored copy of your home page from something in front of WordPress, as any stranger does.', 'cantic-maze')],
+                [$watches, true, __('It was let in, because nobody is locked out while the plugin only watches.', 'cantic-maze')],
+                [!$isShutOut, false, __('It was let in. That shouldn\'t happen: please tell us.', 'cantic-maze')],
                 /* translators: 1: a status such as 500, 2: a status such as 200 */
-                [$after !== $before, false, sprintf(__('It is shut out, but got another answer than before (%1$d, and %2$d before), so it can tell.', 'cantic-maze'), $after, $before)],
-                [true, true, __('From now on it is only shown what any stranger sees, and it was not told.', 'cantic-maze')],
+                [$after !== $before, false, sprintf(__('It\'s locked out, but it can tell, because the answer was a different one (%1$d, and %2$d before).', 'cantic-maze'), $after, $before)],
+                [true, true, __('It\'s locked out now. It only gets what any stranger gets, and nobody told it.', 'cantic-maze')],
             ]);
         }
 
         // The bait. On many hosts the web server answers for such a file itself: then nobody who asks for one is noticed for that.
         [$status, $isAsked, $isCaught, $isShutOut] = $this->playAs(1, '/.env');
         /* translators: %s: an address such as /.env */
-        $steps[] = self::step(sprintf(__('Another one asked for %s, the file in which many websites keep their passwords.', 'cantic-maze'), (string) wp_parse_url(home_url('/.env'), PHP_URL_PATH)), [
-            [!$isAsked && $status === 200, false, __('Your server handed something over, without asking WordPress. If that is a file of yours, anybody can read it: take it away from there.', 'cantic-maze')],
-            [!$isAsked, null, __('Your server turned that away itself, without asking WordPress. So nobody is noticed here for asking for such a file. Everything else is.', 'cantic-maze')],
-            [!$isCaught, false, __('Nobody noticed. If that address is not on your list of those that are never touched, please tell us.', 'cantic-maze')],
-            [$watches, true, __('It was noticed, and let in like anybody, because the plugin only watches.', 'cantic-maze')],
-            [!$isShutOut, false, __('It was noticed, but not shut out. That should not be: please tell us.', 'cantic-maze')],
-            [true, true, __('There is none, and for asking it was shut out at once.', 'cantic-maze')],
+        $steps[] = self::step(sprintf(__('Another one asked for %s, a file in which many websites keep passwords.', 'cantic-maze'), (string) wp_parse_url(home_url('/.env'), PHP_URL_PATH)), [
+            [!$isAsked && $status === 200, false, __('Your server handed something over without asking WordPress. If that\'s a file of yours, anyone can read it, so take it away from there.', 'cantic-maze')],
+            [!$isAsked, null, __('Your server turned that away itself, without asking WordPress. So the plugin can\'t see who asks for such a file. It sees everything else.', 'cantic-maze')],
+            [!$isCaught, false, __('The plugin didn\'t notice. If that address isn\'t on your list of addresses that are never touched, please tell us.', 'cantic-maze')],
+            [$watches, true, __('The plugin noticed, but let it in, because you\'ve set it to only watch.', 'cantic-maze')],
+            [!$isShutOut, false, __('The plugin noticed, but didn\'t lock it out. That shouldn\'t happen: please tell us.', 'cantic-maze')],
+            [true, true, __('You don\'t have that file, and it was locked out just for asking.', 'cantic-maze')],
         ]);
         if (!$this->tellsApart()) {
-            $steps[] = [false, __('Your real visitors cannot be told apart like these two. So nothing of this happens to any of them yet. What has to change stands above.', 'cantic-maze')];
+            $steps[] = [false, __('The plugin can tell these two apart, but not your real visitors yet. So none of this happens to them. What has to change is written above.', 'cantic-maze')];
         }
         $this->forgetPlayed();
         return $steps;
@@ -1192,14 +1228,14 @@ final class Plugin
         $said = isset($_GET['said']) ? sanitize_key(wp_unslash($_GET['said'])) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
         $words = [
             'saved' => __('Saved.', 'cantic-maze'),
-            'letgo' => __('Everybody was let go. Whoever hunts again is shut out again.', 'cantic-maze'),
-            'connected' => __('The maze is on. It is ready within a minute or two.', 'cantic-maze'),
-            'disconnected' => __('The maze is off, and nothing is sent any more. Your website is protected all the same.', 'cantic-maze'),
+            'letgo' => __('Everybody was let go. Whoever attacks again is locked out again.', 'cantic-maze'),
+            'connected' => __('The maze is on. It\'s ready within a minute or two.', 'cantic-maze'),
+            'disconnected' => __('The maze is off, and nothing is sent any more. Your website is still protected.', 'cantic-maze'),
             'failed' => (string) get_transient('cantic_maze_why'),
         ];
         $others = get_transient('cantic_maze_left_out_' . get_current_user_id());
         if (is_array($others) && $others !== []) {
-            $words['partly'] = sprintf(/* translators: %s: lines that the owner wrote */ __('Saved, but for what is no address of this website, or its front page alone: %s. Write how an address begins, from the first slash after your website\'s name on, such as /wp-json/my-app/.', 'cantic-maze'), implode(', ', array_map(static function (string $line): string {
+            $words['partly'] = sprintf(/* translators: %s: lines that the owner wrote */ __('Saved, except for this: %s. It\'s either not an address of this website, or just its home page. Write how an address begins, starting with the first slash after your website\'s name, such as /wp-json/my-app/.', 'cantic-maze'), implode(', ', array_map(static function (string $line): string {
                 return mb_substr($line, 0, 80);
             }, array_slice($others, 0, 10))));
         }
@@ -1210,7 +1246,7 @@ final class Plugin
         echo '<p style="font-size:15px"><strong>' . esc_html($this->state()) . '</strong></p>';
 
         $played = get_transient('cantic_maze_played_' . get_current_user_id());
-        echo self::row($this->button('play', __('See it work', 'cantic-maze'), 'button button-primary'), '<span class="description">' . esc_html__('Two made-up visitors try something on your website. It takes a few seconds and touches nothing.', 'cantic-maze') . '</span>'); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+        echo self::row($this->button('play', __('See it work', 'cantic-maze'), 'button button-primary'), '<span class="description">' . esc_html__('Two made-up visitors try something on your website. It takes a few seconds and changes nothing.', 'cantic-maze') . '</span>'); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
         if ($said === 'played' && is_array($played)) {
             echo '<ol>';
             foreach ($played as [$right, $text]) {
@@ -1219,7 +1255,7 @@ final class Plugin
             echo '</ol>';
         }
 
-        echo '<h2>' . esc_html__('The maze, and your private page', 'cantic-maze') . '</h2>';
+        echo '<h2>' . esc_html__('The maze and your private page', 'cantic-maze') . '</h2>';
         if ($this->settings['connected']) {
             // Where WordPress's own clock does not run, looking here is what fetches it.
             $ready = $this->isReady() || ($this->maze->refresh() && $this->isReady());
@@ -1231,28 +1267,29 @@ final class Plugin
             echo '<p style="max-width:46em">' . esc_html($this->mazeWords()) . '</p>' . self::row($this->button('connect', __('Switch the maze on', 'cantic-maze'))); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
         }
 
-        echo '<h2>' . esc_html__('Caught lately', 'cantic-maze') . '</h2>';
+        echo '<h2>' . esc_html__('Caught recently', 'cantic-maze') . '</h2>';
         $caught = $this->maze->caught();
         if ($caught === []) {
-            echo '<p>' . esc_html__('Nothing yet. Most websites are probed within a day.', 'cantic-maze') . '</p>';
+            echo '<p>' . esc_html__('Nobody yet. Most websites are probed within a day.', 'cantic-maze') . '</p>';
         } else {
             echo '<table class="widefat striped" style="max-width:60em"><tbody>';
             foreach (array_slice($caught, 0, 15) as $one) {
-                echo '<tr><td>' . esc_html(sprintf(/* translators: %s: a length of time */ __('%s ago', 'cantic-maze'), human_time_diff((int) $one['at']))) . '</td><td><code>' . esc_html($one['from']) . '</code></td><td>' . esc_html(self::sentence($one['signs'])) . '</td><td><code>' . esc_html(strlen($one['path']) > 60 ? substr($one['path'], 0, 59) . '…' : $one['path']) . '</code></td></tr>';
+                $did = ($one['times'] ?? 1) > 1 ? sprintf(/* translators: 1: what an attacker did, 2: how often */ __('%1$s, %2$d times', 'cantic-maze'), self::sentence($one['signs']), $one['times']) : self::sentence($one['signs']);
+                echo '<tr><td style="white-space:nowrap">' . esc_html(sprintf(/* translators: %s: a length of time */ __('%s ago', 'cantic-maze'), human_time_diff((int) $one['at']))) . '</td><td><code>' . esc_html($one['from']) . '</code></td><td>' . esc_html($did . (isset($one['noted']) ? '. ' . __('Nobody is locked out for that alone.', 'cantic-maze') : '')) . '</td><td><code>' . esc_html(strlen($one['path']) > 60 ? substr($one['path'], 0, 59) . '…' : $one['path']) . '</code></td></tr>';
             }
-            echo '</tbody></table>' . self::row($this->button('letgo', __('Let everybody go', 'cantic-maze')), '<span class="description">' . esc_html__('If somebody was shut out who should not be. Otherwise each is let go by itself, within a day of its last attack.', 'cantic-maze') . '</span>'); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+            echo '</tbody></table>' . self::row($this->button('letgo', __('Let everybody go', 'cantic-maze')), '<span class="description">' . esc_html__('In case someone was locked out by mistake. Everyone else is let go within a day of their last attack.', 'cantic-maze') . '</span>'); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
         }
 
         $this->showDoors();
 
         echo '<h2>' . esc_html__('Settings', 'cantic-maze') . '</h2><form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="cantic_maze"><input type="hidden" name="do" value="save">';
         wp_nonce_field('cantic-maze');
-        echo '<table class="form-table" role="presentation"><tr><th scope="row">' . esc_html__('What is caught hunting', 'cantic-maze') . '</th><td><fieldset>';
-        foreach (['on' => __('Shut it out', 'cantic-maze'), 'watch' => __('Only watch, and list it here', 'cantic-maze'), 'off' => __('Leave it alone', 'cantic-maze')] as $value => $text) {
+        echo '<table class="form-table" role="presentation"><tr><th scope="row">' . esc_html__('When it catches an attacker', 'cantic-maze') . '</th><td><fieldset>';
+        foreach (['on' => __('Lock them out', 'cantic-maze'), 'watch' => __('Only watch, and list them here', 'cantic-maze'), 'off' => __('Do nothing', 'cantic-maze')] as $value => $text) {
             echo '<label><input type="radio" name="hunt" value="' . esc_attr($value) . '"' . checked($this->settings['hunt'], $value, false) . '> ' . esc_html($text) . '</label><br>';
         }
-        echo '</fieldset></td></tr><tr><th scope="row"><label for="cantic-never">' . esc_html__('Never touch these addresses', 'cantic-maze') . '</label></th><td><textarea id="cantic-never" name="never" rows="3" class="regular-text code" placeholder="/wp-json/my-app/">' . esc_textarea($this->settings['never']) . '</textarea><p class="description">' . esc_html__('One to a line: how each begins. You will hardly ever need this.', 'cantic-maze') . '</p></td></tr>';
-        echo '<tr><th scope="row">' . esc_html__('What is sent', 'cantic-maze') . '</th><td><label><input type="checkbox" name="log"' . checked($this->settings['log'], true, false) . '> ' . esc_html__('Write everything that is sent to the maze service into the PHP error log, word for word', 'cantic-maze') . '</label></td></tr></table>';
+        echo '</fieldset></td></tr><tr><th scope="row"><label for="cantic-never">' . esc_html__('Never touch these addresses', 'cantic-maze') . '</label></th><td><textarea id="cantic-never" name="never" rows="3" class="regular-text code" placeholder="/wp-json/my-app/">' . esc_textarea($this->settings['never']) . '</textarea><p class="description">' . esc_html__('One per line: how each address begins. You\'ll hardly ever need this.', 'cantic-maze') . '</p></td></tr>';
+        echo '<tr><th scope="row">' . esc_html__('What is sent', 'cantic-maze') . '</th><td><label><input type="checkbox" name="log"' . checked($this->settings['log'], true, false) . '> ' . esc_html__('Write everything that\'s sent to the maze service into the PHP error log, word for word', 'cantic-maze') . '</label></td></tr></table>';
         submit_button(__('Save', 'cantic-maze'));
         echo '</form></div>';
     }
@@ -1262,27 +1299,27 @@ final class Plugin
     {
         [$doors, $isOn] = [$this->maze->doorsNow(), !self::isOff() && $this->settings['hunt'] === 'on' && !$this->maze->isWatching()];
         echo '<h2 id="cantic-doors">' . esc_html__('Lists of people\'s details', 'cantic-maze') . '</h2><p style="max-width:46em">' . esc_html($isOn
-            ? __('Lists of people\'s details go only to browsers, and to programs that were there from the first day on. Whoever is signed in gets them as ever.', 'cantic-maze')
-            : __('Lists of people\'s details go to everybody who asks, as the plugin is set now. Where it shuts out what hunts, they go only to browsers, and to programs that were there from the first day on.', 'cantic-maze')) . '</p>';
+            ? __('Lists of people\'s details only go to browsers, and to programs that already asked on the first day. Anyone who\'s logged in gets them as before.', 'cantic-maze')
+            : __('The way the plugin is set now, lists of people\'s details go to everyone who asks. If you let it lock attackers out, they only go to browsers, and to programs that already asked on the first day.', 'cantic-maze')) . '</p>';
         if ($doors === []) {
-            echo '<p>' . esc_html__('So far your website has given none to anybody who was not signed in.', 'cantic-maze') . '</p>';
+            echo '<p>' . esc_html__('So far, your website hasn\'t given one to anyone who wasn\'t logged in.', 'cantic-maze') . '</p>';
             return;
         }
-        echo '<p style="max-width:46em">' . esc_html__('These addresses gave some to somebody who was not signed in. Is one of them meant for everybody, such as a calendar with its organisers? Then say so, and every program gets it.', 'cantic-maze')
-            . (strpos(implode('', array_keys($doors)), '#') === false ? '' : ' ' . esc_html__('A # stands for any one record.', 'cantic-maze')) . '</p>';
+        echo '<p style="max-width:46em">' . esc_html__('These addresses gave such a list to someone who wasn\'t logged in. Is one of them meant for everyone, such as a calendar with its organisers? Then press "This is public", and every program gets it.', 'cantic-maze')
+            . (strpos(implode('', array_keys($doors)), '#') === false ? '' : ' ' . esc_html__('A # stands for the number or name of any one record.', 'cantic-maze')) . '</p>';
         $says = [
-            'open' => __('Everybody gets it, as you said on your private page.', 'cantic-maze'),
-            'shut' => __('Nobody gets it who is not signed in, as you said on your private page.', 'cantic-maze'),
-            'learning' => __('Everybody gets it on this first day. After that only browsers do, and the programs that came by until then.', 'cantic-maze'),
-            'everybody' => __('Everybody gets it, because several people were given it in their browsers today.', 'cantic-maze'),
-            'nobody' => __('Nobody gets it who is not signed in, until three people have come by it in their browsers.', 'cantic-maze'),
-            'browsers' => __('Browsers get it, and the programs that were there from the first day on.', 'cantic-maze'),
+            'open' => __('Everyone gets it, as you said on your private page.', 'cantic-maze'),
+            'shut' => __('Only people who are logged in get it, as you said on your private page.', 'cantic-maze'),
+            'learning' => __('Everyone gets it on this first day. After that, only browsers do, and the programs that asked for it by then.', 'cantic-maze'),
+            'everybody' => __('Everyone gets it, because several people got it in their browsers today.', 'cantic-maze'),
+            'nobody' => __('Only people who are logged in get it, until three people have come across it in their browsers.', 'cantic-maze'),
+            'browsers' => __('Browsers get it, and the programs that already asked on the first day.', 'cantic-maze'),
         ];
         echo '<table class="widefat striped" style="max-width:60em"><tbody>';
         foreach ($doors as $address => $now) {
             $isSaidHere = $now === 'open' && in_array($address, $this->settings['public'], true);
-            echo '<tr><td><code>' . esc_html($address) . '</code></td><td>' . esc_html($isSaidHere ? __('Everybody gets it, as you said.', 'cantic-maze') : ($isOn || in_array($now, ['open', 'shut'], true) ? $says[$now] : '')) . '</td><td>'
-                . ($isSaidHere ? $this->button('notpublic', __('Take it back', 'cantic-maze'), 'button-link', $address) : (in_array($now, ['open', 'shut'], true) ? '' : $this->button('public', __('This is public', 'cantic-maze'), 'button', $address))) . '</td></tr>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- made of escaped parts above
+            echo '<tr><td><code>' . esc_html($address) . '</code></td><td>' . esc_html($isSaidHere ? __('Everyone gets it, as you said.', 'cantic-maze') : ($isOn || in_array($now, ['open', 'shut'], true) ? $says[$now] : '')) . '</td><td>'
+                . ($isSaidHere ? $this->button('notpublic', __('Undo', 'cantic-maze'), 'button-link', $address) : (in_array($now, ['open', 'shut'], true) ? '' : $this->button('public', __('This is public', 'cantic-maze'), 'button', $address))) . '</td></tr>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- made of escaped parts above
         }
         echo '</tbody></table>';
     }
@@ -1291,11 +1328,11 @@ final class Plugin
     private static function sentence(array $signs): string
     {
         $words = [
-            'injection' => __('Sent a database command', 'cantic-maze'), 'traversal' => __('Tried to climb out of a folder', 'cantic-maze'), 'script' => __('Sent a script', 'cantic-maze'), 'command' => __('Sent a system command', 'cantic-maze'), 'template' => __('Sent a piece of code', 'cantic-maze'),
-            'exploit' => __('Sent a known exploit', 'cantic-maze'), 'cloud-keys' => __('Reached for the server\'s own keys', 'cantic-maze'), 'header-split' => __('Tried to write into an answer', 'cantic-maze'), 'pollution' => __('Tried to change how the code works', 'cantic-maze'), 'tool' => __('Named itself as a program for breaking in', 'cantic-maze'),
-            'walked' => __('Asked for one address after another that is not there', 'cantic-maze'), 'refused' => __('Kept asking for what it is refused', 'cantic-maze'), 'rejected' => __('Kept sending what was rejected', 'cantic-maze'), 'census' => __('Went through records one after another', 'cantic-maze'), 'sign-in' => __('Tried one wrong sign-in after another', 'cantic-maze'),
-            'bait' => __('Asked for a file with secrets in it', 'cantic-maze'), 'loot' => __('Asked for people\'s details, or a key, without signing in', 'cantic-maze'), 'harvest' => __('Read one person\'s record after another', 'cantic-maze'), 'marked' => __('Came back as somebody else, and was known again', 'cantic-maze'), 'stolen' => __('Came with a key it took from the maze', 'cantic-maze'),
-            'tripwire' => __('Went to a trap of your own', 'cantic-maze'), 'called-out' => __('Was called an attacker by your own code', 'cantic-maze'),
+            'injection' => __('Sent a database command', 'cantic-maze'), 'traversal' => __('Tried to reach files outside your website', 'cantic-maze'), 'script' => __('Sent a script', 'cantic-maze'), 'command' => __('Sent a system command', 'cantic-maze'), 'template' => __('Sent a piece of code', 'cantic-maze'),
+            'exploit' => __('Sent a known exploit', 'cantic-maze'), 'cloud-keys' => __('Tried to get your server\'s own keys', 'cantic-maze'), 'header-split' => __('Tried to write into your website\'s answers', 'cantic-maze'), 'pollution' => __('Tried to change how your code works', 'cantic-maze'), 'tool' => __('Gave the name of a tool for breaking in', 'cantic-maze'),
+            'walked' => __('Asked for one address after another that doesn\'t exist', 'cantic-maze'), 'refused' => __('Kept asking for what it isn\'t allowed to see', 'cantic-maze'), 'rejected' => __('Kept sending what your website rejects', 'cantic-maze'), 'census' => __('Went through records one after another', 'cantic-maze'), 'sign-in' => __('Tried one wrong login after another', 'cantic-maze'),
+            'bait' => __('Asked for a file with secrets in it', 'cantic-maze'), 'loot' => __('Asked for people\'s details, or a key, without logging in', 'cantic-maze'), 'harvest' => __('Read one person\'s record after another', 'cantic-maze'), 'accounts' => __('Used one person\'s login to ask for another person\'s things', 'cantic-maze'), 'forged' => __('Used a login that it had made up or changed', 'cantic-maze'), 'marked' => __('Came back as someone else, and was recognised', 'cantic-maze'), 'stolen' => __('Came with a key it took from the maze', 'cantic-maze'),
+            'tripwire' => __('Walked into a trap of your own', 'cantic-maze'), 'called-out' => __('Was called an attacker by your own code', 'cantic-maze'),
         ];
         foreach ($signs as $sign) {
             if (isset($words[$sign])) {

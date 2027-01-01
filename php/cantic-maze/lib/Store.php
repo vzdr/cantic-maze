@@ -62,6 +62,18 @@ final class Files implements Store
         return rtrim((string) (defined('CANTIC_MAZE_FOLDER') ? CANTIC_MAZE_FOLDER : (_wp_upload_dir()['basedir'] ?? '')), '/') . '/' . $name;
     }
 
+    /**
+     * Where every other website may keep it, the best first: the system's folder for such things, and the plugin's own. One copy of the plugin may
+     * stand in front of several websites, with a key each: what one of them chose is nothing to the others.
+     *
+     * @return string[]
+     */
+    public static function outsideWordPress(string $plugin, string $key): array
+    {
+        $name = 'cantic-maze-' . substr(hash('sha256', $plugin . (preg_match('/^c[ds]_/', $key) === 1 ? "\n$key" : '')), 0, 24);
+        return [sys_get_temp_dir() . "/$name", "$plugin/$name"];
+    }
+
     /** Makes the folder, for this website alone. It returns whether something can be kept there. A host may forbid even looking: then it says so in no other way. */
     public function ready(): bool
     {
@@ -136,7 +148,7 @@ final class Files implements Store
         $file = $this->file($name);
         $new = $file . '.' . bin2hex(random_bytes(4)) . '.tmp';
         if (@file_put_contents($new, $this->wording($value, $seconds)) !== false) {
-            @chmod($new, 0600);
+            function_exists('chmod') && @chmod($new, 0600);
             self::hand($new);
             @rename($new, $file) || @unlink($new);
         }
@@ -193,7 +205,7 @@ final class Files implements Store
 
     public function drop(string $kind): void
     {
-        foreach (@scandir($this->folder) ?: [] as $entry) {
+        foreach ($this->entries() as $entry) {
             if (strncmp($entry, $kind, strlen($kind)) === 0) {
                 @unlink($this->folder . '/' . $entry);
             }
@@ -205,7 +217,7 @@ final class Files implements Store
     public function tidy(int $most = PHP_INT_MAX): void
     {
         [$kept, $held] = [[], []];
-        $entries = @scandir($this->folder) ?: [];
+        $entries = $this->entries();
         $tooMany = count($entries) - self::MOST;
         if (count($entries) > $most) {
             shuffle($entries);
@@ -244,11 +256,25 @@ final class Files implements Store
     public function clear(): void
     {
         $this->read = [];
-        foreach (@scandir($this->folder) ?: [] as $entry) {
-            if ($entry !== '.' && $entry !== '..') {
-                @unlink($this->folder . '/' . $entry);
-            }
+        foreach ($this->entries() as $entry) {
+            @unlink($this->folder . '/' . $entry);
         }
         @rmdir($this->folder);
+    }
+
+    /** What is in the folder. Some hosts switch off scandir() and the like, but not this. @return string[] */
+    private function entries(): array
+    {
+        $names = [];
+        try {
+            foreach (new \DirectoryIterator($this->folder) as $entry) {
+                if (!$entry->isDot()) {
+                    $names[] = $entry->getFilename();
+                }
+            }
+        } catch (\Throwable $error) {
+            // It is gone, or shut.
+        }
+        return $names;
     }
 }

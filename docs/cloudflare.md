@@ -6,6 +6,19 @@ The Worker runs in your own Cloudflare account, and its code is this repository.
 
 ## Set it up
 
+1. Add your website on [maze.cantic.ai](https://maze.cantic.ai).
+2. Press **Connect Cloudflare**, and follow what it says there.
+
+We do the rest: we make the Worker, give it its key, and put it in front of your website. It takes about a minute, and your private page shows each step.
+
+**What you allow us.** Cloudflare has no permission for one Worker alone. So it asks you about all the Workers in your account. If Cloudflare turns our server away at your website, it asks about your firewall rules too. We use that once, for this one website, and then give it back. We never write it down.
+
+**What we change.** One Worker is added, its name begins with `cantic-maze-`, and one route. If Cloudflare takes our server for a bot, we add one rule that lets its address in. Nothing you had is changed. If another Worker already stands in front of your website, we leave everything as it is and tell you. We open your website before and after. If it doesn't answer as it did, we take it all out again at once. If that happens with an update, you get the version back that you had.
+
+**To take it out,** open **Settings** on your private page and press **Take it out**. Our rule goes with it.
+
+## Do it yourself
+
 [examples/cloudflare](../examples/cloudflare) is a Worker with all of this in it. Or make one yourself:
 
 1. Make a Worker: `npm create cloudflare@latest`, and choose the simplest one.
@@ -33,7 +46,7 @@ Your pages go out exactly as they are. Only `robots.txt` gets a few lines more, 
 
 A Worker may answer 100,000 requests a day there. After that, Cloudflare shows your visitors an error page **for your whole website**, until midnight UTC.
 
-- With **Fail open** they get your website instead, without the plugin. That isn't the default, so choose it.
+- With **Fail open** they get your website instead, without the plugin. **Connect Cloudflare** sets that for you. If you add the route yourself, choose it, because it isn't the default.
 - Add the route in the dashboard, not in `wrangler.jsonc`. Each deployment sets a route from that file back to showing the error.
 - Or take Cloudflare's paid plan. It has no daily limit.
 
@@ -87,6 +100,8 @@ Our server visits your website to make the maze and to check it. It only comes f
 ```
 (ip.src eq 135.232.199.140 and http.user_agent in {"site-setup-check/1.0" "CanticMaze-Check/1.0 (sent by this website's owner)"})
 ```
+
+**Is Bot Fight Mode on?** It takes our server for a bot, and a rule with **Skip** [doesn't help](https://developers.cloudflare.com/bots/get-started/bot-fight-mode/). Your private page has a button for that: **Let our server in**. It adds one IP access rule for our address and does nothing else. It works however you put the plugin in. You can make that rule yourself [with Cloudflare's API](https://developers.cloudflare.com/waf/tools/ip-access-rules/create/). Their dashboard shows such rules only to people who already have one.
 
 Let everybody else through to `/.env`, `/.git/config` and the maze's folder as well. Attackers find bait there and nothing of yours. If the firewall stops them first, they never reach it.
 
@@ -236,13 +251,15 @@ export default {
 
 Whoever is caught stays logged out then, in any browser and on any network. Colleagues with the same browser stay logged in.
 
-**Does your Worker call `createMaze` itself?** Then set `kind: "cloudflare"` and `answers: true`, and call `answered()` after each answer of your site, as our own Worker does. Without them the plugin can't tell colleagues apart, code or no code. Two more things matter there:
+**Does your Worker call `createMaze` itself?** Then set `kind: "cloudflare"` and `answers: true`, and call `answered()` after each answer of your site, as our own Worker does. Without them the plugin can't tell colleagues apart, code or no code. Three more things matter there:
 
 - **Tell it where your site sends people, too.** Many sites answer a wrong password by sending you back to the form. If the plugin only hears the status, it doesn't notice a program that tries one password after another. None of this leaves your Worker:
 
   ```js
-  await maze.answered(copy, context, answer.status, [], false, answer.headers.get("content-type") ?? "", answer.headers.get("location") ?? "");
+  await maze.answered(copy, context, answer.status, [], false, answer.headers.get("content-type") ?? "", answer.headers.get("location") ?? "", () => [...answer.headers]);
   ```
+
+- **The last part of that line gives it your headers.** From them the plugin learns what your site says with every answer, and its fakes say the same. Without it they lack that, and a careful attacker can tell. It keeps no cookies.
 
 - **Pass on what `handle()` returns as it is.** There can be a cookie of ours in it. By that, a browser that's locked out is known again on another network. If you want no `Set-Cookie` of your site's in there, take it off in `outside`. That's where your site is asked what it shows a stranger.
 
@@ -253,6 +270,8 @@ Let the plugin's own cookie through as well. It has a different name on every we
 If you take anything else off, leave requests for the maze's folder whole. Without what comes after the `?`, page 2 of every list in there is page 1 again, and an attacker notices. The folder can move, but eight characters in it always stay the same. Go by those.
 
 ## Take it out again
+
+If we put it in, press **Take it out** on your private page, under **Settings**. If you did it yourself:
 
 1. In Cloudflare's dashboard, open your website and then **Workers Routes**. Delete the route. From that moment everything is as it was before.
 2. Delete the Worker: `npx wrangler delete`, in its folder.

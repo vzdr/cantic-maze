@@ -230,7 +230,7 @@ final class Who
 
 final class Maze
 {
-    public const VERSION = '0.15.2';
+    public const VERSION = '0.16.0';
     public const ENDPOINT = 'https://maze.cantic.ai';
 
     /** How long a visitor is held after the last sign it showed. */
@@ -264,6 +264,8 @@ final class Maze
     private const MARK_AGAIN = 600;
     /** What one who is held was made up for by an answer of the website's: such a one may still sign in. */
     private const LIGHT = ['walked', 'refused', 'rejected', 'census', 'loot'];
+    /** What is said of something in the place of a sign that not every version of the service knows, to one that does not list it. */
+    private const SAID_BEFORE = ['accounts' => 'harvest', 'forged' => 'exploit'];
     private const CAUGHT_FOR = 30 * 86400;
     /** So many names can stand behind one that is held. Where there are more it stays held for as long as that lasts. */
     private const MOST_GROUNDS = 20;
@@ -348,8 +350,16 @@ final class Maze
     private $given;
     /** @var Logins What somebody is signed in with, and whose it is. */
     private $logins;
+    /** @var Hands Tools that show several people's logins. */
+    private $hands;
+    /** @var Tokens Which tokens the website made itself. */
+    private $ownTokens;
+    /** @var House What the website says along with whatever it answers. */
+    private $house;
     /** @var Marks */
     private $marks;
+    /** @var Count */
+    private $count;
     /** @var array<string, mixed> */
     private $options;
     /** @var callable(): int */
@@ -419,15 +429,15 @@ final class Maze
      * ownersMark, ownersSecret and ownersWorkAt (the cookie of whoever works on the website, what it is
      * made with, and where they work), open (addresses that give people's details and are meant for everybody, by the owner's word on the
      * website itself), isSignedIn (a function that says whether whoever asks is signed in, on a website that can tell before it answers), signedInSince (one that says since when, or null),
-     * signIns (the names of the cookies that this kind of website signs somebody in with, another one every time), pardonedAt (when
-     * the owner last let everybody go), log (a function that writes down everything that is sent), warn (one that writes something down for the owner, where whatever PHP
-     * complains about goes), and send (a function that sends
-     * something: method, address, headers, body, seconds, and whether to wait for the answer).
+     * signIns (the names of the cookies that this kind of website signs somebody in with, another one every time), signedInAs (a function that says to which account whoever asks is signed in, or ""), pardonedAt (when
+     * the owner last let everybody go), ring (has the service come by where the key is still to come: Handover), log (a function that writes down everything that is sent), warn (one that writes something down for the owner, where whatever PHP
+     * complains about goes), send (a function that sends
+     * something: method, address, headers, body, seconds, and whether to wait for the answer), and line (one that sends the website itself something, with settings of cURL's: Beside).
      */
     public function __construct(Store $store, array $options, ?callable $now = null)
     {
         $this->store = $store;
-        $this->options = $options + ['kind' => 'php', 'api' => [], 'folders' => [], 'hunt' => true, 'never' => [], 'tripwires' => [], 'isAttacker' => null, 'sessionCookies' => [], 'scanners' => [], 'proxies' => 0, 'front' => '', 'itself' => '', 'hostsHeaders' => [], 'isSignIn' => null, 'isSignedIn' => null, 'signedInSince' => null, 'signIns' => [], 'ownersMark' => 'cantic_owner', 'ownersSecret' => '', 'ownersWorkAt' => [], 'pardonedAt' => 0, 'log' => null, 'warn' => 'error_log', 'send' => null, 'freshRules' => true, 'rulesKey' => Rules::KEY];
+        $this->options = $options + ['kind' => 'php', 'api' => [], 'folders' => [], 'hunt' => true, 'never' => [], 'tripwires' => [], 'isAttacker' => null, 'sessionCookies' => [], 'scanners' => [], 'proxies' => 0, 'front' => '', 'itself' => '', 'hostsHeaders' => [], 'isSignIn' => null, 'isSignedIn' => null, 'signedInSince' => null, 'signIns' => [], 'signedInAs' => null, 'ownersMark' => 'cantic_owner', 'ownersSecret' => '', 'ownersWorkAt' => [], 'pardonedAt' => 0, 'ring' => null, 'log' => null, 'warn' => 'error_log', 'send' => null, 'line' => null, 'freshRules' => true, 'rulesKey' => Rules::KEY];
         $this->siteKey = (string) ($options['key'] ?? '');
         // Null is what nobody said anything about.
         $this->saysLock = ($options['hunt'] ?? null) === true;
@@ -439,9 +449,13 @@ final class Maze
             return $this->given->isSeenThere($address);
         }, $this->options['folders']);
         $this->logins = new Logins($store, $this->now, $this->siteKey, $this->options['signIns']);
+        $this->hands = new Hands($store, $this->now);
+        $this->ownTokens = new Tokens($store, $this->now);
+        $this->house = new House($store, $this->now);
         $this->marks = new Marks($this->siteKey);
+        $this->count = new Count($store, $this->now);
         $this->view = new View($store, $this->now);
-        $this->questions = new Beside($store, $this->now);
+        $this->questions = new Beside($store, $this->now, $this->options['line']);
         $this->given = new Given($store, $this->now, function (): ?array {
             [$doors, $open] = [$this->pack()['doors'], $this->options['open'] ?? []];
             // What the owner says on their private page goes before what they said on the website itself.
@@ -509,7 +523,7 @@ final class Maze
             // An older version of the plugin may have written it, without what it did not know of.
             $kept = $this->kept('pack') ?? [];
             // What the owner chose goes by its own word. The list may have an older one in it, or one that was made up.
-            $this->pack = ['watch' => $this->watches($kept)] + $kept + ['addresses' => [], 'areas' => [], 'headers' => [], 'robots' => [], 'held' => [], 'heldFrom' => [], 'listedAt' => 0, 'light' => [], 'logins' => [], 'knowsLogins' => false, 'knowsCertain' => false, 'taken' => [], 'hunt' => true, 'front' => '', 'knowsFront' => false, 'hidesVisitors' => false, 'site' => '', 'accel' => '', 'lets' => false, 'doors' => null, 'known' => '', 'letGo' => 0, 'failed' => 0, 'askedAt' => 0, 'freshUntil' => 0];
+            $this->pack = ['watch' => $this->watches($kept)] + $kept + ['addresses' => [], 'areas' => [], 'headers' => [], 'robots' => [], 'held' => [], 'heldFrom' => [], 'listedAt' => 0, 'light' => [], 'logins' => [], 'knowsLogins' => false, 'knowsCertain' => false, 'knowsSigns' => [], 'taken' => [], 'hunt' => true, 'front' => '', 'knowsFront' => false, 'hidesVisitors' => false, 'site' => '', 'accel' => '', 'lets' => false, 'doors' => null, 'known' => '', 'letGo' => 0, 'failed' => 0, 'askedAt' => 0, 'freshUntil' => 0];
         }
         return $this->pack;
     }
@@ -635,8 +649,9 @@ final class Maze
             // What somebody is signed in with who is held at other copies of the plugin, as those know it, wherever they come from. An older service does not say so.
             'logins' => $listed['logins'],
             'knowsLogins' => is_array($list['logins'] ?? null),
-            // Whether it knows what it means that the website's own code is sure of somebody.
+            // Whether it knows what it means that the website's own code is sure of somebody, and which signs it knows that not every version of it does.
             'knowsCertain' => in_array('certain', $texts($list['takes'] ?? []), true),
+            'knowsSigns' => array_values(array_intersect(array_keys(self::SAID_BEFORE), $texts($list['takes'] ?? []))),
             // Since when each of them is held, as far as this copy knows: it was not on the list before. Of those that were on the first one it does not.
             'heldFrom' => array_intersect_key($before['heldFrom'], $held) + array_fill_keys(array_keys($held), max(0, $before['listedAt'] - self::LISTED_LATER)),
             'listedAt' => $now,
@@ -834,7 +849,12 @@ final class Maze
     /** Whose request one is: the network address, and whether it is vouched for. */
     public function visitorOf(Request $request): array
     {
-        return $request->playedAs !== '' ? [$request->playedAs, true] : Visitors::of($this->pack()['front'] ?: $this->options['front'], $request->connected, $request->headers, (int) $this->options['proxies']);
+        if ($request->playedAs !== '') {
+            return [$request->playedAs, true];
+        }
+        [$front, $servers] = [$this->pack()['front'] ?: $this->options['front'], (int) $this->options['proxies']];
+        // The maze service tries out what stands in front. Without it there is only the owner's word.
+        return $front === '' && $servers > 0 && !$this->connected ? $this->count->whose($servers, $request->connected, $request->headers) : Visitors::of($front, $request->connected, $request->headers, $servers);
     }
 
     /**
@@ -1023,7 +1043,7 @@ final class Maze
      */
     public function forgetCounts(): void
     {
-        foreach (['s', 'd', 't', 'y', 'a', 'w'] as $kind) {
+        foreach (['s', 'd', 't', 'y', 'a', 'w', 'l-hand'] as $kind) {
             $this->store->drop("$kind-");
         }
     }
@@ -1036,14 +1056,14 @@ final class Maze
 
     /**
      * By what somebody may be held wherever they come from: the sign-in that they show, where that is certain to be one person's. What a tool read with it is held against tools alone: whoever
-     * uses it in a browser or an app may be the one whose it is.
+     * uses it in a browser or an app may be the one whose it is. So is what a tool made another one of, by itself where nobody saw it being handed out.
      *
      * @return string[]
      */
     private function heldAs(Who $who): array
     {
         $names = $this->logins->heldBy(($who->things)());
-        return $names === [] || !$who->isByHand ? $names : array_merge($names, [self::asATool($names[0])]);
+        return !$who->isByHand ? $names : array_merge($names, array_map([self::class, 'asATool'], array_unique(array_merge(array_slice($names, 0, 1), array_column(($who->things)(), 'mark')))));
     }
 
     /** What the records are counted by, and held, that a tool is given with a sign-in. */
@@ -1940,6 +1960,26 @@ final class Maze
     }
 
     /**
+     * A login that somebody made of one of the website's own, and null where none is shown (Tokens.php).
+     *
+     * @return array{mark: string, own: string, login: string, isOneOfSeveral: bool}|null
+     */
+    private function forgedIn(Request $request, ?Who $who): ?array
+    {
+        if (isset(Rules::current()->off['forged']) || !Tokens::mayBeIn($request->headers)) {
+            return null;
+        }
+        $forged = $this->ownTokens->forgedIn($this->logins->tokensIn($request->headers), $who !== null && $who->isByHand ? $who->program : '', function () use ($who): string {
+            return $this->logins->heldBy(($who->things)())[0] ?? '';
+        });
+        if ($forged !== null && $who !== null && $who->kind === 'person') {
+            // They have the one as well that it was made of.
+            $this->logins->isMadeOf($forged['mark'], $forged['own']);
+        }
+        return $forged;
+    }
+
+    /**
      * What shows a hunt in what was sent with a request (Sent.php). A service that calls the website passes on what its own
      * customers wrote, and has the credit of somebody who is signed in. Not in WordPress: there every address runs every plugin.
      *
@@ -2144,8 +2184,14 @@ final class Maze
             $this->lookedFor = true;
             $asked = $headers['x-decoy-front'] ?? '';
             $asking = $asked !== '' && hash_equals($this->token('ask'), $headers['x-decoy-ask'] ?? '');
-            // Whether X-Accel-Expires gets as far as the service says whether anything on the way goes by it (Site::forThisOneAlone).
-            return $this->plain(200, $check, $asking ? [['X-Decoy-Front', Visitors::frontSeen($asked, $request->connected, $headers, (int) $this->options['proxies'])], ['X-Decoy-Accel', '1'], ['X-Accel-Expires', '0']] : []);
+            // An update is in place once it is the new version that says so. And whether X-Accel-Expires gets as far as the service says whether
+            // anything on the way goes by it (Site::forThisOneAlone).
+            return $this->plain(200, $check, $asking ? [
+                ['X-Decoy-Front', Visitors::frontSeen($asked, $request->connected, $headers, (int) $this->options['proxies'])],
+                ['X-Decoy-Client', $this->client()],
+                ['X-Decoy-Accel', '1'],
+                ['X-Accel-Expires', '0'],
+            ] : []);
         }
         // Whether this address reaches the plugin is answered everywhere, and also where the owner said to leave it alone.
         if (hash_equals($this->token('ask'), $headers['x-decoy-door'] ?? '')) {
@@ -2244,6 +2290,7 @@ final class Maze
         $beginsAnew = $marked !== null && $this->mayBeSignIn($request);
         $marked = $marked !== null && $who !== null && ($beginsAnew || $this->hasSpread($marked['of'], $who)) ? null : $marked;
         $stolen = !$owner && $this->carriesTaken($request, $who);
+        $forged = $owner || !$hunting || $isInside || $belief === 'marked' || $belief === 'secret' ? null : $this->forgedIn($request, $who);
         // Held only for what the website refused it, and this may be its sign-in: that is the website's to judge.
         // And whoever is held for nothing but the sign-in that they show may sign in anew: it may have been taken from them, and somebody else did something with it.
         // And whoever is held by a name that somebody else has as well may sign in for the first time.
@@ -2252,11 +2299,11 @@ final class Maze
         $maySignIn = $maySignIn || ($held && !$byLogin && Signs::isBackFromSigningIn($request->method, $request->path, $request->query, $headers, self::isAnothersDoing($headers)) && $this->mayBeBack($who) && $this->markedAt($headers, $who) === null);
         // One whose key the website is known to take may send something as well: it asks what is there, and puts in the rest.
         $isKnown = $held && $who->kind === 'program' && ($this->given->isKnown($who->signIn) || $this->shownLately($who)[2]) && $this->mayComeBack($who, $request);
-        if ($hunting && !$isInside && $belief !== 'marked' && $belief !== 'secret' && !$stolen && $marked === null && (!$held || $maySignIn || $goesOn || $isKnown) && !self::hasSure($found)) {
+        if ($hunting && !$isInside && $belief !== 'marked' && $belief !== 'secret' && !$stolen && $forged === null && $marked === null && (!$held || $maySignIn || $goesOn || $isKnown) && !self::hasSure($found)) {
             // Only where it may get to the website: what a held visitor sends does not.
             $found = array_merge($found, $this->signsSent($request, $isOwn));
         }
-        if (!$held && $belief !== 'marked' && $belief !== 'secret' && $found === [] && $marked === null && !$stolen) {
+        if (!$held && $belief !== 'marked' && $belief !== 'secret' && $found === [] && $marked === null && !$stolen && $forged === null) {
             // Nothing in what it sent: nearly every request ends here. How the website answers it is looked at afterwards.
             return null;
         }
@@ -2275,7 +2322,7 @@ final class Maze
         // One with a sign-in that the website goes by may be a partner's system, with a word in it that looks like a trick. Each such
         // request is refused, and only the third says who it is. A payment service calls the website with what a customer wrote. Such a call is
         // refused too, and never held against the service.
-        $notItsOwn = function (array $found) use ($who, $opened, $headers, $request): bool {
+        $notItsOwn = function (array $found) use ($who, $opened, $headers, $request, $forged): bool {
             $signs = array_column($found, 'sign');
             if (array_intersect(['tripwire', 'called-out'], $signs) !== [] && !$this->isMeant && ($who === null || $who->kind !== 'program') && self::isAnothersDoing($headers)) {
                 // The owner knows their website, and not where else somebody has been. What another website had a browser ask for is not even counted. Nobody has a program do that.
@@ -2284,6 +2331,10 @@ final class Maze
             if (in_array('called-out', $signs, true)) {
                 // What the website's own code says of somebody needs nothing beside it.
                 return $who !== null && $who->shared;
+            }
+            if ($who !== null && $who->kind === 'program' && (!$who->isByHand || ($forged['isOneOfSeveral'] ?? false)) && $signs !== [] && array_diff($signs, ['forged']) === []) {
+                // A front end shows whatever somebody has in their browser. The website never sees it, and that is all.
+                return true;
             }
             if (self::isAllSent($found) && $this->isCallback($request)) {
                 return true;
@@ -2307,6 +2358,9 @@ final class Maze
         }
         if ($stolen) {
             $found[] = ['sign' => 'stolen'];
+        }
+        if ($forged !== null) {
+            $found[] = ['sign' => 'forged', 'about' => "token {$forged['mark']}"];
         }
         if ($marked !== null) {
             $found[] = ['sign' => 'marked'];
@@ -2391,6 +2445,10 @@ final class Maze
                 $this->rememberTool($headers);
                 $this->note($request, $address, $signs);
             }
+        }
+        if ($forged !== null && $who !== null && $who->isByHand) {
+            // The login that it was made of is held in tools: whoever has it in a browser may be the one whose it is.
+            $this->follow([self::asATool($forged['login'] ?: $forged['own'])], self::HOLD);
         }
         // The service is told, and waited for by nobody: the website says all there is to say. Only the
         // owner's own scanner waits: it sees the website as it is, and the service knows whether it is that.
@@ -2519,10 +2577,11 @@ final class Maze
      * "right", "wrong" or "none" where the website says in another way than by its status whether
      * somebody signed in, and wrong stands for the sign-in that was wrong then, where it is known which it
      * was. isSignedIn is whether the website says of whoever asked that they are signed in, isChallenge whether it asks for a sign-in in the words
-     * of HTTP, type what kind of thing the answer says that it is, to where it sends its visitor on to, and wrongFor what stands for the name that the wrong sign-in was tried for.
+     * of HTTP, type what kind of thing the answer says that it is, to where it sends its visitor on to, wrongFor what stands for the name that the wrong sign-in was tried for, and
+     * said all that stands beside the answer: what the website says with everything, a made-up answer says as well (House.php).
      * For once the visitor has their answer.
      */
-    public function answered(Request $request, int $status, array $cookies = [], ?string $signingIn = null, string $wrong = '', bool $isSignedIn = false, bool $isChallenge = false, string $type = '', string $to = '', string $wrongFor = ''): void
+    public function answered(Request $request, int $status, array $cookies = [], ?string $signingIn = null, string $wrong = '', bool $isSignedIn = false, bool $isChallenge = false, string $type = '', string $to = '', string $wrongFor = '', array $said = []): void
     {
         [$who, $pack, $watching] = [$this->from, $this->pack(), $this->isWatching()];
         if ($this->handled) {
@@ -2544,6 +2603,9 @@ final class Maze
         if ($this->options['kind'] !== 'wordpress' && $status < 500 && !in_array($request->method, ['GET', 'HEAD'], true) && !Signs::carriesSignIn($request->headers)) {
             // How the website answers a stranger who sends something there. Who it was does not matter.
             $this->view->note($request->method, $request->path, $status);
+        }
+        if ($status === 200 && $request->method === 'GET' && !Signs::carriesSignIn($request->headers)) {
+            $this->house->hears($type, $request->path, $who->place, $said);
         }
         $tokens = $this->tokens;
         $this->handedOut($request, $who, $status, $cookies, $type, $to);
@@ -2620,18 +2682,20 @@ final class Maze
         ];
         $counted = $this->harvests($request, $who, $asked, $status);
         if ($counted !== '') {
-            // One person's record after another, all with one sign-in: that is held, for tools, and nobody else who comes by the same way.
-            $walker = clone $who;
-            [$walker->visitor, $walker->address] = [$who->signedIn, ''];
-            if (!$watching) {
-                array_map([$this, 'guard'], $this->scales->servedAt($counted));
-                $this->follow(array_diff([$counted], [$who->signedIn]), self::HOLD_COUNTED);
-                $this->holdName($who->signedIn, $who, self::HOLD_COUNTED, false);
-            }
+            // One person's record after another, all with one sign-in.
+            $watching || array_map([$this, 'guard'], $this->scales->servedAt($counted));
+            $this->holdLogins($request, $address, $who, 'harvest', [$counted => $who->signedIn]);
             $this->scales->forget($counted);
-            $this->note($request, $address, ['harvest']);
-            $this->report($request, $address, $walker, ['held' => !$watching, 'tripped' => ['harvest'], 'watch' => $watching]);
             return;
+        }
+        $several = $program ? $this->severalIn($request, $who, $status) : [];
+        if ($several !== []) {
+            // It asks as one person for what it was given as another.
+            $isHeld = $this->holdLogins($request, $address, $who, 'accounts', $several);
+            $this->hands->forget($who->program, $isHeld ? 0 : self::HOLD_COUNTED);
+            if ($isHeld) {
+                return;
+            }
         }
         // Once for the name it goes by, and once for all of its kind at its address: a hunt that is spread over many names is one hunt.
         $byName = $who->shared ? null : $this->scales->answered($who->visitor, ['isOnes' => true] + $asked, $status, $who->network, $program ? 'enough' : 'people');
@@ -2696,12 +2760,28 @@ final class Maze
         if ($this->options['signedInSince'] !== null || (!$signsIn && $cookies === [] && $said === [])) {
             return;
         }
-        [$things, $out] = [($who->things)(), array_merge($this->logins->setBy($cookies, $signsIn), $said)];
+        $things = ($who->things)();
+        $isIn = Signs::tookSignIn($request->path, $status, $type, $to);
+        // Whoever is signed in already may be putting somebody else on the list, and their own cookie comes along with every answer.
+        $isNew = !$signsIn && $isIn && ($said !== [] || Signs::setsALogin($cookies)) && $this->signsUp($request) && $this->logins->signInOf($things) === null;
+        $signsIn = $signsIn || $isNew;
+        $out = array_merge($this->logins->setBy($cookies, $signsIn), $said);
+        // A website that hands out another one with every page a person reads would have it written down each time.
+        $this->ownTokens->makes(array_column($out, 'token'), true, $signsIn || $said !== [] || Signs::isTool($request->headers));
         if (!$signsIn) {
             $out === [] || $this->logins->handsOut($things, $out, Signs::isTool($request->headers));
             return;
         }
-        $this->logins->signsIn($things, $out, Signs::isSignIn($request->place) && Logins::saysAName($request->headers['content-type'] ?? '', $request->hasSent() ? $request->sent(Sent::LOOKED_AT) : '', $request->form()[0] ?? null), Signs::tookSignIn($request->path, $status, $type, $to));
+        $name = $isNew || Signs::isSignIn($request->place) ? Logins::nameTyped($request->headers['content-type'] ?? '', $request->hasSent() ? $request->sent(Sent::LOOKED_AT) : '', $request->form()[0] ?? null) : '';
+        $whose = $name !== '' && Signs::isOnesOwnTool($request->headers) ? substr($this->digest('whose', "$this->siteKey:" . strtolower($name)), 0, 16) : '';
+        // That they are somebody else than whoever is held nobody can say of somebody who made an account just now.
+        $this->logins->signsIn($things, $out, $name !== '', $isIn && !$isNew, $whose);
+    }
+
+    /** Whether somebody makes an account for themselves, with a name and a password. Many a website signs them in with that at once. */
+    private function signsUp(Request $request): bool
+    {
+        return $request->method === 'POST' && Signs::isSignUp($request->place) && $request->hasSent() && Logins::typesAPassword($request->headers['content-type'] ?? '', $request->sent(Sent::LOOKED_AT), $request->form()[0] ?? null);
     }
 
     /** Whether somebody signs in with a request, by the address that it goes to or by what this kind of website knows of it. */
@@ -2874,6 +2954,9 @@ final class Maze
             $this->given->turnsAway($signIn);
         } elseif ($isProgram && $status !== 403) {
             $shows = [Given::inBrief($signIn), $isGiven && $this->given->takes($address, $what, $signIn, $this->isWrittenDown($request, $who), $isSignedIn), $isGiven && !$isEverybodys];
+            if ($shows[1] && $who->isByHand && Tokens::mayBeIn($request->headers)) {
+                $this->ownTokens->makes($this->logins->tokensIn($request->headers), false);
+            }
         } elseif ($isGiven && $this->given->takes($address, $what, $signIn, false, $isSignedIn)) {
             // Of a person's sign-in nothing is noted.
             $how = 'signed in';
@@ -2931,6 +3014,45 @@ final class Maze
     }
 
     /**
+     * Several people's logins that one tool shows, once it has asked with one of them for enough of what it was given with another (Hands.php).
+     *
+     * @return array<string, string> By what each is counted, what the program is called that shows it.
+     */
+    private function severalIn(Request $request, Who $who, int $status): array
+    {
+        $id = !$who->isByHand || isset(Rules::current()->off['accounts']) ? '' : $this->logins->heldBy(($who->things)())[0] ?? '';
+        $whose = $id === '' ? '' : ($this->options['signedInAs'] === null ? $this->logins->whoseIs($id) : ($this->options['signedInAs'])());
+        if ($whose === '') {
+            return [];
+        }
+        $several = $this->hands->answered($who->program, $request, ['id' => $id, 'whose' => $whose, 'name' => $who->signedIn ?: $who->visitor], $status);
+        return array_combine(array_map(static function ($one): string {
+            return self::asATool((string) $one);
+        }, array_keys($several)), $several);
+    }
+
+    /**
+     * Holds logins for what a tool did with them: for tools, wherever they are shown, and nobody else who comes by the same way. The service is told of the one that was shown last.
+     *
+     * @param array<string, string> $logins by what each is counted, the plugin's own name for the program that shows it
+     * @return bool Whether they are held: not where the website only watches, or the sign is only noted (Rules.php). Then the service is given no name for whoever showed it.
+     */
+    private function holdLogins(Request $request, string $address, Who $who, string $sign, array $logins): bool
+    {
+        $isNoted = isset(Rules::current()->noted[$sign]);
+        $watching = $isNoted || $this->isWatching();
+        foreach ($watching ? [] : $logins as $counted => $name) {
+            $this->follow(array_diff([(string) $counted], [$name]), self::HOLD_COUNTED);
+            $this->holdName($name, $who, self::HOLD_COUNTED, false);
+        }
+        $walker = clone $who;
+        [$walker->visitor, $walker->address] = [$who->signedIn ?: $who->visitor, ''];
+        $this->note($request, $address, [$sign], $isNoted);
+        $this->report($request, $address, $isNoted ? null : $walker, ['held' => !$watching, 'tripped' => [$sign], 'watch' => $watching]);
+        return !$watching;
+    }
+
+    /**
      * The plugin's own name for a program at an address, the same as the JavaScript plugin's, and the first word of what it calls
      * itself. Both empty for anything that nobody runs by hand. One that shows no sign-in is another one than the same with it: a system
      * of the website's own that has a key opens nothing to whoever only looks like it. And one that was brought up to date is not.
@@ -2982,16 +3104,16 @@ final class Maze
         return true;
     }
 
-    /** Whether the answer to a request may say a token: to a sign-in, or to whoever comes for another one. It goes out at once, whatever comes of that. */
+    /** Whether the answer to a request may say a token: to a sign-in, to whoever comes for another one, or to somebody who makes an account. It goes out at once, whatever comes of that. */
     private function maySayToken(Request $request): bool
     {
-        return $request->method === 'POST' && $this->isOpen && !$this->leaveAlone && !$this->handled && (!$this->caught || $this->isTrying) && $this->options['kind'] !== 'wordpress' && Signs::isSignInAddress($request->place);
+        return $request->method === 'POST' && $this->isOpen && !$this->leaveAlone && !$this->handled && (!$this->caught || $this->isTrying) && $this->options['kind'] !== 'wordpress' && (Signs::isSignInAddress($request->place) || $this->signsUp($request));
     }
 
     /** Whether somebody may be signing in with a request: what it is answered with is read then, and a page as well. */
     public function isSigningIn(Request $request): bool
     {
-        return $this->maySayToken($request);
+        return Signs::isSignInAddress($request->place) && $this->maySayToken($request);
     }
 
     /**
@@ -3160,12 +3282,22 @@ final class Maze
 
     // ---- what is told, and what comes back
 
-    /** Writes down for the owner, on their own website, what was caught: the last few dozen. */
-    private function note(Request $request, string $address, array $signs): void
+    /**
+     * Writes down for the owner, on their own website, what was caught: the last few dozen. Whoever goes on with the same thing stays one line, with how often it
+     * was and where it began, or somebody in the maze would soon be all there is to see. With isNoted it is a sign that nobody is held for yet.
+     */
+    private function note(Request $request, string $address, array $signs, bool $isNoted = false): void
     {
         $now = ($this->now)();
-        $entry = ['at' => $now, 'from' => $address, 'name' => substr($request->headers['user-agent'] ?? '', 0, 120), 'path' => substr($request->path, 0, 160), 'signs' => $signs];
+        $entry = ['at' => $now, 'from' => $address, 'name' => substr($request->headers['user-agent'] ?? '', 0, 120), 'path' => substr($request->path, 0, 160), 'signs' => $signs] + ($isNoted ? ['noted' => true] : []);
         $this->store->change('caught', static function (array $kept) use ($entry, $now) {
+            foreach ($kept as $place => $one) {
+                if (array_diff_key($one, ['at' => 0, 'path' => 0, 'times' => 0]) == array_diff_key($entry, ['at' => 0, 'path' => 0])) {
+                    $entry = ['path' => $one['path'], 'times' => ($one['times'] ?? 1) + 1] + $entry;
+                    unset($kept[$place]);
+                    break;
+                }
+            }
             array_unshift($kept, $entry);
             return array_slice(self::lately($kept, $now), 0, 50);
         }, self::CAUGHT_FOR);
@@ -3213,7 +3345,9 @@ final class Maze
             'bodyBase64' => base64_encode($body),
             'observe' => $more['observe'] ?? true,
             'held' => $more['held'] ?? false,
-            'tripped' => array_values($more['tripped'] ?? []),
+            'tripped' => array_map(function (string $sign): string {
+                return in_array($sign, $this->pack()['knowsSigns'], true) ? $sign : self::SAID_BEFORE[$sign] ?? $sign;
+            }, array_values($more['tripped'] ?? [])),
             'lure' => $more['lure'] ?? false,
             'visitor' => $named === null ? '' : ($isSomebodys ? $named->signedIn : $named->visitor),
             'address' => $named === null || $isSomebodys || $named->kind !== 'program' ? '' : $named->address,
@@ -3263,6 +3397,12 @@ final class Maze
         return is_array($said) ? $said : [];
     }
 
+    /** Which version of the plugin this is, and in what kind of website. */
+    private function client(): string
+    {
+        return self::VERSION . ' ' . $this->options['kind'];
+    }
+
     /** @param array<string, string> $more what is said in a header of its own besides */
     private function call(string $method, string $path, ?array $body, int $seconds, bool $wait = true, array $more = []): ?array
     {
@@ -3270,7 +3410,7 @@ final class Maze
             return null;
         }
         $written = $body === null ? null : (string) json_encode($body, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
-        $said = ['X-Decoy-Client' => self::VERSION . ' ' . $this->options['kind']] + $more;
+        $said = ['X-Decoy-Client' => $this->client()] + $more;
         if ($this->options['log'] !== null) {
             $headers = implode(', ', array_map(static function (string $name, string $value): string {
                 return strtolower($name) . ": $value";
@@ -3326,10 +3466,6 @@ final class Maze
         $outcome = new Outcome(Outcome::ANSWER);
         $outcome->isMazes = true;
         $outcome->status = $answer['status'] >= 200 && $answer['status'] <= 599 ? $answer['status'] : 200;
-        $pages = [];
-        foreach ($this->pack()['headers'] as $name => $value) {
-            $pages[$name] = [$value];
-        }
         $fresh = [];
         foreach (is_array($answer['headers'] ?? null) ? $answer['headers'] : [] as $pair) {
             if (is_array($pair) && is_string($pair[0] ?? null) && is_string($pair[1] ?? null)) {
@@ -3340,6 +3476,11 @@ final class Maze
                 }
             }
         }
+        // What the website says with everything, as this plugin heard it, and by the service's list as long as it did not.
+        $asEver = $this->house->says($fresh['content-type'][0] ?? '');
+        $pages = array_map(static function (string $value): array {
+            return [$value];
+        }, $asEver['headers'] ?? $this->pack()['headers']);
         // In the order in which web servers say things of a file.
         $headers = array_intersect_key(array_flip(['last-modified', 'etag', 'accept-ranges']), $fresh);
         $headers = array_replace($headers, $fresh) + $pages;
@@ -3363,9 +3504,14 @@ final class Maze
         foreach ($this->notKept() as [$name, $value]) {
             $headers[strtolower($name)] = [$value];
         }
-        foreach ($headers as $name => $values) {
+        // In the website's letters and its order, where those are known.
+        $written = [];
+        foreach ($asEver['names'] ?? [] as $name) {
+            $written[strtolower($name)] = $name;
+        }
+        foreach (array_replace(array_intersect_key($written, $headers), $headers) as $name => $values) {
             foreach ($values as $value) {
-                $outcome->headers[] = [self::SPELLED[$name] ?? implode('-', array_map('ucfirst', explode('-', $name))), $value];
+                $outcome->headers[] = [$written[$name] ?? self::SPELLED[$name] ?? implode('-', array_map('ucfirst', explode('-', $name))), $value];
             }
         }
         $outcome->body = $request->method === 'HEAD' ? '' : $body;
@@ -3375,7 +3521,7 @@ final class Maze
     /** Whether there is anything left to do once the visitor has their answer (finish). letsGo is whether they can be let go before it is done. */
     public function hasMoreToDo(Request $request, bool $refreshes, bool $letsGo): bool
     {
-        return $this->afterwards !== [] || ($this->connected && ($this->lookedFor || ($letsGo && $this->behind) || ($refreshes && $this->isStale() && ($letsGo || $this->isAsked($request)))));
+        return $this->afterwards !== [] || ($this->options['ring'] !== null && ($letsGo || $this->isAsked($request))) || ($this->connected && ($this->lookedFor || ($letsGo && $this->behind) || ($refreshes && $this->isStale() && ($letsGo || $this->isAsked($request)))));
     }
 
     /** Whether a program asks for something: what can be made to wait a moment, where somebody has to. */
@@ -3400,6 +3546,9 @@ final class Maze
                 return ($kept['minute'] ?? 0) === $minute ? ['count' => $kept['count'] + 1] + $kept : ['minute' => $minute, 'count' => 1];
             }, 120);
             $reports['count'] <= 120 && $this->tell($path, $told, 2, false);
+        }
+        if ($refresh && $this->options['ring'] !== null) {
+            ($this->options['ring'])();
         }
         $behind = $gone && $this->behind;
         if ($this->connected && ($this->lookedFor || $behind || ($refresh && $this->isStale()))) {

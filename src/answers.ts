@@ -10,7 +10,9 @@ import type * as Hooks from "node:async_hooks";
 import type * as Channels from "node:diagnostics_channel";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
+import type { Lines } from "./house.js";
 import { leadsTo } from "./hunt.js";
+import { beforeNodes } from "./self.js";
 
 /** One request, from when it arrives until it has been answered. */
 export interface Underway {
@@ -19,7 +21,7 @@ export interface Underway {
     /** Whether the plugin was asked about it. */
     seen: boolean;
     /** Is told how the website answered. Left out where the plugin gave the answer. */
-    then?: (status: number, cookies: string[], isChallenge: boolean, type: string, to: string) => void;
+    then?: (status: number, cookies: string[], isChallenge: boolean, type: string, to: string, lines: () => Lines) => void;
 }
 
 /** Is told of a request that the website answered without asking the plugin, and where it sent it on to, if it did. */
@@ -88,6 +90,15 @@ export const typeOf = (response: ServerResponse): string => linesOf(response, "c
 /** Where it sends its visitor on to. */
 export const whereTo = (response: ServerResponse): string => leadsTo((name) => linesOf(response, name)[0]);
 
+/** All that a website said along with an answer, as it was written. Over HTTP/2 it is not written down, and Node keeps a list of it. */
+export function linesIn(response: ServerResponse): Lines {
+    const { _header: written } = response as { _header?: unknown };
+    if (typeof written !== "string") {
+        return Object.entries(response.getHeaders()).flatMap(([name, value]) => [value ?? []].flat().map((one): [string, string] => [name, String(one)]));
+    }
+    return beforeNodes([...written.matchAll(/^([^\s:]+): ?(.*)\r$/gm)].map(([, name, value]) => [name, value]));
+}
+
 /** What throws in here would end the website's whole program: nothing may. */
 function openEars(get: ((name: string) => unknown) | undefined): Ears | null {
     const channels = get?.("node:diagnostics_channel") as typeof Channels | undefined;
@@ -115,7 +126,7 @@ function openEars(get: ((name: string) => unknown) | undefined): Ears | null {
             const one = underway.get(request);
             if (one?.seen === true) {
                 servers.add(server);
-                one.then?.(response.statusCode, cookiesSetBy(response), asksForASignIn(response), typeOf(response), whereTo(response));
+                one.then?.(response.statusCode, cookiesSetBy(response), asksForASignIn(response), typeOf(response), whereTo(response), () => linesIn(response));
             } else if (one !== undefined && servers.has(server)) {
                 ears.unseen(request, response.statusCode, linesOf(response, "location")[0] ?? "");
             }

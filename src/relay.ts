@@ -31,24 +31,35 @@ export const shownBy = ({ host }: Place): { servername: string; rejectUnauthoriz
     rejectUnauthorized: isPublicAddress(host) || /\.(?!local$|internal$|lan$|home$|test$)[a-z]{2,}$/i.test(host),
 });
 
-/** The address that others come to this machine by, and "" where it has none. */
-export const ownAddress = (): string => Object.values(os.networkInterfaces()).flatMap((all) => all ?? []).find(({ family, internal }) => family === "IPv4" && !internal)?.address ?? "";
+/** The addresses that others come to this machine by. */
+export const ownAddresses = (): string[] => Object.values(os.networkInterfaces()).flatMap((all) => all ?? []).filter(({ family, internal }) => family === "IPv4" && !internal).map(({ address }) => address);
+/** The first of them, and "" where it has none. */
+export const ownAddress = (): string => ownAddresses()[0] ?? "";
+
+/** A machine answers itself at once. Asked from an address that is a VPN's it may never do so, and nobody is let in before this is over. */
+const ASKS_ITSELF_MS = 1_000;
 
 /**
  * From which address of this machine one of its own programs is asked for whoever comes from elsewhere: from the one that others would come to it by. Many a program lets
- * its own machine do what it lets nobody else do, and whoever comes by here must not be taken for that. Empty where it cannot be asked from there.
+ * its own machine do what it lets nobody else do, and whoever comes by here must not be taken for that. The first that it answers to, and "" where it is none of them.
  */
-export function outsideOf(port: number): Promise<string> {
-    const address = ownAddress();
-    return new Promise((resolve) => {
-        if (address === "") {
-            resolve("");
-            return;
+export async function outsideOf(port: number): Promise<string> {
+    const isAnswered = (address: string) =>
+        new Promise<boolean>((resolve) => {
+            const socket = net.connect({ host: "127.0.0.1", port, localAddress: address, timeout: ASKS_ITSELF_MS });
+            const over = (isThere: boolean) => (socket.destroy(), resolve(isThere));
+            socket.once("connect", () => over(true));
+            socket.once("timeout", () => over(false));
+            socket.once("error", () => over(false));
+        });
+    // All are asked at once, so that none has to wait for the one before it.
+    const asked = ownAddresses().map((address) => ({ address, answer: isAnswered(address) }));
+    for (const { address, answer } of asked) {
+        if (await answer) {
+            return address;
         }
-        const socket = net.connect({ host: "127.0.0.1", port, localAddress: address });
-        socket.once("connect", () => (socket.destroy(), resolve(address)));
-        socket.once("error", () => resolve(""));
-    });
+    }
+    return "";
 }
 
 /** A server that passes every connection on to the website's place. isOwn is whether the website is a program that was started from here. */
@@ -64,7 +75,8 @@ export function relayTo(place: Place, isOwn: boolean): net.Server {
             const website = tls !== undefined ? tls.connect({ ...to, ...shownBy(place) }) : net.connect({ ...to, allowHalfOpen: true });
             together(visitor, website);
             visitor.resume();
-            website.once("error", () => (outside = isOwn ? outsideOf(place.port) : outside));
+            // This machine may go by another address now. As long as it has this one, it is the website that is not there.
+            website.once("error", () => (outside = isOwn && !ownAddresses().includes(address) ? outsideOf(place.port) : outside));
         });
     });
 }

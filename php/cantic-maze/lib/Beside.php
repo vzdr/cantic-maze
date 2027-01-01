@@ -40,10 +40,13 @@ final class Beside
     private $store;
     /** @var callable(): int */
     private $now;
+    /** @var (callable(array): void)|null */
+    private $line;
 
-    public function __construct(Store $store, callable $now)
+    /** @param (callable(array): void)|null $line sends one request by cURL, with these settings of cURL's. Without it the website is never asked. */
+    public function __construct(Store $store, callable $now, ?callable $line = null)
     {
-        [$this->store, $this->now] = [$store, $now];
+        [$this->store, $this->now, $this->line] = [$store, $now, $line];
     }
 
     // ---- how often
@@ -121,7 +124,7 @@ final class Beside
     {
         $server = (string) ($_SERVER['SERVER_ADDR'] ?? (PHP_SAPI === 'cli-server' ? $_SERVER['SERVER_NAME'] ?? '' : ''));
         $ways = self::ways();
-        if ($ways === [] || $question['host'] === '' || Visitors::bytes($server) === '' || !function_exists('curl_exec') || !defined('CURLOPT_REQUEST_TARGET')) {
+        if ($ways === [] || $question['host'] === '' || Visitors::bytes($server) === '' || $this->line === null || !defined('CURLOPT_REQUEST_TARGET')) {
             return false;
         }
         // It is compressed for this visitor as for anybody, in the one way that can be opened here.
@@ -156,7 +159,8 @@ final class Beside
     {
         $name = bin2hex(random_bytes(16));
         $this->store->put("q-$name", ['asked' => ['at' => self::place(), 'from' => array_intersect_key($_SERVER, ['REMOTE_ADDR' => true, 'REMOTE_PORT' => true]), 'headers' => $question['headers'], 'how' => $question['how'] ?? []]], self::STANDS);
-        [$head, $waiting, $opens, $hasBegun, $came, $since] = [null, '', null, false, self::NOBODY, microtime(true)];
+        // What has been heard enough is ended by the function that cURL asks how it goes. Any other way it takes for a mistake, and WordPress would ask once more.
+        [$head, $waiting, $opens, $hasBegun, $came, $since, $isEnough] = [null, '', null, false, self::NOBODY, microtime(true), false];
         $tell = function (bool $isAll) use (&$head, &$waiting, &$opens, &$hasBegun, $name, $begin, $say): bool {
             if (!$hasBegun && ($isAll || strlen($waiting) >= self::PIECE)) {
                 $hasBegun = true;
@@ -169,20 +173,24 @@ final class Beside
             [$piece, $waiting] = [$opens === null ? $waiting : (string) @inflate_add($opens, $waiting, ZLIB_SYNC_FLUSH), ''];
             return $piece === '' || $say($piece);
         };
+        // The name is there for the certificate. One that is written in an odd way could be read as another server's. And whatever it is, this server is the only one that is asked.
+        $here = strpos($server, ':') === false ? $server : "[$server]";
         $host = (string) preg_replace('/:\d+$/D', '', $question['host']);
-        $headers = ['x-decoy-inner' => $name] + $question['headers'] + ['accept' => ''];
-        // phpcs:disable WordPress.WP.AlternativeFunctions -- this website asks itself, on its own machine. WordPress's own functions cannot go to a given address under
-        // another name, send an address letter by letter as it came, or hand on an answer piece by piece while it comes.
-        $line = curl_init("$way[0]://$host:$way[1]/");
-        curl_setopt_array($line, [
+        $host = preg_match('/^(?:[a-z0-9._-]+|\[[0-9a-f:.]+\])$/Di', $host) === 1 ? $host : $here;
+        // What cURL or WordPress would say by themselves is left out: it is a stranger's request to the letter.
+        $headers = ['x-decoy-inner' => $name] + $question['headers'] + ['accept' => '', 'accept-encoding' => '', 'user-agent' => '', 'referer' => '', 'expect' => ''];
+        ($this->line)([
+            CURLOPT_CONNECT_TO => ["::$here:$way[1]"], CURLOPT_URL => "$way[0]://$host:$way[1]/", CURLOPT_PROXY => '',
             // The address goes out letter by letter as it is: cURL would write some of them in another way.
             CURLOPT_CUSTOMREQUEST => $question['method'], CURLOPT_REQUEST_TARGET => $question['target'], CURLOPT_NOBODY => $question['method'] === 'HEAD', CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
-            CURLOPT_CONNECT_TO => ["$host:$way[1]:" . (strpos($server, ':') === false ? $server : "[$server]") . ":$way[1]"], CURLOPT_PROXY => '', CURLOPT_FOLLOWLOCATION => false, CURLOPT_SSL_VERIFYPEER => false, CURLOPT_SSL_VERIFYHOST => 0,
+            CURLOPT_FOLLOWLOCATION => false, CURLOPT_SSL_VERIFYPEER => false, CURLOPT_SSL_VERIFYHOST => 0,
             CURLOPT_CONNECTTIMEOUT => 1, CURLOPT_TIMEOUT => $question['seconds'], CURLOPT_LOW_SPEED_LIMIT => 1, CURLOPT_LOW_SPEED_TIME => 30, CURLOPT_NOPROGRESS => false,
+            // It is opened here, where it is to be opened (standing).
+            CURLOPT_HTTP_CONTENT_DECODING => false, CURLOPT_BUFFERSIZE => 16384,
             CURLOPT_HTTPHEADER => array_merge(["Host: $question[host]"], array_map(static function (string $name, string $value): string {
                 return ucwords($name, '-') . ($value === '' ? ':' : ": $value");
             }, array_keys(array_diff_key($headers, ['host' => true])), array_diff_key($headers, ['host' => true]))),
-            CURLOPT_HEADERFUNCTION => function ($line, string $said) use (&$head, &$came, $name, $way, $isKnown): int {
+            CURLOPT_HEADERFUNCTION => function ($line, string $said) use (&$head, &$came, &$isEnough, $name, $way, $isKnown): int {
                 if (preg_match('~^HTTP/\S+ (\d{3}) ?([^\r\n]*)~', $said, $is) === 1) {
                     $head = ['status' => (int) $is[1], 'reason' => trim($is[2]), 'headers' => []];
                 } elseif (strpos($said, ':') !== false) {
@@ -191,30 +199,28 @@ final class Beside
                     // That was all of it.
                     $isTakenUp = $this->isTakenUp($name);
                     $came = $isKnown || $isTakenUp ? self::HEARD : self::SOMETHING_ELSE;
-                    if ($came === self::SOMETHING_ELSE) {
-                        return 0;
-                    }
-                    if ($isTakenUp && $this->store->get('way') !== $way) {
+                    if ($came === self::HEARD && $isTakenUp && $this->store->get('way') !== $way) {
                         $this->store->put('way', $way, self::WEEK);
                     }
                     // What never ends is not waited for, and nothing of it goes out.
-                    return Leaks::isStream(self::lastOf($head['headers'], 'content-type')) ? 0 : strlen($said);
+                    $isEnough = $came === self::SOMETHING_ELSE || Leaks::isStream(self::lastOf($head['headers'], 'content-type'));
                 }
                 return strlen($said);
             },
-            CURLOPT_WRITEFUNCTION => static function ($line, string $piece) use (&$waiting, $tell): int {
-                $waiting .= $piece;
-                return $tell(false) ? strlen($piece) : 0;
+            CURLOPT_WRITEFUNCTION => static function ($line, string $piece) use (&$waiting, &$isEnough, $tell): int {
+                if (!$isEnough) {
+                    $waiting .= $piece;
+                    $isEnough = !$tell(false);
+                }
+                return strlen($piece);
             },
-            CURLOPT_PROGRESSFUNCTION => function () use (&$head, &$came, &$since, $name): int {
+            CURLOPT_PROGRESSFUNCTION => function () use (&$head, &$came, &$since, &$isEnough, $name): int {
                 if ($head === null && $since !== null && microtime(true) - $since > self::TAKEN_UP_IN) {
                     [$since, $came] = [null, $this->isTakenUp($name) ? $came : self::BUSY];
                 }
-                return $came === self::BUSY ? 1 : 0;
+                return $isEnough || $came === self::BUSY ? 1 : 0;
             },
         ] + ($question['method'] === 'POST' ? [CURLOPT_POSTFIELDS => $question['sent'] ?? ''] : []));
-        curl_exec($line);
-        // phpcs:enable WordPress.WP.AlternativeFunctions
         $came === self::HEARD && $tell(true);
         $this->store->forget("q-$name");
         return $came;

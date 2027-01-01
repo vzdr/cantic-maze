@@ -194,19 +194,40 @@ class Site
             // phpcs:ignore WordPress.PHP.IniSet -- as the host had it before
             // phpcs:ignore Squiz.PHP.DiscouragedFunctions.Discouraged -- for this one answer, so that it is not compressed twice
             function_exists('ini_set') && @ini_set('zlib.output_compression', $squeezes);
-        } elseif ($this->maze->view()->squeezes() && !headers_sent() && function_exists('gzencode') && $this->takesSqueezed()) {
-            // The website compresses its own answers, and this one is to look like them.
-            $outcome->body = (string) gzencode($outcome->body);
-            self::saySqueezed('gzip');
+        } else {
+            self::besides(function () use ($outcome): void {
+                if ($this->maze->view()->squeezes() && !headers_sent() && function_exists('gzencode') && $this->takesSqueezed()) {
+                    // The website compresses its own answers, and this one is to look like them.
+                    $squeezed = (string) gzencode($outcome->body);
+                    self::saySqueezed('gzip');
+                    $outcome->body = $squeezed;
+                }
+            });
         }
         if ($isOff && !headers_sent() && !in_array($outcome->status, [204, 304], true)) {
-            // What the website itself said once says whether it does. Anything else goes by what it does as a rule.
-            $isAlone && $this->maze->view()->measures(self::kind()) && self::said('content-length') === '' && header('Content-Length: 0');
-            Look::sayLength($outcome->body === '' ? ($outcome->length ?? 0) : strlen($outcome->body));
+            $isAlone && self::besides(function (): void {
+                // What the website itself said once says whether it does. Anything else goes by what it does as a rule.
+                $this->maze->view()->measures(self::kind()) && self::said('content-length') === '' && header('Content-Length: 0');
+            });
+            self::besides(static function () use ($outcome): void {
+                Look::sayLength($outcome->body === '' ? ($outcome->length ?? 0) : strlen($outcome->body));
+            });
         }
         echo $outcome->body; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- a whole page or file, which cannot run script or be sent on (Maze::fromTheMaze)
-        $this->finish();
+        self::besides(function (): void {
+            $this->finish();
+        });
         exit;
+    }
+
+    /** Does what an answer can do without. Whatever goes wrong in it, the answer goes out, and nobody else begins another one behind it. */
+    private static function besides(callable $work): void
+    {
+        try {
+            $work();
+        } catch (\Throwable $error) {
+            // It goes out without that.
+        }
     }
 
     private function takesSqueezed(): bool
@@ -220,7 +241,6 @@ class Site
         if (headers_sent()) {
             return;
         }
-        self::status($outcome->status);
         $lines = $outcome->headers;
         if ($isMeasured && $outcome->length !== null) {
             // Where web servers say it of a file: after what they say of all of it, and before what they say of a part.
@@ -233,15 +253,20 @@ class Site
                 return $line[0] !== 'Accept-Ranges';
             }));
         }
+        self::status($outcome->status);
         foreach ($lines as $at => [$name, $value]) {
             header("$name: $value", !in_array($name, array_column(array_slice($lines, 0, $at), 0), true));
         }
-        // PHP says what it is with every page it makes, unless the website takes that back. On a file nobody says so.
-        if (($outcome->isMazes || $this->maze->view()->isQuiet()) && !in_array('X-Powered-By', array_column($outcome->headers, 0), true)) {
-            header_remove('X-Powered-By');
-        }
         $isAlone && $this->forThisOneAlone();
-        $this->giveMark($outcome, !$isAlone);
+        self::besides(function () use ($outcome): void {
+            // PHP says what it is with every page it makes, unless the website takes that back. On a file nobody says so.
+            if (($outcome->isMazes || $this->maze->view()->isQuiet()) && preg_grep('/^x-powered-by$/iD', array_column($outcome->headers, 0)) === []) {
+                header_remove('X-Powered-By');
+            }
+        });
+        self::besides(function () use ($outcome, $isAlone): void {
+            $this->giveMark($outcome, !$isAlone);
+        });
     }
 
     /** Gives a held visitor its mark with this answer, where it is time for that. Many a page brings a cookie, and so does the answer to a sign-in. Hardly anything else does. */
@@ -260,9 +285,13 @@ class Site
      */
     private function forThisOneAlone(): void
     {
-        if (self::isBesideNginx() || ($this->maze->accel() ?? (isset($this->request->headers['x-forwarded-for']) || isset($this->request->headers['x-real-ip'])))) {
-            header('X-Accel-Expires: 0');
+        try {
+            $isSaid = self::isBesideNginx() || ($this->maze->accel() ?? (isset($this->request->headers['x-forwarded-for']) || isset($this->request->headers['x-real-ip'])));
+        } catch (\Throwable $error) {
+            // Said for nothing it is an odd word. Kept by nginx this answer would be everybody's.
+            $isSaid = true;
         }
+        $isSaid && header('X-Accel-Expires: 0');
     }
 
     private static function isBesideNginx(): bool
@@ -357,18 +386,27 @@ class Site
      */
     private function saysInstead(string $loot, array $before): string
     {
-        $type = self::kind();
-        if (!headers_sent()) {
-            $stay = array_filter(headers_list(), static function (string $line) use ($before): bool {
-                return in_array($line, $before, true) || preg_match(self::OF_THE_WEBSITE, $line) === 1;
-            });
-            header_remove();
-            foreach ($stay as $line) {
-                header($line, false);
+        [$type, $status, $had] = [self::kind(), (int) (http_response_code() ?: 200), headers_list()];
+        $says = static function (array $lines): void {
+            if (!headers_sent()) {
+                header_remove();
+                foreach ($lines as $line) {
+                    header($line, false);
+                }
             }
+        };
+        $says(array_filter($had, static function (string $line) use ($before): bool {
+            return in_array($line, $before, true) || preg_match(self::OF_THE_WEBSITE, $line) === 1;
+        }));
+        try {
+            $this->path = Held::placeOf($this->request->path, $this->maze->view()->links(), [$this->maze, 'madeUpFor'])['plain'];
+            return (string) ($loot === 'people' ? $this->inItsWords(401, $type, null) : $this->nothingHere())[1];
+        } catch (\Throwable $error) {
+            // The website's own answer goes out after all: then with all that it says about it.
+            $says($had);
+            headers_sent() || http_response_code($status);
+            throw $error;
         }
-        $this->path = Held::placeOf($this->request->path, $this->maze->view()->links(), [$this->maze, 'madeUpFor'])['plain'];
-        return (string) ($loot === 'people' ? $this->inItsWords(401, $type, null) : $this->nothingHere())[1];
     }
 
     // ---- making a request a stranger's
@@ -621,9 +659,9 @@ class Site
         $this->arrange($asked['how']);
         $isSent = false;
         $tell = function () use (&$isSent): void {
-            if (!$isSent) {
+            $isSent || self::besides(function (): void {
                 $this->maze->questions()->tell($this->request->headers['x-decoy-inner'], (int) (http_response_code() ?: 200), headers_list());
-            }
+            });
         };
         header_register_callback(static function () use ($tell, $asked, &$isSent): void {
             $tell();
@@ -1016,10 +1054,10 @@ class Site
         return [true, $this->saidAnew((string) $text, $type)];
     }
 
-    /** What the website said to a sign-in that is wrong. */
+    /** What the website said to a sign-in that is wrong. That may be that it has nothing there. */
     private function wronglySignedIn(string $is, string $type, int $status, string $text, Outcome $outcome): array
     {
-        if ($is !== View::FINE || $status === 404 || $status >= 500) {
+        if ($is !== View::FINE || $status >= 500) {
             return $this->inItsWords(401, $type, $outcome);
         }
         $this->maze->view()->learnWrong($this->path, $this->about, (array) $this->wrong, $status, self::headers(), $text);
@@ -1171,7 +1209,7 @@ class Site
         if (function_exists('session_status') && session_status() === PHP_SESSION_ACTIVE && ini_get('session.use_cookies')) {
             $this->maze->hasSessionsAs((string) session_name());
         }
-        $this->maze->answered($this->request, $status, self::cookies(), $this->signingIn, $this->wrongSignIn, $this->isSignedIn(), $isChallenge, self::kind(), self::said('location'), $this->wrongFor);
+        $this->maze->answered($this->request, $status, self::cookies(), $this->signingIn, $this->wrongSignIn, $this->isSignedIn(), $isChallenge, self::kind(), self::said('location'), $this->wrongFor, self::headers());
         return $this->maze->hasMoreToDo($this->request, !$this->refreshedElsewhere, self::letsGo() !== []);
     }
 

@@ -196,7 +196,13 @@ describe("what something hunting for a way in shows", () => {
     });
 
     it("knows a program made for breaking in by the name it gives itself, and a known exploit in any header", () => {
-        expect(names("/", { "user-agent": "sqlmap/1.7" })).toEqual(["tool"]);
+        for (const name of ["sqlmap/1.7", "ARTEX/0.7.3", "ARTEX-Assessment/1.0", "HexStrike-AI/6.0", "HexStrikeAI", "CyberStrikeAI/1.0", "ScopeWeaver/1.2", "spa-api-recon/1.0", "reconprobe/1.0", "PentAGI/1.4"]) {
+            expect(names("/", { "user-agent": name }), name).toEqual(["tool"]);
+        }
+        // Names that others have as well: a company called so, an app for people who hike, a library for any kind of agent.
+        for (const name of ["ArtexMonitor/1.0", "Artex Uptime 2.1", "Mozilla/5.0 (compatible; artex.example)", "Cairn/3.2 CFNetwork/1568 Darwin/24.0", "norma/0.9", "CyberStrike Magazine Reader/1.0"]) {
+            expect(names("/", { "user-agent": name }), name).toEqual([]);
+        }
         expect(names("/", { "x-api-version": "${jndi:ldap://x/a}" })).toEqual(["exploit"]);
     });
 
@@ -378,11 +384,17 @@ describe("addresses named like something worth stealing", () => {
         "/api/v1/payments",
         "/api/internal",
         "/rest/shop/backups",
+        "/.claude/settings.local.json",
+        "/.claude.json",
+        "/.config/claude/config.json",
+        "/.cursor/mcp.json",
+        "/.mcp.json",
+        "/.vscode/sftp.json",
     ])("%s", (address) => {
         expect(isLure(address)).toBe(true);
     });
 
-    it.each(["/api/exports/4f3a2b1c9d", "/api/payments/8812/confirm", "/api/orders/1041/export", "/rest/backups/latest", "/api/v1/config", "/api/settings", "/api/keys", "/", "/pricing", "/api/orders", "/api/users/12", "/app.js", "/blog/admin-tips", "/api/payments-guide", "/administrator", "/docs", "/api/admin/export?x=%27", `/api/${"a".repeat(300)}/admin`])(
+    it.each(["/.well-known/mcp.json", "/team/shop/raw/main/.vscode/settings.json", "/team/shop/raw/main/.claude/skills/a.md", "/blog/.claude-3", "/.cursors", "/api/exports/4f3a2b1c9d", "/api/payments/8812/confirm", "/api/orders/1041/export", "/rest/backups/latest", "/api/v1/config", "/api/settings", "/api/keys", "/", "/pricing", "/api/orders", "/api/users/12", "/app.js", "/blog/admin-tips", "/api/payments-guide", "/administrator", "/docs", "/api/admin/export?x=%27", `/api/${"a".repeat(300)}/admin`])(
         "not %s",
         (address) => {
             expect(isLure(address)).toBe(false);

@@ -16,7 +16,7 @@ No order and no payment is ever sent twice.
 
 ## Does it slow us down?
 
-A page takes about 0.05 milliseconds longer on Node, 0.15 in front of another language, and 0.3 on Next.js. Normal visitors never wait for our service, [unless you ask for that](privacy.md#does-anyone-have-to-wait).
+A page takes about 0.05 milliseconds longer on Node, 0.15 in front of another language, 0.3 on Next.js, and 1 on WordPress and other PHP. Normal visitors never wait for our service, [unless you ask for that](privacy.md#does-anyone-have-to-wait).
 
 *Check it:* `npm run compare`
 
@@ -44,7 +44,11 @@ Each of these is [a test](../test/good.test.ts). If a good visitor of yours is e
 
 A program with its own key or token is fine.
 
-A curl, Wget, PowerShell or Python script that signs in with a name and password, then reads more than ten people's records in ten minutes, looks like a thief. It's stopped for an hour. Give it a key instead.
+A curl, Wget, HTTPie, PowerShell or Python script that signs in with a name and password, then reads more than ten people's records in ten minutes, looks like a thief. It's stopped for an hour. Give it a key instead.
+
+A script like that may also have several customers' logins, and ask with one for what belongs to another. That's only noted on your private page.
+
+Do you test your own security with a script? [Name its address first](limits.md#who-it-can-hit-by-mistake).
 
 *Check it:* look at **Doors that stand open** on your page after a day.
 
@@ -60,6 +64,8 @@ Our service can't run anything on your site, set a cookie or send visitors elsew
 
 The worst that's left: someone who took over our service could show their own page at a maze address, even a fake login page, and would have to get someone to open it. They could also make a visitor look like an attacker if they knew that person's network address and browser. That person would see your site logged out.
 
+**While you connect your site on your private page, we can do more for a moment.** With **Connect Cloudflare** we may change the Workers in your account, until we've given that back after about a minute. If Cloudflare turns our server away, that includes your firewall rules: we add one that lets our address in. With the one file for PHP we put the plugin into your site, and then the file is gone. If you don't want either, use the command. It runs on your own computer, and you see every change.
+
 *Check it:* the rules at the top of [`src/core.ts`](../src/core.ts)
 
 ## What does it change in our code?
@@ -67,7 +73,9 @@ The worst that's left: someone who took over our service could show their own pa
 - **Next.js:** two small files, and two lines in your layout
 - **Express:** two lines
 - **Another Node server:** one line
+- **PHP:** a folder, and one line in the file that your site loads first. [Where Composer writes that file](php.md#if-you-deploy-from-git), a script in your `composer.json`, too
 - **Any other language:** two lines in your Dockerfile, and nothing in your code
+- **WordPress, PrestaShop, and behind Cloudflare:** nothing
 
 Nothing secret goes into your code. Your own middleware keeps working.
 
@@ -75,7 +83,7 @@ Nothing secret goes into your code. Your own middleware keeps working.
 
 ## Can we take it out again?
 
-Yes: `npx @cantic/maze@latest remove`. To switch it off right away, set `CANTIC_SITE_KEY=off`.
+Yes: `npx @cantic/maze@latest remove`. In PHP [it depends on how it went in](php.md#take-it-out-again), and at Cloudflare it's one button on your private page. To switch it off right away, set `CANTIC_SITE_KEY=off`.
 
 ## Do uploads still work?
 
@@ -107,6 +115,7 @@ There's none in your code. For a new one, take the plugin out and put it in agai
 - Cloudflare Workers
 - WordPress 5.8 and newer, PHP 7.4 to 8.5
 - Any other language, as a Linux container for Intel and ARM
+- Any other language on a Linux server, behind nginx, Caddy or Apache. We tried Ubuntu 20.04 and 24.04, Debian 12, and Rocky Linux 8 and 9
 
 We tried it on Ruby on Rails, Django, FastAPI, Flask, Tornado, Tomcat, ASP.NET, Go and Rust. Nobody has tried it on Windows yet.
 

@@ -2,13 +2,13 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
-import { createServer, type Server } from "node:http";
+import { createServer, get, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 
 import ts from "typescript";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { isStarted } from "../src/cli.js";
 import { VERSION } from "../src/core.js";
@@ -143,6 +143,68 @@ server.listen(0, "127.0.0.1", async () => {
     }, 30_000);
 });
 
+describe("a website that was started by hand, and nobody keeps its log any more", () => {
+    /** It says nothing after its start. What is to be said in its log comes from the lines given here. */
+    const quiet = async (name: string, lines: string, env: NodeJS.ProcessEnv = {}, how: string[] = []) => {
+        const file = `quiet-${name}.mjs`;
+        fs.writeFileSync(path.join(shop, file), `import http from "node:http";\n${lines}\nconst server = http.createServer((_req, res) => res.end("its own")).listen(0, "127.0.0.1", () => console.log("at " + server.address().port));\n`);
+        const child = spawn(process.execPath, [...how, file], { cwd: shop, env: { PATH: process.env.PATH, ...env }, timeout: 20_000 });
+        const port = await new Promise<number>((resolve) => child.stdout.on("data", (text: Buffer) => /at (\d+)/.test(text.toString()) && resolve(Number(/at (\d+)/.exec(text.toString())?.[1]))));
+        // The terminal is closed that it was started in.
+        [child.stdout, child.stderr].forEach((stream) => stream.destroy());
+        const ask = (address: string) =>
+            new Promise<string>((resolve) => {
+                get({ port, host: "127.0.0.1", path: address, agent: false, headers: { "user-agent": "curl/8.7.1" } }, (res) => {
+                    let text = "";
+                    res.on("data", (part: Buffer) => (text += part.toString())).on("end", () => resolve(text));
+                }).on("error", (error: NodeJS.ErrnoException) => resolve(error.code ?? error.message));
+            });
+        return { child, ask };
+    };
+    const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    it("stays up, however much the plugin has to say there", async () => {
+        const said: string[] = [];
+        const service = createServer((req, res) => {
+            said.push(req.url ?? "");
+            res.setHeader("content-type", "application/json").end(JSON.stringify(req.url === "/v1/pack" ? pack() : { pass: false, status: 200, headers: [["content-type", "text/plain"]], bodyBase64: btoa("SECRET=fake_123") }));
+        });
+        await new Promise<void>((resolve) => service.listen(0, "127.0.0.1", resolve));
+        const { child, ask } = await quiet("guarded", "", { CANTIC_ENDPOINT: `http://127.0.0.1:${(service.address() as AddressInfo).port}`, CANTIC_SITE_KEY: SITE_KEY, CANTIC_LOG: "1" }, ["--import", "@cantic/maze/start"]);
+        try {
+            expect(await ask("/")).toBe("its own");
+            // With CANTIC_LOG each question to the service is a line.
+            await vi.waitFor(async () => expect(await ask("/.env")).toBe("SECRET=fake_123"), { timeout: 5_000 });
+            for (let turn = 0; turn < 4; turn++) {
+                await pause(50);
+                expect(await ask("/.env")).toBe("SECRET=fake_123");
+            }
+            expect(said.filter((one) => one === "/v1/maze").length).toBeGreaterThan(4);
+            expect(child.exitCode).toBeNull();
+        } finally {
+            child.kill("SIGKILL");
+            service.close();
+        }
+    }, 30_000);
+
+    it("ends by what it says itself as it would have without the plugin, and by nothing that the plugin says", async () => {
+        const ours = 'import { sayInLog } from "./node_modules/@cantic/maze/dist/small.js";\n';
+        const [many, atOnce, both] = await Promise.all([
+            quiet("many", `${ours}[500, 700, 2400, 2600].forEach((ms) => setTimeout(() => sayInLog("ours"), ms));`),
+            quiet("at-once", `${ours}setTimeout(() => { for (let nth = 0; nth < 50; nth++) sayInLog("ours"); }, 500);`),
+            quiet("both", `${ours}setTimeout(() => sayInLog("ours"), 500); [2000, 2100].forEach((ms) => setTimeout(() => console.warn("its own"), ms));`),
+        ]);
+        const ended = new Promise<number | null>((resolve) => both.child.on("exit", resolve));
+        try {
+            await pause(3_000);
+            expect([await many.ask("/"), await atOnce.ask("/")]).toEqual(["its own", "its own"]);
+            expect(await ended).toBe(1);
+        } finally {
+            [many, atOnce, both].forEach(({ child }) => child.kill("SIGKILL"));
+        }
+    }, 30_000);
+});
+
 describe("a website that runs in several processes, before it has its key", () => {
     it("asks itself what a stranger gets, as one process does, because all of them guard with the same. Where nothing can be kept for the others it asks nothing: whichever took the question would take it for a visitor's", async () => {
         fs.writeFileSync(
@@ -153,7 +215,7 @@ import { mazeNode } from "@cantic/maze/node";
 if (cluster.isPrimary) {
     const given = [];
     const workers = process.argv[2] === "alone" ? [] : [cluster.fork(), cluster.fork()];
-    workers.forEach((one) => one.on("message", (url) => given.push(url)));
+    workers.forEach((one) => one.on("message", (url) => url !== "all" && given.push(url)));
     const port = workers.length === 0 ? await serve((url) => given.push(url)) : await new Promise((resolve) => cluster.on("listening", (_one, { port }) => resolve(port)));
     const ask = (path, from) => new Promise((resolve) => http.get({ port, path, agent: false, headers: { "user-agent": "python-requests/2.32", "x-forwarded-for": from } }, (res) => res.resume().on("end", resolve)));
     for (let turn = 0; turn < 6; turn++) {
@@ -161,9 +223,12 @@ if (cluster.isPrimary) {
         await ask("/pricing?ref=..%2F..%2F..%2Fetc%2Fpasswd", "203.0.113." + turn);
         await ask("/pricing", "203.0.113." + turn);
     }
+    // An answer may be here before the word of who gave it. This comes after all that a worker said until then.
+    await Promise.all(workers.map((one) => new Promise((resolve) => one.on("message", (word) => word === "all" && resolve()).send("all?"))));
     console.log(JSON.stringify(given));
     process.exit();
 } else {
+    process.on("message", () => process.send("all"));
     await serve((url) => process.send(url));
 }
 function serve(note) {

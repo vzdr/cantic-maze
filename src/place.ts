@@ -28,3 +28,12 @@ export function placeFrom(typed: string): Place | null {
 }
 
 export const placeSaid = ({ protocol, host, port, socketPath }: Place): string => (socketPath === undefined ? `${protocol}//${host.includes(":") ? `[${host}]` : host}:${port}` : `unix:${socketPath}`);
+
+/** By this header the plugin says where it sends a website's visitors, to whoever has put it in front of that and asks for it by a word that nobody else knows. */
+export const SENDS_TO = "x-maze-sends-to";
+
+/** Whether two of them are the same: this machine has several names. */
+export function isSamePlace(one: Place | null, other: Place | null): boolean {
+    const plain = (place: Place | null): string => (place === null ? "" : placeSaid({ ...place, host: /^(?:localhost|127\.0\.0\.1|::1)$/.test(place.host) ? "localhost" : place.host }));
+    return one !== null && plain(one) === plain(other);
+}

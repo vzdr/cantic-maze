@@ -33,7 +33,7 @@ for (const part of ["app", "lib", "package.json"]) {
     fs.cpSync(path.join(root, "demo/next-shop", part), path.join(shop, part), { recursive: true });
 }
 const [{ filename }] = JSON.parse(run("npm", ["pack", "--json", "--pack-destination", shop], root));
-run("npm", ["install", "--no-audit", "--no-fund", `./${filename}`, ...(version === "" ? [] : [`next@${version}`])], shop);
+run("npm", ["install", "--no-audit", "--no-fund", `./${filename}`, ...(version === "" ? [] : [`next@${version}`, ...(Number.parseInt(version, 10) < 15 ? ["react@18", "react-dom@18"] : [])])], shop);
 const { version: installed } = JSON.parse(fs.readFileSync(path.join(shop, "node_modules/next/package.json"), "utf8"));
 const name = Number(installed.split(".")[0]) >= 16 ? "proxy" : "middleware";
 fs.writeFileSync(path.join(shop, `${name}.js`), nextFile(name));

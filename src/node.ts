@@ -16,7 +16,7 @@ import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeStream } from "node:stream/web";
 import * as zlib from "node:zlib";
 
-import { asksForASignIn, cookiesSetBy, typeOf, whereTo } from "./answers.js";
+import { asksForASignIn, cookiesSetBy, linesIn, typeOf, whereTo } from "./answers.js";
 import { BODY_LIMIT, createMaze, endpointFrom, type Maze, type MazeContext, type MazeOptions, type Follow, KEPT_BACK_MS, proxiesInFront, reachedFrom, settingsIn, visitorBehind, visitorConnected } from "./core.js";
 import { createKeys, memoryOn, runsInCopies, ticketIn } from "./keys.js";
 import { numberHere, shelfHere } from "./shelf.js";
@@ -25,8 +25,8 @@ import { hold, watch } from "./outgoing.js";
 import { isNoText } from "./reading.js";
 import { askSelf, asWritten, type Listens, pressesOf, writtenIn } from "./self.js";
 import { LOOKED_AT } from "./sent.js";
-import { type Beginning, inProgram, isOne, isSeen, noteSeen, sentWithinMs, withoutKey } from "./small.js";
-import { createStreet, isInTheStreet } from "./street.js";
+import { aside, type Beginning, inProgram, isOne, isSeen, noteSeen, orElse, sentWithinMs, withoutKey } from "./small.js";
+import { createCount, createStreet, isInTheStreet } from "./street.js";
 import { originOf, type Stranger, type Website } from "./view.js";
 
 export interface NodeMazeOptions extends Partial<MazeOptions> {
@@ -74,7 +74,7 @@ interface Body {
  */
 function writeHeadOf(res: ServerResponse, answer: Response, method: string, isLater: boolean, made: Buffer | null): Body {
     const origin = originOf(answer);
-    const { headers: said, pressed } = origin === undefined ? { headers: [], pressed: "" } : writtenIn(origin.shown);
+    const { headers: said, pressed } = writtenIn(origin?.shown ?? answer);
     const headers = new Headers(answer.headers);
     // Where the website writes its names with capitals, so is what it did not say itself.
     const capitals = said.some(([name]) => /^[A-Z]/.test(name)) || said.length === 0;
@@ -90,9 +90,13 @@ function writeHeadOf(res: ServerResponse, answer: Response, method: string, isLa
     if (isPressed) {
         headers.set("content-encoding", pressed);
     }
-    // What the plugin says itself lies here whole. How long it is stands before the time, as with what servers have lying there.
-    if (made !== null) {
+    // What the plugin says itself lies here whole. How long it is stands before the time, as with what servers have lying there, unless the website leaves that to Node.
+    if (made !== null && (saysLength || said.length === 0)) {
         headers.set("content-length", String(made.length));
+    }
+    // A server behind this one says what time it is in a place of its own.
+    if (made !== null && said.some(([name]) => name.toLowerCase() === "date")) {
+        headers.set("date", new Date().toUTCString());
     }
     res.statusCode = answer.status;
     // What a server says by itself before anything of the website's has run, the website may have taken back.
@@ -131,6 +135,9 @@ function endWith(res: ServerResponse, body: Buffer, isChunked: boolean) {
         res.end(body);
     }
 }
+
+/** Half an answer is of no use to anybody, and whoever waits for the rest is told so. One that was said to its end stays, and so does the connection. */
+const breakOff = (res: ServerResponse): unknown => res.writableEnded || res.destroy();
 
 /** The same at one go: for an answer that goes out in the place of the website's own (outgoing.ts). */
 async function sendWhole(res: ServerResponse, answer: Response, method: string) {
@@ -221,7 +228,7 @@ const REQUEST_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"
 
 export function mazeNode(options: NodeMazeOptions = {}) {
     let plugin: Maze | null = null;
-    const street = createStreet();
+    const [street, counted] = [createStreet(), createCount()];
     /** What it was made for: with a key, until there is one, or by itself for good. */
     let madeFor = "";
     const sayWithoutKey = withoutKey(options.warn);
@@ -250,7 +257,7 @@ export function mazeNode(options: NodeMazeOptions = {}) {
         const isSent = req.headers["transfer-encoding"] !== undefined || Number(req.headers["content-length"] ?? "0") > 0 || (!isPlain && !["GET", "HEAD"].includes(req.method ?? "GET"));
         let arrival: Arrival | undefined;
         try {
-            arrival = isSent ? arrivalOf(req, res, LOOKED_AT, (first) => isNoText(req.headers["content-type"] ?? "", first)) : undefined;
+            arrival = isSent ? arrivalOf(req, res, LOOKED_AT, (first) => orElse(() => isNoText(req.headers["content-type"] ?? "", first), false)) : undefined;
         } catch {
             // It is no request as Node makes them: the website may know what it is, and gets it as it came.
             return false;
@@ -291,6 +298,7 @@ export function mazeNode(options: NodeMazeOptions = {}) {
                     siteKey: isAlone ? keys.meanwhile : siteKey,
                     isAlone,
                     isByItself,
+                    inFront: isInTheStreet(options.trustProxy ?? process.env.CANTIC_TRUST_PROXY) ? 0 : proxiesInFront(options.trustProxy ?? process.env.CANTIC_TRUST_PROXY) || undefined,
                     memory: isAlone ? undefined : memoryOn(shelf, siteKey),
                     ...settingsIn((name) => process.env[name], options),
                 });
@@ -327,14 +335,11 @@ export function mazeNode(options: NodeMazeOptions = {}) {
             const doAsk = options.fetch ?? askSelf({ http, https, stream, zlib }, NAMED.test(name) ? name : url.host, at?.listens, pressesOf(headers.get("accept-encoding")));
 
             if (self !== null && method === "GET" && url.pathname === "/robots.txt" && (await guard.hasRobotsEntrances())) {
-                const original = await readOwnRobots(self, inner, headers, doAsk, options.fetch === undefined);
-                if (original === null) {
-                    return false;
+                const own = await readOwnRobots(self, inner, headers, doAsk, options.fetch === undefined);
+                if (own !== null) {
+                    await send(res, await guard.robotsAnswer(own, { everything: true }), method, isLater);
                 }
-                res.statusCode = 200;
-                res.setHeader("content-type", "text/plain; charset=utf-8");
-                res.end(await guard.robots(original, { everything: true }));
-                return true;
+                return own !== null;
             }
 
             const sent = () => arrival?.beginning() ?? Promise.resolve({ bytes: NOTHING, isWhole: true });
@@ -347,7 +352,9 @@ export function mazeNode(options: NodeMazeOptions = {}) {
             const connected = req.socket.remoteAddress ?? "";
             const from =
                 proxies > 0
-                    ? visitorBehind(reachedFrom(headers.get("x-forwarded-for"), proxies), headers)
+                    ? isByItself
+                        ? counted(proxies, headers)
+                        : visitorBehind(reachedFrom(headers.get("x-forwarded-for"), proxies), headers)
                     : !isByItself
                       ? visitorConnected(connected, headers)
                       : isInTheStreet(options.trustProxy ?? process.env.CANTIC_TRUST_PROXY)
@@ -394,7 +401,7 @@ export function mazeNode(options: NodeMazeOptions = {}) {
                 }
                 // The website answers it itself: how it answered is told to the plugin, which counts it for a program.
                 const told = guard;
-                res.once("finish", () => void told.answered(asked, context, res.statusCode, cookiesSetBy(res), asksForASignIn(res), typeOf(res), whereTo(res)));
+                res.once("finish", () => aside(() => told.answered(asked, context, res.statusCode, cookiesSetBy(res), asksForASignIn(res), typeOf(res), whereTo(res), () => linesIn(res))));
                 return false;
             }
             isHeld = true;
@@ -411,7 +418,7 @@ export function mazeNode(options: NodeMazeOptions = {}) {
             }
             // What was to be said cannot be said. That does not make the request the website's to answer as it came.
             if (res.headersSent) {
-                res.destroy();
+                breakOff(res);
             } else {
                 res.statusCode = 503;
                 res.end();
@@ -426,11 +433,10 @@ export function mazeNode(options: NodeMazeOptions = {}) {
      */
     const lastOn = new WeakMap<object, Promise<unknown>>();
 
-    return (req: IncomingMessage, res: ServerResponse, next: (error?: unknown) => void): Promise<void> => {
+    /** What there is to know of a request before anything is decided. Null where it was looked at already: the plugin is there twice, in front of the server as well (start.ts) or in another place of the website's code. */
+    function turnOf(req: IncomingMessage, next: () => void) {
         if (isSeen(req)) {
-            // The plugin is there twice: it stands in front of the server as well (start.ts), or in another place of the website's code.
-            next();
-            return Promise.resolve();
+            return null;
         }
         noteSeen(req);
         const goOn = asItCame(req, next);
@@ -442,9 +448,30 @@ export function mazeNode(options: NodeMazeOptions = {}) {
         if (connection !== undefined) {
             lastOn.set(connection, new Promise<void>((resolve) => (isGiven = resolve)));
         }
+        return { goOn, before, isGiven };
+    }
+
+    return (req: IncomingMessage, res: ServerResponse, next: (error?: unknown) => void): Promise<void> => {
+        let turn: ReturnType<typeof turnOf> = null;
+        try {
+            turn = turnOf(req, next);
+        } catch {
+            // It is no request as Node makes them, and the website gets it as it came.
+        }
+        if (turn === null) {
+            next();
+            return Promise.resolve();
+        }
+        const { goOn, before, isGiven } = turn;
         return (async () => {
             try {
-                const isOurs = await isAnswered(req, res);
+                const isOurs = await isAnswered(req, res).catch(() => {
+                    // What nobody has begun to answer is the website's to answer.
+                    if (res.headersSent) {
+                        breakOff(res);
+                    }
+                    return res.headersSent;
+                });
                 await before;
                 // What the website makes of a request is its own: nothing is caught here, and nothing is asked of it twice.
                 if (!isOurs) {
@@ -604,9 +631,9 @@ function arrivalOf(req: IncomingMessage, res: ServerResponse, most: number, isNo
             req.destroy();
             return false;
         }
-        const isRoom = keptBack.map(({ piece, encoding }) => push.call(req, piece, encoding)).at(-1) ?? true;
+        const given = keptBack;
         keptBack = [];
-        return isRoom;
+        return given.map(({ piece, encoding }) => push.call(req, piece, encoding)).at(-1) ?? true;
     };
 
     /** Ends the wait for the beginning, while somebody waits. */
@@ -689,7 +716,8 @@ function arrivalOf(req: IncomingMessage, res: ServerResponse, most: number, isNo
             }
             seenBy = follow;
             const meanwhile = pieces.splice(0).slice(waitedFor ?? 0);
-            const isEnded = follow !== null && (meanwhile.some((piece) => follow.look(piece, false, true)) || (isThrough() && follow.look(NOTHING, true) === true));
+            // Whatever goes wrong here, the website hears the end of the request below. One that never does waits for it, and so does its visitor.
+            const isEnded = follow !== null && orElse(() => meanwhile.some((piece) => follow.look(piece, false, true)) || (isThrough() && follow.look(NOTHING, true) === true), false);
             if (follow === null || isWhole || isEnded) {
                 letGo();
             }

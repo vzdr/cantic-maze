@@ -42,11 +42,33 @@ export function entriesAt(source: string, open: number): Entry[] {
     return entries;
 }
 
+/** The same for a list: where each of the things in it begins and ends. */
+export function itemsAt(source: string, open: number): { from: number; to: number }[] {
+    const items: { from: number; to: number }[] = [];
+    let depth = 0;
+    let from = open;
+    for (const { 0: piece, index } of source.slice(open).matchAll(PIECES)) {
+        const [at, isOpen, isClosed] = [open + index, "{[".includes(piece), "}]".includes(piece)];
+        depth -= isClosed ? 1 : 0;
+        if (depth === 0 && isClosed) {
+            break;
+        }
+        if (depth === 1 && piece !== ",") {
+            from = isClosed ? from : at;
+            if (!isOpen) {
+                items.push({ from, to: at + piece.length });
+            }
+        }
+        depth += isOpen ? 1 : 0;
+    }
+    return items;
+}
+
 /** An entry of the whole, by its name. Of two by the same name the last counts, as for everybody who reads JSON. */
 export const entryOf = (source: string, name: string): Entry | undefined => entriesAt(source, source.indexOf("{")).filter((entry) => entry.name === name).at(-1);
 
 /** What stands between an entry and what is before it: a line's end and the steps it goes in by, as a rule. */
-const gapBefore = (source: string, at: number): string => /\s*$/.exec(source.slice(0, at))?.[0] ?? "";
+export const gapBefore = (source: string, at: number): string => /\s*$/.exec(source.slice(0, at))?.[0] ?? "";
 
 /** The same package.json with a package among what the website loads: where the alphabet has it, or last where that was not kept to. */
 function withPackage(source: string, name: string, version: string): string {

@@ -153,6 +153,8 @@
 import { isPublicAddress } from "./address.js";
 import { because } from "./because.js";
 import { A_MONTH_MS, createGiven, type Handed, type Loot } from "./given.js";
+import { createHands, type InHand } from "./hands.js";
+import { createHouse, type Lines } from "./house.js";
 import {
     carriesSignIn,
     doorNamed,
@@ -191,6 +193,7 @@ import {
     isSignedInBy,
     isShownToAll,
     isSignIn,
+    isSignUp,
     isSure,
     isOnesOwnTool,
     isTool,
@@ -219,7 +222,7 @@ import {
     withoutSecrets,
 } from "./hunt.js";
 import { isInertPage } from "./inert.js";
-import { INNER_HEADER, innerTokenAt, isInnerToken } from "./inner.js";
+import { INNER_HEADER, innerTokenAt, isInnerToken, type OwnRobots } from "./inner.js";
 import { aloneWith, CHECK_PREFIX, isKey, isSharedText, type Memory } from "./keys.js";
 import { type Known, knownBuiltIn, knownFrom, knownReady } from "./known.js";
 import { isPage, type Look, lookedAt, lootIn, mayHoldLoot, namesThemselves, tellsOfSeveral } from "./leaks.js";
@@ -228,14 +231,16 @@ import { markMade, markNames, markRead, saidAlong } from "./marks.js";
 import { leftBehind } from "./page.js";
 import { isNoText } from "./reading.js";
 import { type Rules, rules, type Steps, takeRules, TOO_SLOW } from "./rules.js";
+import { writtenLike } from "./self.js";
 import { createLookAtSent, huntInOrdinarySentSteps, LOOKED_AT, type LookAtSent, triedIn } from "./sent.js";
 import { leadsBack, saysItWasWrong } from "./signed.js";
-import { beginningOf, cookiesIn, createCommon, createLately, IN_PART, isNo, isOne, joined, lazily, opened, piecesOf, readBody, readUpTo, remember, saidLater, saidOnce, sentWithinMs, sha256Hex, unquoted, within, withoutKey } from "./small.js";
-import { type Asking, busy, createView, dropped, isBetween, isFixed, isTheWebsites, madeAnew, originOf, type Website } from "./view.js";
+import { beginningOf, cookiesIn, createCommon, createLately, IN_PART, isNo, isOne, joined, lazily, opened, orElse, piecesOf, readBody, readUpTo, remember, saidLater, saidOnce, sayer, sayInLog, sentWithinMs, sha256Hex, unquoted, within, withoutKey } from "./small.js";
+import { createTokens, type Forged, tokensIn } from "./tokens.js";
+import { type Asking, busy, createView, dropped, isBetween, isFixed, isTheWebsites, KEEPING, madeAnew, originOf, TRAVELLED, type Website } from "./view.js";
 import { createScales, ROAMING, ROAMING_IN_A_BROWSER } from "./weigh.js";
 import { createWorth, type Passing } from "./worth.js";
 
-export const VERSION = "0.15.2";
+export const VERSION = "0.16.0";
 export const DEFAULT_ENDPOINT = "https://maze.cantic.ai";
 /** The maze service's address as it was set, or ours. */
 export const endpointFrom = (set: string | undefined): string => (unquoted(set) || DEFAULT_ENDPOINT).replace(/(?<!\/)\/+$/, "");
@@ -270,6 +275,8 @@ const GIVEN_HEADER = "x-decoy-given";
 const MOST_GIVEN_AWAY = 100;
 /** One that its owner can give away: a plain address, that no part of leads up again. */
 const CAN_BE_GIVEN = /^(?=.{2,120}$)(?!.*\/\.{1,2}(?:\/|$))(?:\/[A-Za-z0-9._~-]+)+\/?$/;
+/** Which version of the plugin this is, and in what kind of website: with all that the service is asked, and on the answer to its own question. */
+export const CLIENT_HEADER = "x-decoy-client";
 /** On what is handed over of the owner's own check: for how many milliseconds this copy of the plugin has been running. Where that is next to nothing each time, it is made anew for every request. */
 const UP_HEADER = "x-decoy-up";
 /** On the same answer: that X-Accel-Expires was put there as well. */
@@ -375,6 +382,11 @@ const MORE_MISSED = 2;
 const NAMES_MISSED = 20;
 /** The counts a sign-in that works makes up for. Guessing sign-ins is none of them. */
 const MADE_UP_FOR = new Set<Sign>(["walked", "refused", "rejected", "census", "loot"]);
+/** What is said of something in the place of a sign that not every version of the service knows, to one that does not list it. */
+const SAID_BEFORE = new Map<Sign, Sign>([
+    ["accounts", "harvest"],
+    ["forged", "exploit"],
+]);
 /** An address the way it is read: a browser sends every letter that is not plain in numbers. One that cannot be read stays as it is. */
 function readably(address: string): string {
     try {
@@ -436,6 +448,8 @@ const MANY_WITH_ONE_MARK = 4;
 const LONGEST_TTL_S = 3600;
 /** After so many requests with cookies, and none of them with the one that the owner named, there may be something wrong with that name. */
 const UNSEEN_ENOUGH = 500;
+/** So many people whom nobody can tell from anybody else: then it is no owner who looks at the website from beside it. */
+const NOBODYS_ENOUGH = 20;
 /** What a page for signing in is called in other languages, beside what the rules know of (addresses.signIn). It is only gone by to tell where somebody was sent. */
 const SIGNS_IN_TOO = /(?:^|\/)(?:acceso|acceder|entrar|ingresar|identificarse|anmelden|anmeldung|einloggen|se-connecter|aanmelden)(?:\/|$)/i;
 /** So many different logins are tried in an hour under the name of a browser that is held, and each of them so often for nothing. */
@@ -467,6 +481,8 @@ export interface MazeOptions {
      * anything. Whom it locked out, and why, stands in the website's own log.
      */
     isByItself?: boolean;
+    /** Set by the plugin itself where its owner said how many servers stand in front of the website, and 0 where they said that nothing does (street.ts). */
+    inFront?: number;
     /** Address of the maze service. */
     endpoint?: string;
     /** How long to wait for the maze service before letting the request through. */
@@ -712,8 +728,10 @@ export interface Maze {
      * that would otherwise be planted in pages are listed where there are no others, for sites whose pages cannot be changed.
      */
     robots(original: string, options?: { everything?: boolean }): Promise<string>;
-    /** Whether there is anything to add to robots.txt. */
-    hasRobotsEntrances(): Promise<boolean>;
+    /** The answer that this goes out in: the website's own there with more in it, or one as the website gives them where it has none. */
+    robotsAnswer(own: OwnRobots, options?: { everything?: boolean }): Promise<Response>;
+    /** Whether there is anything to add to robots.txt: with everything, unless it says otherwise. */
+    hasRobotsEntrances(options?: { everything?: boolean }): Promise<boolean>;
     /** Hidden markup to put in the site's pages, where crawlers find it and people do not. Nobody waits for the maze's list: without one there is none yet. With waits set it is waited for, as while a website is built. */
     tunnelsHtml(options?: { waits?: boolean }): Promise<string>;
     /** A value only this installation can produce, for telling its own inner requests apart. */
@@ -740,9 +758,10 @@ export interface Maze {
     /**
      * Tells the plugin how the website itself answered a request it let through. Only the
      * status is taken, and only for a program's request (rule 9). cookies are the Set-Cookie
-     * lines of that answer, read only for whether it signed somebody in, and so is to, where it sends its visitor on to. It never throws.
+     * lines of that answer, read only for whether it signed somebody in, and so is to, where it sends its visitor on to. said gives all
+     * that stood beside the answer, one after the other as it was written: what the website says with everything, a made-up answer says as well (house.ts). It never throws.
      */
-    answered(request: Request, context: MazeContext, status: number, cookies?: string[], isChallenge?: boolean, type?: string, to?: string): Promise<void>;
+    answered(request: Request, context: MazeContext, status: number, cookies?: string[], isChallenge?: boolean, type?: string, to?: string, said?: () => Lines): Promise<void>;
     /** Tells the plugin that the website answered something at an address without asking it. Only which part of the website that is in is kept. from stands for whoever asked. */
     passedBy(pathname: string, from: string): void;
     /**
@@ -760,6 +779,7 @@ export interface Follow {
     /**
      * Looks at the next piece. Where it gives true, the website is given no more of it. Null is said to somebody who sends very many
      * little pieces: what came is kept back then until there is more of it, or for a moment, and looked at together. isDue is when that is over.
+     * It never fails: whoever asks has the piece in hand, and the website waits for it.
      */
     look(piece: Uint8Array, isLast: boolean, isDue?: boolean): boolean | null;
 }
@@ -823,6 +843,8 @@ interface LoadedPack extends Pack {
     knowsShown: boolean;
     /** Whether somebody may be signed in by several names at once there. */
     knowsAlso: boolean;
+    /** The signs that it lists, of those that not every version of it knows (SAID_BEFORE). */
+    knowsSigns: Set<string>;
     shownWith: Map<string, string[]>;
     takenKeys: Set<string>;
     /** Whether this is no list of the service's, but what the plugin goes by until it has one. */
@@ -994,6 +1016,8 @@ interface Told {
     observe: boolean;
     /** The website only watches: whoever this is, it is not held on it. */
     watch?: boolean;
+    /** Nobody is held for this sign yet, wherever that is (noted in rules.ts). So the service is given no name for whoever showed it. */
+    noted?: boolean;
     /** This visitor was held lightly, has signed in, and was let go. */
     letIn?: boolean;
     /** Whether it is let go because the website turns everybody away there. */
@@ -1141,6 +1165,11 @@ export function answerHeader(name: string, value: string): string | null {
     return value;
 }
 
+/** What the website says of its robots.txt that is not so once more stands in it: how that text travelled, by what it is known again, and who is to keep it. */
+const OF_THAT_VERY_TEXT = [...TRAVELLED, ...KEEPING, "etag", "last-modified", "accept-ranges", "set-cookie"];
+/** The maze's addresses change: whoever keeps a robots.txt with one of them in it does so for a day at most. */
+const isKeptLong = (cacheControl: string) => /\bimmutable\b/i.test(cacheControl) || [...cacheControl.matchAll(/\bmax-?age\s*=\s*"?(\d+)/gi)].some(([, seconds]) => Number(seconds) > 86_400);
+
 /** Whether two things somebody asked for are one: the same, or what one field held while they were typing in it. */
 function isSameThing(one: string, other: string): boolean {
     return one === other || (/^(?:fields )?[^\/=]+=/.test(one) && (one.startsWith(other) || other.startsWith(one)));
@@ -1172,6 +1201,7 @@ const doesNothing: Maze = {
     matches: async () => false,
     inside: async () => false,
     robots: async (original) => original,
+    robotsAnswer: async ({ text, its }) => new Response(text, its ?? { status: 404 }),
     hasRobotsEntrances: async () => false,
     tunnelsHtml: async () => "",
     innerToken: async () => "",
@@ -1199,7 +1229,7 @@ export function createMaze(options: MazeOptions): Maze {
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const doFetch = options.fetch ?? fetch;
     const now = options.now ?? Date.now;
-    const warn = options.warn ?? ((message: string) => console.warn(message));
+    const warn = sayer(options.warn);
     const client = `${VERSION} ${options.kind ?? "custom"}`;
     const never = asList(options.never).map((entry) => entry.trim()).filter((entry) => entry.startsWith("/") && entry.length > 1);
     const sessionCookies = asList(options.sessionCookies).map((name) => name.trim()).filter((name) => name !== "");
@@ -1306,7 +1336,9 @@ export function createMaze(options: MazeOptions): Maze {
     /** Which visitor was told by the website that nothing is there: for that one it stays so. */
     const toldNothing = new Map<string, number>();
     let cannotAskUntil = 0;
-    const huntSet = options.hunt ?? true;
+    // Somebody may have written a word into their code, as in the setting for it: "off" means off there as well.
+    const huntSaid = typeof (options.hunt ?? true) === "boolean" ? options.hunt : huntSetting(String(options.hunt), warn, "hunt");
+    const huntSet = huntSaid ?? true;
     /** Whether whoever comes before the first list has waits for it. Nobody does where the website's own setting has nobody held. */
     const waitsAtStart = options.waitsAtStart === true && huntSet === true;
     /** Whether the plugin is a Worker on Cloudflare. It runs in many copies there, stands in front of all that the website has, and is asked before an answer of the website's goes out. */
@@ -1373,7 +1405,8 @@ export function createMaze(options: MazeOptions): Maze {
     /** The browsers seen at each network address, by the plugin's own names for them, and until when an address counts as many visitors. */
     const faces = new Map<string, Map<string, Face>>();
     const crowds = new Map<string, number>();
-    let unseen = 0;
+    /** How many addresses came along with each of those whom nobody could tell from others, until the owner hears of that. */
+    const unseen: number[] = [];
     let saidUnseen = false;
     let seenOne = false;
     /** The parts of the website that the plugin is not asked about, and how many of them the owner was told of. */
@@ -1385,6 +1418,12 @@ export function createMaze(options: MazeOptions): Maze {
     const wasGiven = (address: string) => given.isSeenThere(doorNamed(address));
     const scales = createScales(now, "enough", wasGiven);
     const people = createScales(now, "people", wasGiven);
+    /** Tools that show several people's logins. */
+    const hands = createHands(now);
+    /** The tokens that the website made itself, and those that somebody made of them. */
+    const tokens = createTokens();
+    /** What the website says along with whatever it answers. */
+    const house = createHouse(now);
     /** What the website gives to whom (rule 17), and who is to be shown an answer before it goes out. */
     const given = createGiven(now);
     const looks = new WeakMap<MazeContext, Look>();
@@ -1581,7 +1620,7 @@ export function createMaze(options: MazeOptions): Maze {
             return null;
         }
         if (options.log === true) {
-            const along = Object.entries({ "x-decoy-client": client, ...(init.headers as Record<string, string> | undefined) }).map(([name, value]) => `, ${name}: ${value}`);
+            const along = Object.entries({ [CLIENT_HEADER]: client, ...(init.headers as Record<string, string> | undefined) }).map(([name, value]) => `, ${name}: ${value}`);
             warn(`Cantic Maze sends ${init.method ?? "GET"} ${endpoint}${path} (with your site key${along.join("")})${typeof init.body === "string" ? ` ${init.body}` : ""}`);
         }
         const abort = new AbortController();
@@ -1590,7 +1629,7 @@ export function createMaze(options: MazeOptions): Maze {
             const response = await doFetch(endpoint + path, {
                 ...init,
                 signal: abort.signal,
-                headers: { ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${siteKey}`, "X-Decoy-Client": client },
+                headers: { ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${siteKey}`, [CLIENT_HEADER]: client },
             });
             const said = await readUpTo(response, MOST_ANSWERED);
             if (said === null) {
@@ -1684,7 +1723,7 @@ export function createMaze(options: MazeOptions): Maze {
      * Whether whoever is caught is locked out while nothing was heard from the maze service: only where the owner is known to want that. What they chose on their private page
      * goes first, as far as it was kept, and then the website's own setting ("on").
      */
-    const locksUnasked = (kept: string | null | undefined): boolean => isByItself || kept === "lock" || (kept !== "watch" && options.hunt === true);
+    const locksUnasked = (kept: string | null | undefined): boolean => isByItself || kept === "lock" || (kept !== "watch" && huntSaid === true);
 
     async function fetchPack(): Promise<LoadedPack | null> {
         askedAt = now();
@@ -1706,7 +1745,7 @@ export function createMaze(options: MazeOptions): Maze {
             pack ??= without;
             if (typeof said === "boolean" && pack !== null) {
                 goBy(pack, said);
-                learning = choice.then((kept) => noteChoice(said, kept));
+                learning = choice.then((kept) => noteChoice(said, kept)).catch(() => undefined);
             }
             if (response?.status === 202) {
                 retryAt = now() + RETRY_WHILE_BUILDING_MS;
@@ -1732,7 +1771,7 @@ export function createMaze(options: MazeOptions): Maze {
                     }
                 }
                 // Nor does what was counted: somebody who was held by mistake would only be held again for it.
-                [scales, people, oddities, strikes, tries, alike].forEach((counted) => counted.clear());
+                [scales, people, hands, oddities, strikes, tries, alike].forEach((counted) => counted.clear());
                 worth.forget();
             }
             // The list is the service's. What is believed of it is decided here (rule 1).
@@ -1790,6 +1829,7 @@ export function createMaze(options: MazeOptions): Maze {
                 knowsCertain: strings(fresh.takes).includes("certain"),
                 knowsShown: strings(fresh.takes).includes("shown"),
                 knowsAlso: strings(fresh.takes).includes("also"),
+                knowsSigns: new Set(strings(fresh.takes).filter((word) => SAID_BEFORE.has(word as Sign))),
                 shownWith: new Map(
                     Object.entries(typeof fresh.shown === "object" && fresh.shown !== null ? fresh.shown : {})
                         .slice(0, MOST_ADDRESSES)
@@ -1832,7 +1872,7 @@ export function createMaze(options: MazeOptions): Maze {
      */
     function withoutMaze(locks: boolean): LoadedPack {
         const nothing = { traps: [], prefixes: [], headers: {}, advertise: { robots: [], links: [], comments: [] } };
-        return { ...nothing, version: "", mode: "active", ttlSeconds: 0, hunt: true, watch: !locks, known: "not known", addresses: new Map(), cameAt: Number.NEGATIVE_INFINITY, freshUntil: 0, heldElsewhere: new Set(), knowsHolding: false, knowsWatching: isByItself, lets: isByItself, tellsApart: null, knowsFront: false, hidesVisitors: false, heldLightly: new Set(), loginsElsewhere: new Set(), knowsLogins: false, knowsCertain: false, knowsShown: false, knowsAlso: false, shownWith: new Map(), takenKeys: new Set(), isAlone: true };
+        return { ...nothing, version: "", mode: "active", ttlSeconds: 0, hunt: true, watch: !locks, known: "not known", addresses: new Map(), cameAt: Number.NEGATIVE_INFINITY, freshUntil: 0, heldElsewhere: new Set(), knowsHolding: false, knowsWatching: isByItself, lets: isByItself, tellsApart: null, knowsFront: false, hidesVisitors: false, heldLightly: new Set(), loginsElsewhere: new Set(), knowsLogins: false, knowsCertain: false, knowsShown: false, knowsAlso: false, knowsSigns: new Set(), shownWith: new Map(), takenKeys: new Set(), isAlone: true };
     }
 
     /** Fetches the list of search engines, when there is one this copy of the plugin does not have yet (rule 12). */
@@ -2003,33 +2043,34 @@ export function createMaze(options: MazeOptions): Maze {
     function followWith(sent: Sent, isCaught: (found: Found[]) => boolean): Follow {
         let waiting: Uint8Array[] = [];
         let [size, left, at] = [0, EACH_BY_ITSELF, now()];
-        return {
-            known: sent.known,
-            look(piece, isLast, isDue = false) {
-                waiting.push(piece);
-                size += piece.length;
-                left = Math.min(EACH_BY_ITSELF, left + (now() - at) / ONE_MORE_MS);
-                at = now();
-                if (!isLast && !isDue && size < A_BATCH && left < 1) {
-                    return null;
-                }
-                left -= size < A_BATCH ? 1 : 0;
-                const all = waiting.length === 1 ? waiting[0] : joined(waiting, size);
-                waiting = [];
-                size = 0;
-                return isCaught(sent.look.read(all, isLast));
-            },
+        const lookAtNext = (piece: Uint8Array, isLast: boolean, isDue: boolean): boolean | null => {
+            waiting.push(piece);
+            size += piece.length;
+            left = Math.min(EACH_BY_ITSELF, left + (now() - at) / ONE_MORE_MS);
+            at = now();
+            if (!isLast && !isDue && size < A_BATCH && left < 1) {
+                return null;
+            }
+            left -= size < A_BATCH ? 1 : 0;
+            const all = waiting.length === 1 ? waiting[0] : joined(waiting, size);
+            waiting = [];
+            size = 0;
+            return isCaught(sent.look.read(all, isLast));
         };
+        return { known: sent.known, look: (piece, isLast, isDue = false) => orElse(() => lookAtNext(piece, isLast, isDue), false) };
     }
 
-    /** The current pack. A stale one keeps being used while a fresh one is fetched. */
-    async function currentPack(): Promise<LoadedPack | null> {
+    /** The current pack. Not everybody waits for it, so it never fails: where something goes wrong with it all goes on by the list that is there. */
+    const currentPack = (): Promise<LoadedPack | null> => freshPack().catch(() => pack);
+
+    /** A stale one keeps being used while a fresh one is fetched. */
+    async function freshPack(): Promise<LoadedPack | null> {
         // Where the clock was ahead when it came and has been put right since, it would be as good as new for all that time. By a moment a clock may go back at any time.
         const stale = pack === null || now() >= pack.freshUntil || now() < pack.cameAt - GIVEN_UP_MS;
         // A platform may stop a task once its visitor is served, and then it never ends.
         if (stale && (loading === null || Math.abs(now() - loadingSince) > GIVEN_UP_MS) && now() >= retryAt) {
             loadingSince = now();
-            const mine: Promise<LoadedPack | null> = fetchPack().finally(() => {
+            const mine: Promise<LoadedPack | null> = fetchPack().catch(() => pack).finally(() => {
                 loading = loading === mine ? null : loading;
             });
             loading = mine;
@@ -2068,7 +2109,7 @@ export function createMaze(options: MazeOptions): Maze {
             pack.freshUntil = 0;
         }
         retryAt = 0;
-        void currentPack().catch(() => null);
+        void currentPack();
         untilFetched(context);
     }
 
@@ -2166,20 +2207,30 @@ export function createMaze(options: MazeOptions): Maze {
         once(kept, "visitor", key, ([program, person, sent, led, ahead, look]) => ({ program, person, sent, led, ahead, look }), [key, `${key}\nbrowser`, `${key}\nsent`, `${key}\nled`, `${key}\nahead`, `anywhere\n${agent.replace(/\d+(?:\.\d+)*/g, "#")}`]);
     const placeOf = (network: string) => once(places, "address", network, ([address, crowd]) => ({ address, crowd }), [network, `${network}\nbrowsers`]);
 
-    /** Notes how a request came: whether browsers say here where from, and whether anybody can be told from others. Where nobody can its owner hears of it. */
-    function noteComing(ip: string, headers: Headers, browser: boolean, isKnown: boolean) {
+    /** Notes how a request came, once for each: whether browsers say here where from, and whether anybody can be told from others. Where nobody can its owner hears of it. */
+    function noteComing(ip: string, headers: Headers, isKnown: boolean) {
+        const browser = isFromBrowser(headers);
         if (browser && headers.has("sec-fetch-site") && marked.size < 200) {
             marked.add(askedAs(headers));
         }
         seenOne ||= isKnown;
-        if (!isKnown) {
-            // What only asks whether a server is well asks it directly, long before anybody else comes. Whom a proxy hides are people, in browsers, before long.
-            unseen += browser ? 1 : 1 / 25;
-            // Where nobody finds out what stands in front, its owner is told with the first visitor who came by that.
-            if (!seenOne && !saidUnseen && (unseen > 19.9 || (isByItself && isFromOutside(headers)))) {
-                saidUnseen = true;
-                warn(`Cantic Maze locks out nobody yet: it can't tell your visitors apart, because all of them reach your site from ${ip === "" ? "no address at all" : plainly(ip, 60)}. If something stands in front of it, such as nginx, Caddy, Traefik or a load balancer, set CANTIC_TRUST_PROXY=1 where your site runs (2 if there are two of them). ${options.kind === "next" ? "If nothing does, put one of them there: Next.js itself does not say who comes." : "If nothing does, set it to 0."}`);
-            }
+        if (seenOne || saidUnseen) {
+            return;
+        }
+        const addresses = publicHops(headers.get("x-forwarded-for")).length;
+        // With the first who came by a server in front, where nobody else finds out what stands there. From a public address whoever says so may have made it up, and Next.js never tells where from.
+        const isByServer = options.inFront === undefined && isByItself && isFromOutside(headers) && (options.kind === "next" || !isPublicAddress(ip));
+        // What only looks whether the website is well comes past the servers in front, often long before anybody else. And where nothing stands there these are people in the owner's own network.
+        if (!isByServer && ((!browser && !carriesSignIn(headers)) || (options.inFront === 0 && addresses === 0))) {
+            return;
+        }
+        unseen.push(addresses);
+        if (isByServer || unseen.length >= NOBODYS_ENOUGH) {
+            saidUnseen = true;
+            // One of them may have written something into that header. Most of them have not.
+            const times = (one: number) => unseen.filter((other) => other === one).length;
+            const [mostly] = [...new Set(unseen)].sort((one, other) => times(other) - times(one));
+            warn(`Cantic Maze locks out nobody yet: it can't tell your visitors apart${toTellApart(ip === "" ? "no address at all" : plainly(ip, 60), mostly, options)}`);
         }
     }
 
@@ -2188,7 +2239,7 @@ export function createMaze(options: MazeOptions): Maze {
      * is. A request that reaches the website from this machine or a private network is the
      * website's own plumbing, or a proxy that hides every visitor behind one address: nobody
      * is held on that. Where the website's own code is sure of somebody (Verdict), or it is only asked about them (isHeld), it is the browser itself that is meant, whatever had it send
-     * that. And where it is only asked nothing is noted of the request.
+     * that. And where it is only asked nothing is kept of them.
      */
     async function whoIs(ip: string, headers: Headers, url: URL, vouched: boolean, anothersDoing: boolean, how: "comes" | "is meant" | "is asked about" = "comes"): Promise<Who | null> {
         const isOnlyAsked = how === "is asked about";
@@ -2196,13 +2247,10 @@ export function createMaze(options: MazeOptions): Maze {
         // A mark of ours is none of their things.
         const ours = await marksIn(headers);
         const things = lazily(() => logins.foremost(thingsIn(headers, url).filter(({ called, text }) => ours.get(called) !== text)));
-        const [browser, isKnown] = [isFromBrowser(headers), vouched && isPublicAddress(ip)];
-        if (!isOnlyAsked) {
-            noteComing(ip, headers, browser, isKnown);
-        }
-        if (!isKnown) {
+        if (!vouched || !isPublicAddress(ip)) {
             return null;
         }
+        const browser = isFromBrowser(headers);
         const kept: typeof named = isOnlyAsked ? new Map() : named;
         const network = visitorNetwork(ip);
         // A program may go by any browser's name. What it does is held against programs that go by
@@ -2444,11 +2492,12 @@ export function createMaze(options: MazeOptions): Maze {
 
     /**
      * By what somebody may be held wherever they come from: the sign-in that they show, where that is certain to be one person's, and what another copy of the plugin holds. What a tool read
-     * with it is held against tools alone: whoever uses it in a browser or an app may be the one whose it is.
+     * with it is held against tools alone: whoever uses it in a browser or an app may be the one whose it is. So is what a tool made another one of, by itself where nobody saw it being handed out.
      */
     function heldAs(who: Who): string[] {
         const things = who.things();
-        return [...things.filter(({ mark }) => !logins.isNoLogin(mark)).map(({ mark }) => `thing ${mark}`), ...logins.idsOf(things).flatMap((id) => [`login ${id}`, ...(who.isByHand ? [`tool ${id}`] : [])])];
+        const [ids, marks] = [logins.idsOf(things), things.map(({ mark }) => mark)];
+        return [...marks.filter((mark) => !logins.isNoLogin(mark)).map((mark) => `thing ${mark}`), ...ids.map((id) => `login ${id}`), ...(who.isByHand ? [...ids, ...marks].map((one) => `tool ${one}`) : [])];
     }
 
     /** Whether somebody is held by what they show. */
@@ -3239,7 +3288,10 @@ export function createMaze(options: MazeOptions): Maze {
      * says as much as the service would be told, and nothing that opens a door.
      */
     function sayCaught(request: Request, url: URL, context: MazeContext, current: LoadedPack, told: Told) {
-        const name = told.who?.visitor ?? "";
+        // The service is given no name for somebody who is held by nothing but their sign-in. The owner reads of them all the same, once for each place that they do something from. Whoever only
+        // shows that sign-in again did nothing: it may be the one whose it is.
+        const byLogin = told.who === null && told.by != null && !told.tripped.includes("marked") && isKnownByLogin(told.by) ? told.by : null;
+        const name = told.who?.visitor ?? (byLogin?.signedIn || byLogin?.visitor) ?? "";
         const { clientIp } = whose(request, context, current);
         const whom = `${plainly(clientIp, 60)} (${plainly(request.headers.get("user-agent") ?? "", 80) || "it says no name"})`;
         if (told.letIn === true) {
@@ -3248,15 +3300,17 @@ export function createMaze(options: MazeOptions): Maze {
             }
             return;
         }
-        const until = Math.max(now() + HOLD_COUNTED_MS, holds.get(name)?.until ?? 0);
-        if (name !== "" && told.watch !== true && clientIp === context.connected) {
+        const until = Math.max(now() + HOLD_COUNTED_MS, holds.get(name)?.until ?? 0, ...(byLogin === null ? [] : heldAs(byLogin).map((one) => heldLogins.get(one)?.until ?? 0)));
+        if (told.who !== null && name !== "" && told.watch !== true && clientIp === context.connected) {
             remember(caughtPlainly, clientIp, until);
         }
         const [sign] = told.tripped;
-        if (name === "" || sign === undefined || (saidOf.get(name) ?? 0) > now()) {
+        // What is only noted of somebody is one line, and what they are locked out for after that another.
+        const saidAs = told.noted === true ? `noted ${name}` : name;
+        if (name === "" || sign === undefined || (saidOf.get(saidAs) ?? 0) > now()) {
             return;
         }
-        remember(saidOf, name, until);
+        remember(saidOf, saidAs, until);
         if (!isStillRoom(linesOf, visitorNetwork(clientIp), LINES_AN_HOUR)) {
             if (linesOf.get(visitorNetwork(clientIp))?.count === LINES_AN_HOUR + 1) {
                 warn(`Cantic Maze ${told.watch === true ? "would lock" : "locked"} out more of them at ${plainly(clientIp, 60)}. For an hour nothing more is written down of that address.`);
@@ -3265,6 +3319,10 @@ export function createMaze(options: MazeOptions): Maze {
         }
         const why = because(sign, plainly(pathWithoutSecrets(url.pathname), 120), "your site");
         const hours = Math.round((until - now()) / HOLD_COUNTED_MS);
+        if (told.noted === true) {
+            warn(`Cantic Maze noticed ${whom}, because it ${why}. It locks out nobody for that alone, so nothing happened.`);
+            return;
+        }
         if (told.watch === true) {
             warn(`Cantic Maze would lock out ${whom}, because it ${why}. It only watches, so nothing happened.`);
             return;
@@ -3326,7 +3384,9 @@ export function createMaze(options: MazeOptions): Maze {
         // An older service turns away a request with anything in it that it does not know.
         // A program can say that another website sent it. Nobody has one do that, so it is itself, by whatever name it is known.
         const isCertain = told.certain === true || (told.who?.kind === "program" && isAnothersDoing(request.headers, namesOf(url, request.headers)));
-        const more = { held: told.held, tripped: told.tripped, lure: told.lure, visitor: told.who?.visitor ?? "", address: told.who?.address ?? "", ...(isCertain && current.knowsCertain ? { certain: true } : {}) };
+        const tripped = told.tripped.map((sign) => (current.knowsSigns.has(sign) ? sign : (SAID_BEFORE.get(sign) ?? sign)));
+        const named = told.noted === true ? null : told.who;
+        const more = { held: told.held, tripped, lure: told.lure, visitor: named?.visitor ?? "", address: named?.address ?? "", ...(isCertain && current.knowsCertain ? { certain: true } : {}) };
         const names = current.knowsLogins && told.shows != null ? await namesShown(told.shows, current.knowsAlso) : {};
         const shown = await codesTold(current, request.headers, told);
         const watched = current.knowsWatching ? { watch: told.watch === true, ...(told.letIn === true ? { letIn: true } : {}), ...(told.over === true && given.handed?.knowsOver === true ? { over: true } : {}), ...(told.sent === true && given.handed !== null ? { sent: true } : {}) } : {};
@@ -3338,24 +3398,25 @@ export function createMaze(options: MazeOptions): Maze {
         });
     }
 
+    /** What the website says with everything, as this plugin heard it (house.ts), and by the service's list as long as it did not. */
+    function withEverything(type: string, current: LoadedPack | null): { headers: Headers; like: Lines } {
+        const [headers, asEver] = [new Headers(), house.says(type)];
+        const listed = Object.entries(current?.headers ?? {}).filter(([name, value]) => typeof value === "string" && answerHeader(name, value) !== null);
+        for (const [name, value] of asEver?.headers ?? listed) {
+            trySet(headers, name, value);
+        }
+        return { headers, like: asEver?.like ?? [] };
+    }
+
     /**
-     * The maze's answer as it goes out: only what an answer may carry (rule 5), from the site's
-     * own headers and the maze's alike. own is whether it stands at an address that is the maze's
-     * by this website's own mark: only there is a form more than ink.
+     * The maze's answer as it goes out: only what an answer may carry (rule 5), and what the website says with everything.
+     * own is whether it stands at an address that is the maze's by this website's own mark: only there is a form more than ink.
      */
     function answerFrom(reply: MazeReply, current: LoadedPack, method: string, own: boolean, request: Request, isProgram: boolean): Response {
-        const headers = new Headers();
-        for (const [name, value] of Object.entries(current.headers)) {
-            const kept = typeof value === "string" ? answerHeader(name, value) : null;
-            if (kept !== null) {
-                trySet(headers, name, kept);
-            }
-        }
+        const pairs = (Array.isArray(reply.headers) ? reply.headers : []).filter((pair) => Array.isArray(pair) && typeof pair[0] === "string" && typeof pair[1] === "string");
+        const { headers, like } = withEverything(pairs.find(([name]) => name.toLowerCase() === "content-type")?.[1] ?? "", current);
         const fromMaze = new Set<string>();
-        for (const pair of Array.isArray(reply.headers) ? reply.headers : []) {
-            if (!Array.isArray(pair) || typeof pair[0] !== "string" || typeof pair[1] !== "string") {
-                continue;
-            }
+        for (const pair of pairs) {
             const name = pair[0].toLowerCase();
             if (name === "content-length" && method === "HEAD" && /^\d{1,12}$/.test(pair[1])) {
                 // Of what is only asked about, how long it is can be seen nowhere else.
@@ -3386,7 +3447,7 @@ export function createMaze(options: MazeOptions): Maze {
         view.keepOut(headers, request.headers);
         const status = validStatus(reply.status ?? 200);
         const body = method === "HEAD" || hasNoBody(status) ? null : said;
-        const answer = new Response(body, { status, headers });
+        const answer = writtenLike(new Response(body, { status, headers }), { headers: like });
         if (mayRun) {
             // Many a page brings a cookie. No file does.
             alone.add(answer);
@@ -3559,6 +3620,7 @@ export function createMaze(options: MazeOptions): Maze {
             // It is given to nobody who shows nothing: the website goes by something that was shown. The same is not looked at again with every request.
             remember(takenLately, itself, now() + TAKEN_AGAIN_MS);
             logins.takes(who.things());
+            tokens.makes(who.things(), false);
         }
         if (isGiven && who.signedIn !== "") {
             const { count = 0, inAll = 0, first = now() } = answeredTo.get(who.signedIn) ?? {};
@@ -3579,9 +3641,13 @@ export function createMaze(options: MazeOptions): Maze {
     function handedOut(request: Request, url: URL, context: MazeContext, method: string, { status, type, to }: Said, cookies: string[], said?: Thing[]) {
         // Where only the owner's word says which cookie is a login, somebody who comes back from signing in elsewhere begins anew with the one that they get.
         const isBack = loginCookies.length > 0 && isBackFromSigningIn(method, url, request.headers, namesOf(url, request.headers));
-        const signsIn = isSignedInBy(url.pathname, status, cookies) && (isBack || (method !== "GET" && method !== "HEAD" && isAboutSignIn(url.pathname)));
+        // Whoever is signed in already may be putting somebody else on the list, and their own cookie comes along with every answer.
+        const isNew =
+            ((said?.length ?? 0) > 0 || setsALogin(cookies)) && tookIt(method, url, { status, type, to }) && signsUp(request, url, context, method) && logins.seenIn(thingsIn(request.headers, url)) === undefined;
+        const signsIn = isNew || (isSignedInBy(url.pathname, status, cookies) && (isBack || (method !== "GET" && method !== "HEAD" && isAboutSignIn(url.pathname))));
         const out = said ?? thingsSet(cookies, signsIn);
-        if (said !== undefined && said.length > 0) {
+        tokens.makes(out, true);
+        if (said !== undefined && said.length > 0 && !isNew) {
             wasRight(context);
         }
         if (!signsIn && out.length === 0) {
@@ -3593,8 +3659,9 @@ export function createMaze(options: MazeOptions): Maze {
                 logins.handsOut(shown, out);
                 return;
             }
-            const name = isSignIn(url.pathname) ? nameTyped(request.headers.get("content-type") ?? "", sentWith.get(context)?.look.beginning() ?? "") : "";
-            const signIn = logins.signsIn(shown, out, name, tookIt(method, url, { status, type, to }), broughtBy.get(context));
+            const name = isNew || isSignIn(url.pathname) ? nameTyped(request.headers.get("content-type") ?? "", sentWith.get(context)?.look.beginning() ?? "") : "";
+            // That they are somebody else than whoever is held nobody can say of somebody who made an account just now.
+            const signIn = logins.signsIn(shown, out, name, !isNew && tookIt(method, url, { status, type, to }), broughtBy.get(context));
             if (signIn !== undefined) {
                 broughtBy.set(context, signIn);
             }
@@ -3603,10 +3670,14 @@ export function createMaze(options: MazeOptions): Maze {
         }
     }
 
+    /** Whether somebody makes an account for themselves, with a name and a password. Many a website signs them in with that at once. */
+    const signsUp = (request: Request, url: URL, context: MazeContext, method: string): boolean =>
+        method === "POST" && isSignUp(url.pathname) && typesAPassword(request.headers.get("content-type") ?? "", sentWith.get(context)?.look.beginning() ?? "");
+
     /** Has the answer to a sign-in, or to whoever comes for another token, looked at for the one in it: it goes out at once, whatever comes of that. */
     function tokensOf(request: Request, url: URL, context: MazeContext, method: string): Due | null {
-        // A page is read as well: by most websites it is the one again that somebody typed a wrong password on (asCounted).
-        if (method !== "POST" || !isAboutSignIn(url.pathname) || (context.answers === true && context.through !== undefined)) {
+        const isIn = isAboutSignIn(url.pathname);
+        if (method !== "POST" || !(isIn || signsUp(request, url, context, method)) || (context.answers === true && context.through !== undefined)) {
             return null;
         }
         const wrong = saidLater<boolean>();
@@ -3621,8 +3692,11 @@ export function createMaze(options: MazeOptions): Maze {
             }
             return null;
         };
-        look.ofPages = true;
-        toBeRead.set(look, wrong.what);
+        if (isIn) {
+            // A page is read as well: by most websites it is the one again that somebody typed a wrong password on (asCounted).
+            look.ofPages = true;
+            toBeRead.set(look, wrong.what);
+        }
         return { look, isSample: true };
     }
 
@@ -3698,6 +3772,7 @@ export function createMaze(options: MazeOptions): Maze {
         if (status === 101 || (status >= 200 && status < 300) || status === 304 || isSentOn) {
             triesOf(who).delete(triedAs(who));
             logins.takes(who.things());
+            tokens.makes(who.things(), false);
             dropped(strangers.body);
             return null;
         }
@@ -3884,6 +3959,7 @@ export function createMaze(options: MazeOptions): Maze {
         bare: !carriesSignIn(headers),
         signsIn,
         mostGiven: mostGivenTo(who, url, headers),
+        isCompared: inHand(who) !== undefined,
         walker: countedBy(who),
         visitor: who.visitor,
         crowd: who.crowd,
@@ -3930,6 +4006,33 @@ export function createMaze(options: MazeOptions): Maze {
     }
 
     /**
+     * Holds logins for what a tool did with them: for tools, wherever they are shown, and nobody else who comes by the same way. counted is what each is counted by (countedBy), and name the
+     * plugin's own for the program that shows it. The service is told of the one that was shown last. Returns whether they are held: not where the website only watches, or the sign is only noted.
+     */
+    function holdsLogins(request: Request, url: URL, context: MazeContext, current: LoadedPack, who: Who, sign: Sign, of: { counted: string; name: string }[]): boolean {
+        const noted = rules().noted.has(sign);
+        const watching = noted || isWatching(current);
+        for (const { counted, name } of watching ? [] : of) {
+            if (counted.startsWith("tool ")) {
+                holdLogin(counted, HOLD_COUNTED_MS);
+            }
+            holdName(name, who, HOLD_COUNTED_MS, false);
+        }
+        if (!watching || current.knowsWatching) {
+            const told: Told = { whole: false, query: true, who: { ...who, visitor: who.signedIn || who.visitor, address: "" }, held: !watching, tripped: [sign], lure: false, observe: true, watch: watching, noted };
+            const hit = tell(request, url, context, current, told, new Uint8Array(0)).catch(() => null);
+            context.waitUntil?.(hit);
+        }
+        return !watching;
+    }
+
+    /** Somebody's login in a tool that a person runs by hand, where the website was seen to hand it out: only of those it is known that two are two people's (hands.ts). */
+    function inHand(who: Who): InHand | undefined {
+        const signIn = who.isByHand && !rules().off.has("accounts") ? logins.seenIn(who.things()) : undefined;
+        return signIn === undefined ? undefined : { id: signIn.id, whose: signIn.whose, name: who.signedIn || who.visitor };
+    }
+
+    /**
      * Counts one answer of the website's. When a visitor's answers now add up to a hunt it is
      * held, and the service is told what they added up to. Returns whether that happened.
      */
@@ -3961,21 +4064,22 @@ export function createMaze(options: MazeOptions): Maze {
         const asked = { method, pathname: inShort(url), isShown, bare, hasKey, isSystems, isProven, isOnAShelf: isLookedUp(url.pathname), isChallenge, signIn: signInMark(request.headers), mark: who.shows(), beside: () => whatIsShown(who), guess: guessMark(request.headers), signsIn, isAnApps: !isRunByHand(request.headers) && !/^basic /i.test(request.headers.get("authorization") ?? ""), tried, named: named === "" ? "" : `${markOf(named)}`, readsPages: (readers.get(who.visitor) ?? 0) > now(), suspect: (program && isLikeAHunter(request.headers)) || [who.visitor, program ? who.network : who.crowd].some((name) => isFromBefore(name, current)), part: !program && isPartOfAPage(request.headers) };
         const counted = mostGiven === undefined ? "" : countedBy(who);
         if (counted !== "" && scales.answered(counted, { ...asked, mostGiven, walked }, status) === "harvest") {
-            // One person's record after another, all with one sign-in: that is held, for tools, and nobody else who comes by the same way.
+            // One person's record after another, all with one sign-in.
             if (!isWatching(current)) {
                 scales.servedAt(counted).forEach(guard);
-                if (counted.startsWith("tool ")) {
-                    holdLogin(counted, HOLD_COUNTED_MS);
-                }
-                holdName(who.signedIn, who, HOLD_COUNTED_MS, false);
-            }
-            if (!isWatching(current) || current.knowsWatching) {
-                const told: Told = { whole: false, query: true, who: { ...who, visitor: who.signedIn, address: "" }, held: !isWatching(current), tripped: ["harvest"], lure: false, observe: true, watch: isWatching(current) };
-                const hit = tell(request, url, context, current, told, new Uint8Array(0)).catch(() => null);
-                context.waitUntil?.(hit);
             }
             scales.forget(counted);
-            return !isWatching(current);
+            return holdsLogins(request, url, context, current, who, "harvest", [{ counted, name: who.signedIn }]);
+        }
+        const login = inHand(who);
+        const several = login === undefined ? [] : hands.answered(who.program, { host: url.host, pathname: url.pathname, method }, login, status);
+        if (several.length > 0) {
+            // It asks as one person for what it was given as another.
+            const isHeld = holdsLogins(request, url, context, current, who, "accounts", several.map(({ id, name }) => ({ counted: `tool ${id}`, name })));
+            hands.forget(who.program, isHeld ? 0 : HOLD_COUNTED_MS);
+            if (isHeld) {
+                return true;
+            }
         }
         // Once for the name it goes by, and once for all of its kind at its address: a hunt that is
         // spread over many names is one hunt. Many people's programs, or their browsers, come to
@@ -4229,7 +4333,7 @@ export function createMaze(options: MazeOptions): Maze {
         return isWrong ? 401 : status;
     }
 
-    async function answered(request: Request, context: MazeContext, status: number, cookies: string[] = [], isChallenge = false, type = "", to = ""): Promise<void> {
+    async function answered(request: Request, context: MazeContext, status: number, cookies: string[] = [], isChallenge = false, type = "", to = "", said?: () => Lines): Promise<void> {
         try {
             if (onTrial.has(context)) {
                 // The website's answer went out without the plugin being asked. What it says of their login counts all the same.
@@ -4252,6 +4356,9 @@ export function createMaze(options: MazeOptions): Maze {
                     offer.noted(cookies);
                     return;
                 }
+            }
+            if (said !== undefined && status === 200 && method === "GET" && !isNever(url.pathname) && !carriesSignIn(request.headers)) {
+                house.hears(type, url.pathname, () => visitorNetwork(whose(request, context, current).clientIp), said);
             }
             // Whatever the handler leaves alone is left alone here too. An address on the service's list may be the website's own all the same, and one that people sign in at.
             if (
@@ -4372,6 +4479,8 @@ export function createMaze(options: MazeOptions): Maze {
             const asked = request.headers.get(FRONT_HEADER);
             if (asked !== null && request.headers.get(ASK_HEADER) === (await askToken())) {
                 headers.set(FRONT_HEADER, frontSeen(asked, request.headers, context));
+                // An update is in place once it is the new version that says so.
+                headers.set(CLIENT_HEADER, client);
                 // Whether this word gets as far as the service says whether anything on the way goes by it (view.ts, keepOut).
                 headers.set(ACCEL_HEADER, "1");
                 headers.set("x-accel-expires", "0");
@@ -4430,6 +4539,9 @@ export function createMaze(options: MazeOptions): Maze {
         }
         const isOwn = !isTest && isOurOwn(request, context);
         const isNew = !named.has(nameKey(ip, request.headers));
+        if (hunting && !isTest) {
+            noteComing(ip, request.headers, vouched && isPublicAddress(ip));
+        }
         const who = hunting && !isTest ? await whoIs(ip, request.headers, url, vouched, anothersDoing, isMeant ? "is meant" : "comes") : null;
         if (who !== null && loginCookies.length > 0) {
             noteNamed(who.things(), carriesSignIn(request.headers), who.place, who.look);
@@ -4467,6 +4579,7 @@ export function createMaze(options: MazeOptions): Maze {
         // typed, all of them under the one name of that server. One with a sign-in that the website goes by may be a partner's
         // system, with a word in it that looks like a trick. Each such request is refused, and only the third says who it is.
         // A payment service calls the website with what a customer wrote. Such a call is refused too, and never held against the service.
+        let forged: Forged | undefined;
         const notItsOwn = (found: Found[]) => {
             const says = (sign: Sign) => found.some((entry) => entry.sign === sign);
             if (anothersDoing && who?.kind !== "program" && (says("tripwire") || says("called-out"))) {
@@ -4476,6 +4589,10 @@ export function createMaze(options: MazeOptions): Maze {
             if (says("called-out")) {
                 // What the website's own code says of somebody needs nothing beside it.
                 return who?.shared === true;
+            }
+            if (who?.kind === "program" && (!who.isByHand || forged?.isOneOfSeveral === true) && found.length > 0 && found.every(({ sign }) => sign === "forged")) {
+                // A front end shows whatever somebody has in their browser. The website never sees it, and that is all.
+                return true;
             }
             const about = () => aboutOf(found, opened, url.pathname, target);
             return (
@@ -4512,7 +4629,7 @@ export function createMaze(options: MazeOptions): Maze {
         if (who?.kind === "program" && !held && now() - askedAt > (isBusy ? RECENT_MS : RECENT_ENOUGH_MS) && pack !== null) {
             // Nobody waits for that: from its next request on it is known here too.
             pack.freshUntil = 0;
-            void currentPack().catch(() => null);
+            void currentPack();
             untilFetched(context);
         }
         // Whether the website has something at an address it is asked plainly. Many an address is only there
@@ -4641,6 +4758,14 @@ export function createMaze(options: MazeOptions): Maze {
         }
         if (await carriesTaken(request.headers, url, current, who)) {
             found.push({ sign: "stolen" });
+        }
+        forged = rules().off.has("forged") ? undefined : tokens.forgedIn(() => tokensIn(request.headers), who?.isByHand === true ? who.program : "", () => (who === null ? undefined : logins.seenIn(who.things())?.id));
+        if (forged !== undefined) {
+            found.push({ sign: "forged", about: `token ${forged.mark}` });
+            if (who?.kind === "person") {
+                // They have the one as well that it was made of.
+                logins.isMadeOf(forged.mark, forged.own);
+            }
         }
         const trap = tripwireAt(url.pathname);
         if (trap !== undefined) {
@@ -4864,6 +4989,10 @@ export function createMaze(options: MazeOptions): Maze {
                 rememberTool(request.headers);
             }
         }
+        if (forged !== undefined && who?.isByHand === true) {
+            // The login that it was made of is held in tools: whoever has it in a browser may be the one whose it is.
+            holdLogin(`tool ${forged.login ?? forged.own}`, HOLD_MS);
+        }
         // Whoever is known by what they show was caught before, as somebody else.
         const signs: Sign[] = tripped.length === 0 && byLogin && who !== null && isKnownByLogin(who) ? ["marked"] : tripped;
         const told: Told = { whole: false, query: true, who: anothers && !held ? null : namedTo(who), shows: anothers && !held ? null : who, by: signs.length === 0 ? undefined : anothers ? null : who, held: true, tripped: signs, lure: false, observe: true, sent, certain };
@@ -4917,7 +5046,7 @@ export function createMaze(options: MazeOptions): Maze {
             if (huntSet !== true || (await isTheServices(headers)) || carriesCookie(headers.get("cookie"), sessionCookies)) {
                 return false;
             }
-            void currentPack().catch(() => null);
+            void currentPack();
             untilFetched(context);
             await awaitList();
             forgetWhoIsOver();
@@ -4951,6 +5080,23 @@ export function createMaze(options: MazeOptions): Maze {
         return withRules(original, await robotsEntrances(robotsOptions.everything === true));
     }
 
+    async function robotsAnswer({ text, its }: OwnRobots, robotsOptions: { everything?: boolean } = {}): Promise<Response> {
+        // As bytes: of a text it would be said here what it is, also where the website does not.
+        const more = new TextEncoder().encode(await robots(text, robotsOptions));
+        if (its === null) {
+            const type = "text/plain; charset=utf-8";
+            const { headers, like } = withEverything(type, await currentPack());
+            headers.set("content-type", type);
+            return writtenLike(new Response(more, { headers }), { headers: like });
+        }
+        const headers = new Headers(its.headers);
+        OF_THAT_VERY_TEXT.forEach((name) => headers.delete(name));
+        if (isKeptLong(headers.get("cache-control") ?? "")) {
+            headers.delete("cache-control");
+        }
+        return madeAnew(its, more, { status: 200, headers });
+    }
+
     async function robotsEntrances(everything: boolean): Promise<string[]> {
         const current = await currentPack();
         if (current === null) {
@@ -4964,14 +5110,13 @@ export function createMaze(options: MazeOptions): Maze {
         return [...current.advertise.robots, ...current.advertise.links, ...fromComments];
     }
 
-    async function hasRobotsEntrances(): Promise<boolean> {
-        return (await robotsEntrances(true)).length > 0;
+    async function hasRobotsEntrances({ everything = true }: { everything?: boolean } = {}): Promise<boolean> {
+        return (await robotsEntrances(everything)).length > 0;
     }
 
     async function tunnelsHtml({ waits = false }: { waits?: boolean } = {}): Promise<string> {
         const fetching = currentPack();
         if (!waits && isWithoutList()) {
-            void fetching.catch(() => null);
             return "";
         }
         const current = await fetching;
@@ -4983,7 +5128,25 @@ export function createMaze(options: MazeOptions): Maze {
 
     const isInner = async (headers: Headers) => headers.has(INNER_HEADER) && isInnerToken(siteKey, headers.get(INNER_HEADER), now());
 
-    return { handle, matches, inside, robots, hasRobotsEntrances, tunnelsHtml, innerToken, isInner, instead, lookAt, follow: (context) => followed.get(context) ?? null, answered, passedBy, isHeld: isHeldNow };
+    /** What is asked beside the website's own answer says nothing where it fails: that answer is what its visitor came for. */
+    const orNothing = <Asked extends unknown[], Said>(ask: (...asked: Asked) => Promise<Said>, nothing: Said) => (...asked: Asked): Promise<Said> => ask(...asked).catch(() => nothing);
+    return {
+        handle: orNothing(handle, null),
+        matches: orNothing(matches, false),
+        inside: orNothing(inside, false),
+        robots: (original, how) => robots(original, how).catch(() => original),
+        robotsAnswer,
+        hasRobotsEntrances: orNothing(hasRobotsEntrances, false),
+        tunnelsHtml: orNothing(tunnelsHtml, ""),
+        innerToken,
+        isInner,
+        instead: orNothing(instead, null),
+        lookAt: (context) => orElse(() => lookAt(context), null),
+        follow: (context) => followed.get(context) ?? null,
+        answered: orNothing(answered, undefined),
+        passedBy,
+        isHeld: isHeldNow,
+    };
 }
 
 /** What of the things ordinary visitors do a set of rules takes for a hunt. Newer rules are only used when it is null (rules.ts). */
@@ -5152,7 +5315,7 @@ export function listed(value: string | undefined): string[] {
  * what the owner chose. Undefined where nothing is said. Whoever says anything else had something in mind that this does not know: nobody is locked out on a guess, and the
  * website's log says so.
  */
-export function huntSetting(setting: string | undefined, warn: (message: string) => void = console.warn): boolean | "watch" | undefined {
+export function huntSetting(setting: string | undefined, warn: (message: string) => void = sayInLog, name = "CANTIC_HUNT"): boolean | "watch" | undefined {
     const said = unquoted(setting);
     if (said === "" || isNo(said)) {
         return said === "" ? undefined : false;
@@ -5161,13 +5324,13 @@ export function huntSetting(setting: string | undefined, warn: (message: string)
         return true;
     }
     if (!/^watch$/i.test(said)) {
-        warn(`Cantic Maze only watches, and locks out nobody: CANTIC_HUNT is set to "${said.replace(/[^\x20-\x7e]/g, "?").slice(0, 40)}", which it does not know. Set it to on, watch or off.`);
+        warn(`Cantic Maze only watches, and locks out nobody: ${name} is set to "${said.replace(/[^\x20-\x7e]/g, "?").slice(0, 40)}", which it does not know. Set it to on, watch or off.`);
     }
     return "watch";
 }
 
 /** Whether whoever comes first waits for the list (waitsAtStart), from the setting for it. */
-function startSetting(setting: string | undefined, warn: (message: string) => void = console.warn): boolean {
+function startSetting(setting: string | undefined, warn: (message: string) => void = sayInLog): boolean {
     const said = unquoted(setting);
     const waits = /^(?:wait|waits|on|true|1|yes)$/i.test(said);
     if (!waits && said !== "" && !isNo(said)) {
@@ -5186,10 +5349,28 @@ export function settingsIn(read: (name: string) => string | undefined, options: 
         scanners: options.scanners ?? listed(read("CANTIC_SCANNERS")),
         tripwires: options.tripwires ?? listed(read("CANTIC_TRIPWIRES")),
         decoys: options.decoys ?? listed(read("CANTIC_DECOYS")),
-        hunt: options.hunt ?? huntSetting(read("CANTIC_HUNT"), options.warn),
-        waitsAtStart: options.waitsAtStart ?? startSetting(read("CANTIC_START"), options.warn),
+        hunt: options.hunt ?? huntSetting(read("CANTIC_HUNT"), sayer(options.warn)),
+        waitsAtStart: options.waitsAtStart ?? startSetting(read("CANTIC_START"), sayer(options.warn)),
         log: options.log ?? isOne(read("CANTIC_LOG")),
     };
+}
+
+/**
+ * What an owner does where nobody who comes can be told from anybody else, as the end of that sentence. from is where they reach the website from, and addresses how many come along with most of
+ * their requests, in X-Forwarded-For: each server in front adds the one that it was reached from.
+ */
+function toTellApart(from: string, addresses: number, { inFront, kind }: Pick<MazeOptions, "inFront" | "kind">): string {
+    const passesOn = "has to pass on who comes, in X-Forwarded-For. In nginx that's one line: proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;";
+    const ifNothing = `If nothing does, ${kind === "next" ? "put nginx or Caddy there: Next.js itself does not say who comes." : "set CANTIC_TRUST_PROXY=0."}`;
+    const count = `${addresses} ${addresses === 1 ? "address comes" : "addresses come"} with each request`;
+    if (inFront !== undefined) {
+        return addresses > 0 && addresses !== inFront
+            ? `. CANTIC_TRUST_PROXY is set to ${inFront}, but ${count}. Set it to ${addresses} where your site runs.`
+            : `. What stands in front of your site ${passesOn} ${ifNothing}`;
+    }
+    const because = kind === "next" ? "" : `, because all of them reach your site from ${from}`;
+    const more = addresses === 0 ? ` (2 if there are two of them). It also ${passesOn}` : addresses === 1 ? "." : `, because ${count}.`;
+    return `${because}. If something stands in front of your site, such as nginx, Caddy, Traefik or a load balancer, set CANTIC_TRUST_PROXY=${Math.max(1, addresses)} where it runs${more} ${ifNothing}`;
 }
 
 /** How many proxies of the owner's own stand in front of the website, from what the owner set. */
@@ -5218,7 +5399,7 @@ function publicHops(forwarded: string | null): string[] {
 }
 
 /** The addresses in an X-Forwarded-For list, the nearest last. Some load balancers write the port along with the address. */
-function hopsOf(forwarded: string | null): string[] {
+export function hopsOf(forwarded: string | null): string[] {
     return (forwarded ?? "")
         .split(",")
         .map((hop) => hop.trim().replace(/^(\d{1,3}(?:\.\d{1,3}){3}):\d+$/, "$1").replace(/^\[([0-9a-f:.]+)\](?::\d+)?$/i, "$1"))

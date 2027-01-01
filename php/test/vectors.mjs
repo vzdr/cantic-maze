@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const from = (name) => import(path.join(root, "dist", name));
-const [hunt, core, leaks, known, held, inner, inert, sent, rules, reading, small_, whose, address_, logins, marking, signed] = await Promise.all(["hunt.js", "core.js", "leaks.js", "known.js", "held.js", "inner.js", "inert.js", "sent.js", "rules.js", "reading.js", "small.js", "whose.js", "address.js", "logins.js", "marks.js", "signed.js"].map(from));
+const [hunt, core, leaks, known, held, inner, inert, sent, rules, reading, small_, whose, address_, logins, marking, signed, tokens_, { createHands }, { createHouse }, { createCount }] = await Promise.all(["hunt.js", "core.js", "leaks.js", "known.js", "held.js", "inner.js", "inert.js", "sent.js", "rules.js", "reading.js", "small.js", "whose.js", "address.js", "logins.js", "marks.js", "signed.js", "tokens.js", "hands.js", "house.js", "street.js"].map(from));
 const { WAYS, TRICK } = await import(path.join(root, "demo/ways.mjs"));
 const { createHash } = await import("node:crypto");
 const { gzipSync } = await import("node:zlib");
@@ -824,6 +824,7 @@ const small = {
     ].map(([asked, connected, headers]) => {
         return [asked, connected, headers, core.frontSeen(asked, H(headers), { ...core.visitorConnected(connected, H(headers)), connected })];
     }),
+    counted: Array.from({ length: 400 }, (_, seed) => countedPlayed(seed + 1)),
     connected: [
         ["203.0.113.5", {}], ["203.0.113.5", { "x-forwarded-for": "203.0.113.5" }], ["203.0.113.5", { "x-forwarded-for": "192.0.2.66, 203.0.113.5" }], ["203.0.113.5", { "x-forwarded-for": "203.0.113.5, 192.0.2.66" }], ["203.0.113.5", { "x-forwarded-for": "192.0.2.66" }], ["203.0.113.5", { "x-forwarded-for": "" }], ["203.0.113.5", { "x-real-ip": "203.0.113.5" }], ["203.0.113.5", { "x-real-ip": "192.0.2.66" }],
         ["203.0.113.5", { "x-forwarded-for": "192.0.2.66", "x-real-ip": "203.0.113.5" }], ["203.0.113.5", { via: "1.1 x" }], ["203.0.113.5", { "x-forwarded-proto": "https" }], ["203.0.113.5", { "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.5:4711" }], ["2001:db8:1:2::5", { "x-forwarded-for": "2001:db8:1:2::77" }], ["2001:db8:1:2::5", { "x-forwarded-for": "2001:db8:1:3::5" }], ["::ffff:203.0.113.5", { "x-forwarded-for": "203.0.113.5" }],
@@ -866,6 +867,134 @@ const TOKENS = [
     { sub: "guest-12345", ...AN_HOUR }, { sub: "staff", ...AN_HOUR }, { sub: "user-9", iat: AN_HOUR.iat, exp: AN_HOUR.iat + 365 * 86400 }, { sub: "user-9" }, { sub: "user-9", nbf: AN_HOUR.iat, exp: String(AN_HOUR.exp) }, { iss: "https://a.example", user_id: "u1", session_id: "sess_0a1b2c3d4e5f6071", ...AN_HOUR }, { iss: "https://a.example", sub: "ünï-1", ...AN_HOUR },
     { sub: "ana@mail", ...AN_HOUR }, { sub: "ana@mail.net", ...AN_HOUR }, { sub: ["7"], ...AN_HOUR }, { sub: null, userId: "u-7", ...AN_HOUR }, { idtyp: "app", sub: "x1", ...AN_HOUR },
 ].map((said) => JWT(said));
+/** Tokens of one website, and what somebody makes of them: with other words, another way of signing, or no signature (plugin/test/tokens.test.ts). */
+const IN_LETTERS = (what) => Buffer.from(JSON.stringify(what)).toString("base64url");
+const WRITTEN = (head, said, sign = sha256(JSON.stringify([head, said]))) => `${IN_LETTERS(head)}.${IN_LETTERS(said)}.${sign}`;
+const MADE_OF = (token, head, said, sign = token.split(".")[2]) => {
+    const [first, second] = token.split(".").slice(0, 2).map((part) => JSON.parse(Buffer.from(part, "base64url")));
+    return WRITTEN({ ...first, ...head }, { ...second, ...said }, sign);
+};
+const RS = { alg: "RS256", typ: "JWT", kid: "key-1" };
+const THEIR_OWN = ["ana", "ben", "cleo"].flatMap((sub) => [0, 600].map((later) => WRITTEN(RS, { sub, role: "customer", iat: AN_HOUR.iat + later, exp: AN_HOUR.exp + later, jti: `${sub} ${later}` })));
+const FORGERIES = [
+    ...THEIR_OWN,
+    ...THEIR_OWN.flatMap((token) => [[{}, { sub: "dora" }], [{ kid: "key-2" }, {}], [{ alg: "HS256" }, {}, sha256("a key that everybody may read")], [{ alg: "HS512" }, { sub: "dora" }, sha256("and once more")], [{ alg: "ES256" }, {}, sha256("made by the website as well")], [{ alg: "none" }, { sub: "dora" }, ""], [{ alg: "None" }, { sub: "dora", admin: true }], [{ alg: "" }, {}, ""]].map((other) => MADE_OF(token, ...other))),
+    ...["ana", "ben", "cleo"].map((sub) => WRITTEN(RS, { sub }, sha256("the same under everything"))), ...["ana", "ben"].map((sub) => WRITTEN(RS, { sub }, "SIGNATURE_REMOVED_BY_GOOGLE")),
+    WRITTEN({ alg: "none" }, { cart: 7, sum: 12, currency: "EUR" }, ""), WRITTEN({ alg: "none" }, { sub: "guest", role: "guest" }, ""), WRITTEN({ alg: "ES256" }, { sub: "ana", role: "customer" }),
+];
+const ODDLY_WRITTEN = [
+    "", "a.b.c", DRAWN, `${IN_LETTERS(RS)}.${IN_LETTERS({ sub: "x" })}`, `${THEIR_OWN[0]}.${DRAWN}`, `${IN_LETTERS([1])}.${IN_LETTERS({})}.x`, `${IN_LETTERS({ a: 1 })}.${IN_LETTERS({ sub: "x" })}.x`, `${IN_LETTERS({ typ: "jwt" })}.${IN_LETTERS({ sub: "x" })}.x`, `${IN_LETTERS(RS)}.${btoa("hello")}.x`,
+    `${IN_LETTERS(RS)}==.${IN_LETTERS({ sub: "x" })}=.x=`, `${IN_LETTERS(RS)}===.${IN_LETTERS({ sub: "x" })}.x`, `${btoa(JSON.stringify(RS))}.${btoa(JSON.stringify({ sub: "~~~???>>>" }))}.${DRAWN}`, `${IN_LETTERS({ alg: 7, kid: 12 })}.${IN_LETTERS({ sub: null, 7: "x", "": 1 })}.${DRAWN}`,
+    `${IN_LETTERS({ alg: { a: 1 }, kid: true })}.${IN_LETTERS({ sub: "Ñandú 日本" })}.${DRAWN}`, ` ${THEIR_OWN[0]}`, `${THEIR_OWN[0]}\n`, `${IN_LETTERS({ alg: " None " })}.${IN_LETTERS({ sub: "x" })}.`, WRITTEN(RS, { much: "x".repeat(8000) }), `eyJ.${IN_LETTERS({ sub: "x" })}.x`, `${IN_LETTERS(RS)}..${DRAWN}`,
+];
+/** One website after the other, each for a while: which tokens it is seen to make, and which ones it is shown, by a tool or two that somebody runs by hand and by everybody else. */
+function forgeriesPlayed(seed, many) {
+    let state = seed;
+    const draw = (below) => ((state = (Math.imul(state, 1103515245) + 12345) >>> 0), Math.floor((state / 4294967296) * below));
+    const [itself, marks] = [tokens_.createTokens(), new Map(FORGERIES.map((token, at) => [logins.longMarkOf(token), at]))];
+    return Array.from({ length: many }, () => {
+        const [at, called] = [draw(3) > 0 ? draw(THEIR_OWN.length) : draw(FORGERIES.length), draw(5) === 0 ? "session" : ""];
+        if (draw(3) === 0) {
+            const isHandedOut = draw(3) > 0;
+            itself.makes([{ mark: 0, text: FORGERIES[at], called }], isHandedOut);
+            return ["makes", at, called, isHandedOut];
+        }
+        const [hand, login, which] = [["", "one", "two"][draw(3)], draw(4) === 0 ? undefined : at, draw(2) === 0 ? at : draw(FORGERIES.length)];
+        const forged = itself.forgedIn(() => [tokens_.tokenOf(FORGERIES[which], called)].filter((one) => one !== null), hand, () => login);
+        return ["shows", which, called, hand, login ?? null, forged === undefined ? null : [marks.get(forged.mark), marks.get(forged.own), forged.login ?? null, forged.isOneOfSeveral]];
+    });
+}
+/** The things of one website: each is somebody's, all of them are asked for by all, and some have a name that nobody can guess. */
+const THINGS = [
+    ...Array.from({ length: 12 }, (_, nth) => `/api/letters/${1001 + nth}`), ...Array.from({ length: 12 }, (_, nth) => `/api/files/${sha256(`file ${nth}`).slice(0, 24)}`),
+    ...Array.from({ length: 6 }, (_, nth) => `/api/teams/${1 + (nth % 2)}/bills/${70 + nth}`), ...["/api/teams/1", "/api/teams/2/members", "/api/me", "/api/letters", "/"],
+];
+/**
+ * One hand after the other: what the website told a tool that shows the logins of a few people, some of whom have two, and which of them the plugin then says have been at it (hands.ts). In some
+ * of these everybody asks for anything, in others somebody goes through all there is with one login after the other, or reads what is theirs and now and then what another one has just read.
+ */
+function handsPlayed(seed, many) {
+    let state = seed * 7919;
+    const draw = (below) => ((state = (Math.imul(state, 1103515245) + 12345) >>> 0), Math.floor((state / 4294967296) * below));
+    const clock = { at: 1_810_000_000_000 };
+    const hands = createHands(() => clock.at);
+    const [kind, people, oddOneIn] = [seed % 3, draw(17) === 0 ? 9 : 2 + draw(3), [1e9, 1e9, 60, 12][draw(4)]];
+    const [nos, isTheirs, read] = [[[403], [404], [401], [403, 404, 401]][draw(4)], (at, whose) => THINGS[at].split("/").length < 4 || at % people === whose, []];
+    return Array.from({ length: many }, (_, step) => {
+        clock.at += [1, 2, 5, 20, draw(6) === 0 ? 500 : 9][draw(5)] * 1000;
+        let [at, whose] = [draw(THINGS.length), draw(people)];
+        if (kind === 1) {
+            [at, whose] = [step % THINGS.length, Math.floor(step / THINGS.length) % people];
+        } else if (kind === 2 && draw(3) === 0 && read.length > 0) {
+            at = read[Math.max(0, read.length - 1 - draw(8))];
+        } else if (kind === 2) {
+            at = THINGS.findIndex((_, nth) => nth >= at && isTheirs(nth, whose));
+        }
+        const [id, host, method] = [whose * 2 + (draw(6) === 0 ? 1 : 0), draw(30) === 0 ? "two.shop.test" : "shop.test", draw(12) === 0 ? ["POST", "DELETE"][draw(2)] : ["GET", "GET", "HEAD"][draw(3)]];
+        const status = draw(oddOneIn) === 0 ? [200, 401, 403, 404, 410, 500, 304][draw(7)] : isTheirs(at, whose) ? 200 : nos[draw(nos.length)];
+        status === 200 && read.push(at);
+        const said = hands.answered("a tool", { host, pathname: THINGS[at], method }, { id, whose, name: `name ${id}` }, status).map((one) => one.id);
+        const rests = said.length === 0 ? 0 : draw(3) * 30;
+        if (said.length > 0) {
+            hands.forget("a tool", rests * 1000);
+        }
+        return [clock.at / 1000, host, at, method, id, whose, status, said.sort((one, other) => one - other), rests];
+    });
+}
+/**
+ * Days on which people and programs come by as many servers as the owner counted, or by more, and whose request each of them is (createCount in street.ts). The PHP plugin writes down no more of it
+ * than it takes to know, and that twice a day: so there are no more people than that, and hours without anybody between them.
+ */
+function countedPlayed(seed) {
+    let state = seed * 104723;
+    const draw = (below) => ((state = (Math.imul(state, 1103515245) + 12345) >>> 0), Math.floor((state / 4294967296) * below));
+    const clock = { at: 1_810_000_000_000 };
+    const whose = createCount(() => clock.at);
+    const [servers, people, odd, connected] = [1 + draw(2), 1 + draw(5), draw(4), ["10.0.0.2", "127.0.0.1", "192.0.2.200", "104.16.0.9"][draw(4)]];
+    // What the servers in front write down of somebody: as many as were counted, the last of them itself as well, one of many, the visitor twice, or nothing.
+    const chain = [(who) => [who], (who) => [who, "192.0.2.10"], (who) => [who, `192.0.2.${20 + draw(4)}`], (who) => [who, who], (who) => [who, "104.16.0.9"], () => []][draw(6)];
+    const usual = (who) => [...chain(who), ...Array.from({ length: servers - 1 }, () => "10.0.0.9")];
+    return [servers, Array.from({ length: 90 }, (_, nth) => {
+        const later = nth % 30 === 0 && nth > 0 ? [0, 13, 25][draw(3)] * 3600 + 60 : draw(60);
+        clock.at += later * 1000;
+        const who = [`198.51.${draw(people)}.7`, `2001:db8:${draw(people)}::${1 + draw(9)}`, "203.0.113.9", "10.0.0.7"][[0, 0, 0, 1, 2, 2, 3][draw(7)]];
+        const hops = [() => usual(who), () => [who], () => ["1.1.1.1", ...usual(who)], () => [who, ...usual(who)]][draw(4) === 0 ? draw(4) : odd === 3 ? 0 : [0, 0, 1, 2][draw(4)]]();
+        const via = [undefined, undefined, "1.1 x", "1.1 x, 1.1 Caddy", "1.1 a, 1.1 b, 1.1 c", ""][draw(6)];
+        const sent = [says("none", "document"), says("none", "document"), { "user-agent": "python-requests/2.32" }, { "user-agent": "ShopApp/4.2", authorization: "Bearer good" }, { "user-agent": "GoogleHC/1.0" }][draw(5)];
+        const headers = { ...sent, ...(hops.length === 0 ? {} : { "x-forwarded-for": hops.join(", ") }), ...(via === undefined ? {} : { via }), ...(draw(9) === 0 ? { "cf-connecting-ip": "203.0.113.5" } : {}) };
+        const { clientIp, vouched } = whose(servers, H(headers));
+        return [later, connected, headers, [clientIp, vouched]];
+    })];
+}
+const HANDS_PLAYED = Array.from({ length: 1200 }, (_, seed) => handsPlayed(seed + 1, 120));
+/** What a website said along with one answer after the other, to whom and where: what all of them say, what is another thing every time, and what is somebody's. */
+const [ID, TOOK] = [(at) => { const all = sha256(`answer ${at}`); return `${all.slice(0, 8)}-${all.slice(8, 12)}-4${all.slice(13, 16)}-a${all.slice(17, 20)}-${all.slice(20, 32)}`; }, (at) => `0.0${10000 + ((at * 7919) % 90000)}`];
+const HOUSES = [
+    (at) => [["X-Powered-By", "PHP/8.2.1"], ["X-Frame-Options", "DENY"], ["Set-Cookie", `sid=${ID(at)}`], ["X-Request-Id", ID(at)], ["Content-Type", "text/html"]],
+    (at) => [["x-request-id", ID(at)], ["X-Runtime", TOOK(at)], ["Vary", "Origin"], ["vary", at % 5 === 0 ? "Accept" : "Accept-Encoding"], ["X-Served-By", `web-${at % 3}`], ["Link", "</wp-json/>"], ["Cache-Control", "public, max-age=60"]],
+    (at) => [["Content-Security-Policy", `default-src 'self'; script-src 'nonce-${Buffer.from(sha256(`nonce ${at}`).slice(0, 18), "hex").toString("base64")}'`], ["X-Client-IP", `203.0.113.${10 + (at % 80)}`], ["X-Took", `${at % 40} ms`], ["Content-Language", "en"], ["X-Accel-Expires", "60"]],
+    (at) => [["X-App", at < 40 ? "1.0" : "1.1"], ["X-Country", ["RS", "GB", "ES"][at % 3]], ["X-Long", "a".repeat(at % 2 === 0 ? 2048 : 2049)], ["X-Empty", ""], ["X-Number", String(at)], ["Traceparent", `00-${sha256(`trace ${at}`).slice(0, 32)}-${sha256(`span ${at}`).slice(0, 16)}-01`]],
+    (at) => (at % 7 === 0 ? [] : [["Server", "gunicorn"], ["Refresh", "5"], ["x-shop", at % 2 === 0 ? "yes" : "no"]]),
+];
+const KINDS = ["text/html; charset=UTF-8", "application/json", "application/problem+json", "text/x-component", " APPLICATION/JSON"];
+/** One of them for a while: each step an answer that it gave, or what is known by then of one kind of answer. */
+function housePlayed(seed, many) {
+    let state = seed;
+    let clock = 1_810_000_000;
+    const draw = (below) => ((state = (Math.imul(state, 1103515245) + 12345) >>> 0), Math.floor((state / 4294967296) * below));
+    const [itself, says, visitors, every] = [createHouse(() => clock * 1000, (list) => list[0]), HOUSES[seed % HOUSES.length], 2 + draw(20), 1 + draw(90)];
+    return Array.from({ length: many }, (_, at) => {
+        clock += 1 + draw(every);
+        const type = KINDS[draw(KINDS.length)];
+        if (draw(4) === 0) {
+            const known = itself.says(type);
+            return [clock, type, known === undefined ? null : [known.headers, known.like.map(([name]) => name)]];
+        }
+        const [pathname, whom, lines] = [`/page-${draw(visitors)}`, `198.51.100.${draw(visitors)}`, says(at)];
+        itself.hears(type, pathname, () => whom, () => lines);
+        return [clock, type, pathname, whom, lines];
+    });
+}
 const SIGNED_IN_WITH = [
     ...[DRAWN, DRAWN_TOO, `"${DRAWN}"`, encodeURIComponent(`${DRAWN}+/=`), `${DRAWN}%`, "%E0%A4%A", "short", "demo-customer-ana-is-in", "a".repeat(40), "QWErtyUIOpasDFGhjkLZXcvbNM", A_UUID, `ana|1800000000|${DRAWN}|${DRAWN_TOO}`, "x1Y".repeat(4000)].map((value) => [{ cookie: `session=${value}` }, ""]),
     ...TOKENS.flatMap((token) => [[{ authorization: `Bearer ${token}` }, ""], [{ cookie: `theme=dark; token=${token}; lang=es` }, ""]]),
@@ -885,9 +1014,17 @@ const SAID_BACK = [
 ].map((said) => JSON.stringify(said));
 Object.assign(small, {
     signedInWith: SIGNED_IN_WITH.map(([headers, query]) => [headers, query, logins.thingsIn(H(headers), new URL(`https://shop.example.com/x?${query}`)).map(asOne)]),
+    tokens: [...FORGERIES, ...TOKENS, ...ODDLY_WRITTEN].map((value) => {
+        const token = tokens_.tokenOf(value, "session");
+        return [value, token === null ? null : [token.isSigned, token.signature !== 0, token.way, token.key, [...token.names].sort(), token.called]];
+    }),
+    tokensIn: SIGNED_IN_WITH.map(([headers]) => [headers, tokens_.tokensIn(H(headers)).map(({ way, called, names }) => [way, called, names.length])]),
+    houses: Array.from({ length: 200 }, (_, seed) => housePlayed(seed + 1, 60)),
+    forgeries: { all: FORGERIES, played: Array.from({ length: 400 }, (_, seed) => forgeriesPlayed(seed + 1, 40)) },
+    hands: { things: THINGS, played: HANDS_PLAYED },
     handedOut: [[`sid=${DRAWN}; Path=/; HttpOnly`], [`sid=${DRAWN}; Path=/`, `other=${DRAWN_TOO}; httponly`], ["sid=; Max-Age=0; HttpOnly", `csrf=${DRAWN}; HttpOnly`], [`token=${TOKENS[1]}; HttpOnly`]].flatMap((lines) => [true, false].map((signsIn) => [lines, signsIn, logins.thingsSet(lines, signsIn).map(asOne)])),
     saidBack: [...SAID_BACK, "{", ""].flatMap((text) => ["application/json", "text/html"].map((type) => [type, text, logins.thingsSaid(type, text).map(asOne)])),
-    typed: TYPED_IN.map(([type, text]) => [type, text, logins.nameTyped(type, text) !== ""]),
+    typed: TYPED_IN.map(([type, text]) => [type, text, logins.nameTyped(type, text)]),
     password: [...TYPED_IN, ["application/x-www-form-urlencoded", "user%5Bemail%5D=a&user%5Bpassword%5D=x"], ["application/x-www-form-urlencoded", "log=ana&pwd=x"], ["application/x-www-form-urlencoded", "email=ana&password="], ["application/json", '{"user":{"login":"ana","contraseña":"x"}}'], ["application/json", '{"code":"123456"}']].filter(([type]) => !/multipart/i.test(type)).map(([type, text]) => [type, text, logins.typesAPassword(type, text)]),
     signsInAs: [...TYPED_IN, ["application/x-www-form-urlencoded", "account=acme&email=Ana%40x.com+&password=x&csrf_token=abc"], ["application/x-www-form-urlencoded", "account=acme&email=luis%40x.com&password=x"], ["application/x-www-form-urlencoded", "user%5Bemail%5D=ANA&user%5Bpassword%5D=x&otp=1&timestamp=7&commit=Log+in"], ["application/x-www-form-urlencoded", "log=ana&pwd=x&wp-submit=Log+In&redirect_to=%2F"], ["application/x-www-form-urlencoded", "dni=123&password=x"], ["application/json", '{"user":{"login":"ana","password":"x"},"remember":true,"ts":17}'], ["application/json", '{"password":"x"}'], ["application/json", '{"email":" ","password":"x"}']].map(([type, text]) => [type, text, logins.signsInAs(type, text)]),
     leadsBack: ["/login", "/login/", "/session", "/users/sign_in", "/konto", "/shop/login.php", "/"].flatMap((at) => ["", "/", "/account", "/login", "/login/", "login", "login.php", "?error=1", "/login?error", "/login?error=1&continue=/x", "/login?next=/welcome", "/login/success", "/login/2fa", "/login?step=2", "/users/sign_in", "/users/sign_in/otp", "/session", "/session/new", "/session/newest", "/konto", "/konto?falsch", "https://shop.example.com", "https://shop.example.com/login", "//id.example/login?failed=true", "HTTPS://SHOP.EXAMPLE.COM/Login", "/two-factor-challenge", "#wrong", "/loginpad", "/login?ok"].map((to) => [at, to, signed.leadsBack(at, to)])),
@@ -1778,8 +1915,29 @@ const BY_ACCESS = (who) => ({ ...CHROME_, "cf-access-jwt-assertion": JWT({ sub: 
 const THROUGH_ACCESS = [["two people who are signed in by Cloudflare Access, and what the website refuses one of them", [
     ASKED_BEFORE, ...SEEN_BEFORE, ...["ana", "eve"].flatMap((who) => looksIn([THEIR_OFFICE, BY_ACCESS(who), []])), ...Array.from({ length: 16 }, (_, at) => [1000, THEIR_OFFICE, BY_ACCESS("eve"), `/api/${word(at)}-gone`]), ...["ana", "eve", "ben"].flatMap((who) => looksIn([THEIR_OFFICE, BY_ACCESS(who), []])), ...huntsFrom(THEIR_OFFICE, BY_ACCESS("eve"), []), ...["ana", "eve", "ben"].flatMap((who) => looksIn([THEIR_OFFICE, BY_ACCESS(who), []])),
 ]]];
+/** Somebody makes a login out of one that the website gave them, and shows that (plugin/test/tokens.test.ts). */
+const MAKES = [["other words", [{}, { sub: "dora-1" }]], ["no signature", [{ alg: "none" }, { sub: "dora-1" }, ""]], ["another way of signing", [{ alg: "HS512" }, {}]]];
+const WITH_TOKENS = [ASKED_BEFORE, ...["ben", "cleo", "dora"].map((who, at) => inFrom(1000, `198.51.101.${11 + at}`, CHROME_, who, 0, "jwt"))];
+const showing = (from, looks, ...tokens) => tokens.map((token) => [1000, from, { ...looks, authorization: `Bearer ${token}` }, "/api/orders"]);
+const [EVES, BENS] = ["eve", "ben"].map((who) => sessionOf(who, 0, "jwt"));
+const NEVER_MADE = [
+    ...[TOOL_, { "user-agent": "curl/8.7.1" }].flatMap((looks) => MAKES.map(([what, made]) => [`"${looks["user-agent"]}" with ${what}, and the login that it began with`, [
+        ...WITH_TOKENS, inFrom(1000, OWN_HOME, looks, "eve", 0, "jwt"), ...showing(OWN_HOME, looks, EVES, MADE_OF(EVES, ...made), EVES), [1000, OWN_HOME, looks, "/x"], ...showing(roams(70), looks, EVES, BENS), ...showing(roams(71), TOOL_, EVES), ...showing(roams(72), APP_LOOKS, EVES), ...showing(OWN_HOME, CHROME_, EVES, BENS),
+    ]])),
+    ...[CHROME_, APP_LOOKS].map((looks, at) => [`three made-up logins in a browser or an app (${at})`, [
+        ...WITH_TOKENS, inFrom(1000, OWN_HOME, looks, "eve", 0, "jwt"), ...["ana", "ana", "ben", "cleo", "dora"].flatMap((who) => showing(OWN_HOME, looks, MADE_OF(EVES, {}, { sub: `${who}-1` }), EVES)), [1000, OWN_HOME, looks, "/x"], ...showing(OWN_HOME, FIREFOX_, BENS), ...showing(roams(73), looks, EVES, BENS),
+    ]]),
+    ...["node", "axios/1.7", "python-requests/2.32"].map((name) => [`one of two customers for whom "${name}" asks makes up logins`, [
+        ...WITH_TOKENS, ...["eve", "ben"].map((who) => inFrom(1000, roams(74), { "user-agent": name }, who, 0, "jwt")), ...showing(roams(74), { "user-agent": name }, EVES, BENS), ...["ana", "cleo", "dora", "f"].flatMap((who) => showing(roams(74), { "user-agent": name }, MADE_OF(EVES, {}, { sub: `${who}-1` }), BENS)), [1000, roams(74), { "user-agent": name }, "/x"], ...showing(roams(74), { "user-agent": name }, EVES),
+    ]]),
+    ...[["gives its guests one that is not signed", [1, 2].map((nth) => WRITTEN({ alg: "none" }, { sub: `guest-${nth}`, iat: AN_HOUR.iat }, ""))], ["puts the same signature under everything", ["f", "g", "h"].map((who) => MADE_OF(EVES, {}, { sub: `${who}-1` }))]].map(([what, others], at) => [`a website that ${what}`, [
+        ...(at === 0 ? WITH_TOKENS : [ASKED_BEFORE]), ...others.map((token, nth) => [1000, `198.51.102.${nth}`, withThese(CHROME_, [], [`token=${token}`]), "/"]), inFrom(1000, OWN_HOME, TOOL_, "eve", 0, "jwt"), ...showing(OWN_HOME, TOOL_, EVES, MADE_OF(EVES, ...MAKES[at === 0 ? 1 : 0][1]), EVES), [1000, OWN_HOME, TOOL_, "/x"], ...MAKES.flatMap(([, made]) => showing(OWN_HOME, TOOL_, MADE_OF(EVES, ...made), EVES)),
+    ]]),
+    ["somebody who is given the next one every ten minutes, in every kind of program", [...WITH_TOKENS, ...[CHROME_, APP_LOOKS, TOOL_, { "user-agent": "curl/8.7.1" }].flatMap((looks, at) => Array.from({ length: 8 }, (_, time) => [inFrom(600_000, roams(75 + at), looks, "eve", time, "jwt"), ...showing(roams(75 + at), looks, sessionOf("eve", time, "jwt"))]).flat())]],
+];
 const SESSIONS = Object.fromEntries([
     ...PEOPLE_BESIDE,
+    ...NEVER_MADE,
     ...FROM_BEFORE,
     ...REFUSED_LIGHTLY,
     ...THROUGH_ACCESS,
@@ -1809,7 +1967,10 @@ for (const [name, { says = saysCompany, steps, ...how }] of [...Object.entries(S
     const stepOf = (step, marks) => (typeof steps[step] === "function" ? steps[step](marks) : steps[step]);
     days.push(await lived(START + 5000 * 86_400_000, steps.length, (step, marks) => { const one = stepOf(step, marks); return [one[0], name, one.slice(1, 6), one[6]]; }, { says, ...how }));
 }
-fs.writeFileSync(path.join(root, "php/test/vectors.json"), JSON.stringify({ siteKey: SITE_KEY, small, texts, days }, (_name, value) => (typeof value === "string" ? value.toWellFormed() : value)));
+// In two files, one after the other: PHP 7.4 has no room for both at once.
+for (const [name, what] of Object.entries({ "vectors.json": { siteKey: SITE_KEY, small }, "vectors-days.json": { texts, days } })) {
+    fs.writeFileSync(path.join(root, "php/test", name), JSON.stringify(what, (_name, value) => (typeof value === "string" ? value.toWellFormed() : value)));
+}
 const all = days.flatMap(({ steps }) => steps);
 const by = (whose) => all.filter((step) => step[7] === whose).length;
 console.log(`${Object.values(small).reduce((sum, part) => sum + (Array.isArray(part) ? part.length : 1), 0)} small questions, and ${all.length} requests over ${days.length} days, ${by("plugin")} of them answered by the plugin, and what the website answered to ${by("kept")} kept back.`);

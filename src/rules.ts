@@ -94,6 +94,11 @@ interface Written {
     people: Enough;
     /** Signs that are switched off, by name: whatever shows one shows nothing. It is how a sign that turns out to be wrong is taken back. */
     off: string[];
+    /**
+     * Signs that are only noted, by name: the website's owner is told, and nobody is locked out for it. It is how a new sign is looked at on real websites first. So far these are the ones that
+     * hold a login for what a tool did with it (holdsLogins in core.ts): "accounts" and "harvest".
+     */
+    noted?: string[];
 }
 
 /** What a request has to say to go through a hole that everybody knows of. What is left out may be anything. */
@@ -139,6 +144,7 @@ export interface Rules {
     enough: Enough;
     people: Enough;
     off: Set<string>;
+    noted: Set<string>;
 }
 
 /**
@@ -239,7 +245,7 @@ export function readRules(text: string): Rules {
     if (text.length > LONGEST) {
         throw new Error("the rules are too long");
     }
-    const { number, signs, addresses, visitors, leaks, enough, people, off, known = [], sent = BUILT_SENT } = JSON.parse(text) as Written;
+    const { number, signs, addresses, visitors, leaks, enough, people, off, noted = BUILT.noted ?? [], known = [], sent = BUILT_SENT } = JSON.parse(text) as Written;
     if (!Array.isArray(signs.inText) || signs.inText.length === 0 || signs.inText.length > MOST_ENTRIES) {
         throw new Error("the signs are missing");
     }
@@ -331,6 +337,7 @@ export function readRules(text: string): Rules {
         enough: bars(enough),
         people: bars(people),
         off: new Set(off.length === 0 ? [] : list(off)),
+        noted: new Set(noted.length === 0 ? [] : list(noted)),
     };
 }
 

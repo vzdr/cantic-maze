@@ -12,9 +12,11 @@ import { inStyle } from "../src/code.js";
 import { DEFAULT_ENDPOINT, VERSION } from "../src/core.js";
 import { ignores } from "../src/folders.js";
 import { keysOfMany, keysSetIn, numberOf } from "../src/keys.js";
+import { SHUT } from "../src/php.js";
 import { detect } from "../src/project.js";
 import { patternOf, whereOf } from "../src/where.js";
 import * as wiring from "../src/wiring.js";
+import { handedOut } from "./handed-out.js";
 import { configIn, isFrontFile, matchersFor, type Matchers, NEXT_MATCHER, notSeenBy, tunnelsFile } from "../src/wiring.js";
 
 const KEY = "cd_0123456789abcdef";
@@ -63,6 +65,9 @@ interface Fake extends Surroundings {
     waited: number[];
     /** isInstalled is whether the service was told with it that the plugin is in the website's code. */
     calls: { url: string; method: string; auth: string | null; body: unknown; isInstalled: boolean }[];
+    /** The keys that somebody has typed, as the service was asked about them, and whether it knows none of them. */
+    typed: string[];
+    isUnknown: boolean;
     ran: { command: string; args: string[]; cwd: string; isLast: boolean }[];
     connected: boolean;
     /** What the service says when asked whether the website is connected, when not the usual. */
@@ -78,8 +83,15 @@ interface Fake extends Surroundings {
     helpAnswer: () => Response;
     /** Where the website sends whoever asks for it, if it does. */
     leadsTo?: string;
+    /** What it was asked for, and the beginnings of the addresses where nothing answers. */
+    visits: string[];
+    refuses: string[];
     /** What the public registry says when it is asked for this version. */
     registry: (url: string) => Response;
+    /** What the service sees at the website's address. */
+    look: { best?: string };
+    /** What the service hands out under /pkg/: the plugin for PHP. */
+    handsOut: (url: string) => Response;
 }
 
 function surroundings(cwd: string, endpoint = DEFAULT_ENDPOINT): Fake {
@@ -98,15 +110,21 @@ function surroundings(cwd: string, endpoint = DEFAULT_ENDPOINT): Fake {
         wait: async (ms) => void fake.waited.push(ms),
         stay: async () => undefined,
         calls: [],
+        typed: [],
+        isUnknown: false,
         ran: [],
         connected: false,
         checks: [],
+        visits: [],
+        refuses: [],
         installWorks: true,
         answer: null,
         enrollStatus: 200,
         servicePackage: copyAt(endpoint),
         helpAnswer: () => Response.json({ open: true }),
         registry: () => Response.json({ version: VERSION }),
+        look: {},
+        handsOut: () => new Response("", { status: 404 }),
         out: (line) => void fake.lines.push(line),
         ask: async () => fake.answer,
         git: () => null,
@@ -121,9 +139,21 @@ function surroundings(cwd: string, endpoint = DEFAULT_ENDPOINT): Fake {
             if (url.startsWith("https://registry.npmjs.org/")) {
                 return fake.registry(url);
             }
+            if (url.includes("/pkg/")) {
+                return fake.handsOut(url);
+            }
             if (!url.includes("/v1/")) {
                 // The website itself, which is asked by nobody but its owner's own computer. It is where they say.
+                fake.visits.push(url);
+                if (fake.refuses.some((start) => url.startsWith(start))) {
+                    throw new TypeError("fetch failed");
+                }
                 return Object.defineProperty(new Response("a page"), "url", { value: fake.leadsTo ?? url });
+            }
+            if (url.endsWith("/v1/known/0")) {
+                // Whether it knows a key: that is asked of every one that somebody types.
+                fake.typed.push(headers.get("authorization")?.replace("Bearer ", "") ?? "");
+                return fake.isUnknown ? Response.json({ error: "unknown site key" }, { status: 401 }) : Response.json({ error: "there is no such list" }, { status: 404 });
             }
             fake.calls.push({ url, method: init?.method ?? "GET", auth: headers.get("authorization"), body: init?.body ? JSON.parse(String(init.body)) : null, isInstalled: headers.get("x-maze-installed") === "1" });
             if (url.endsWith("/v1/sites")) {
@@ -131,6 +161,9 @@ function surroundings(cwd: string, endpoint = DEFAULT_ENDPOINT): Fake {
                     return Response.json({ error: "Too many websites were added from your address. Try again in an hour." }, { status: fake.enrollStatus });
                 }
                 return Response.json({ site: "https://shop.acme-store.com", siteKey: KEY, ownerUrl: OWNER, endpoint, package: fake.servicePackage, help: fake.help });
+            }
+            if (url.endsWith("/v1/lookup")) {
+                return Response.json({ found: true, ...fake.look });
             }
             if (url.endsWith("/v1/help")) {
                 return fake.helpAnswer();
@@ -174,6 +207,9 @@ const shownBefore = (layout: string) =>
         .replace('import "./globals.css";', 'import "./globals.css";\nimport { tunnels } from "@cantic/maze/next";')
         .replace("export default function", "export default async function")
         .replace("{children}\n", "{children}\n                <div hidden dangerouslySetInnerHTML={{ __html: await tunnels() }} />\n");
+
+/** What the service was asked for, but for the one question that comes before anybody is signed up: what is at that address (POST /v1/lookup). */
+const besidesLooking = ({ calls }: { calls: { url: string }[] }) => calls.filter(({ url }) => !url.endsWith("/v1/lookup"));
 
 describe("reading the command line", () => {
     it("takes the website's address, with or without the word init", () => {
@@ -220,7 +256,7 @@ describe("working out what kind of website a folder holds", () => {
         expect(() => detect(project({}))).toThrow("There is no website in ");
         // It is the right folder for all it knows: what this is for, and what there is for any other website.
         expect(() => detect(project({ "manage.py": "", "shop/settings.py": "" }))).toThrow(
-            /^There is no website in \S+ that is known here\. Run it in the folder with your website's code, whatever language that is in\.\nTo see it at work on this computer first, with nothing to set up:\n  npx @cantic\/maze@latest demo\nWordPress and PHP have a plugin of their own: https:\/\/maze\.cantic\.ai\nIf your website's code is somewhere else, this says how to put the plugin in front of it:\n  npx @cantic\/maze@latest yourwebsite\.com --in-front$/,
+            /^There is no website in \S+ that is known here\. Run it in the folder with your website's code, whatever language that is in\.\nTo see it at work on this computer first, with nothing to set up:\n  npx @cantic\/maze@latest demo\nIf you have no code here, as with a WordPress or a shop, add your website on this page\. It finds the way that fits:\n  https:\/\/maze\.cantic\.ai\nIf your website's code is somewhere else, this says how to put the plugin in front of it:\n  npx @cantic\/maze@latest yourwebsite\.com --in-front$/,
         );
         // Many a website in another language has the part that visitors see beside it.
         for (const files of [{ "manage.py": "" }, { "package.json": JSON.stringify({ private: true }), Gemfile: "" }] as Record<string, string>[]) {
@@ -812,7 +848,7 @@ describe("the changes it makes", () => {
         const around = surroundings(dir);
         expect(await main(["init", "shop.acme-store.com"], around)).toBe(1);
         expect(around.lines.join("\n")).toContain('This website is put out as plain files (output: "export" in next.config.mjs)');
-        expect(around.calls).toEqual([]);
+        expect(besidesLooking(around)).toEqual([]);
         expect(fs.existsSync(path.join(dir, "proxy.js"))).toBe(false);
         fs.writeFileSync(path.join(dir, "next.config.mjs"), 'export default { output: "standalone" /* or output: "export" */ };\n');
         expect(detect(dir).kind).toBe("next");
@@ -838,7 +874,7 @@ describe("the changes it makes", () => {
             const around = surroundings(at(next, installed));
             expect(await main(["shop.acme-store.com"], around), next).toBe(1);
             expect(around.lines).toEqual([`Stopped: This website runs on Next.js ${called}. The plugin needs version 13.1 or newer, and is tried out with 14, 15 and 16, so nothing was changed.`]);
-            expect(around.calls).toEqual([]);
+            expect(besidesLooking(around)).toEqual([]);
         }
         for (const [next, installed] of [["^13.0.0", "13.5.11"], ["13.4.0", ""], ["^13", ""]]) {
             const around = surroundings(at(next, installed));
@@ -888,7 +924,7 @@ describe("the changes it makes", () => {
             const around = surroundings(dir);
             expect(await main(["shop.acme-store.com"], around), name).toBe(1);
             expect(around.lines.join("\n")).toContain(`Stopped: This website is made into plain files by ${called}, and there is no server here that the plugin could run in, so nothing was changed. It can stand in front of it instead: `);
-            expect([around.calls, around.ran, fs.readdirSync(dir).sort()]).toEqual([[], [], ["package.json", "src"]]);
+            expect([besidesLooking(around), around.ran, fs.readdirSync(dir).sort()]).toEqual([[], [], ["package.json", "src"]]);
         }
         const files = (called: string) => `This website is made into plain files by ${called}, and there is no server here that the plugin could run in, so nothing was changed. It can stand in front of it instead: `;
         const none = "Nothing in this folder starts a server in Node.js that the plugin could run in, so nothing was changed. If this is a website all the same, the plugin can stand in front of it: ";
@@ -912,7 +948,7 @@ describe("the changes it makes", () => {
             expect(await main(["shop.acme-store.com"], around), what).toBe(1);
             expect(around.lines.join("\n"), what).toContain(`Stopped: ${said}`);
             expect(around.lines.join("\n"), what).toContain("Install @cantic/maze there first, and run this again.");
-            expect([around.calls, around.ran, fs.readdirSync(dir).sort()], what).toEqual([[], [], [...new Set(Object.keys(before).map((one) => one.split("/")[0]))].sort()]);
+            expect([besidesLooking(around), around.ran, fs.readdirSync(dir).sort()], what).toEqual([[], [], [...new Set(Object.keys(before).map((one) => one.split("/")[0]))].sort()]);
             // Whoever put the package in means it.
             expect(detect(project({ ...before, "package.json": JSON.stringify({ dependencies: { ...dependencies, "@cantic/maze": VERSION }, scripts }) })).action, what).toBe("manual");
         }
@@ -946,7 +982,7 @@ describe("the changes it makes", () => {
             const dir = project({ "package.json": pkg({ next: "16.0.0" }), "next.config.mjs": settings, "app/page.tsx": "" });
             const around = surroundings(dir);
             expect(await main(["shop.acme-store.com"], around)).toBe(1);
-            expect([around.calls, around.ran, fs.readdirSync(dir).sort()]).toEqual([[], [], ["app", "next.config.mjs", "package.json"]]);
+            expect([besidesLooking(around), around.ran, fs.readdirSync(dir).sort()]).toEqual([[], [], ["app", "next.config.mjs", "package.json"]]);
             if (settings.includes("basePath")) {
                 expect(around.lines).toEqual(["Stopped: This website lives under /docs of a larger one (basePath). The plugin only works on a website that has its address to itself, so nothing was changed."]);
             }
@@ -1002,7 +1038,7 @@ describe("the changes it makes", () => {
         const around = surroundings(dir);
         expect(await main(["shop.acme-store.com"], around)).toBe(1);
         expect(around.lines.join("\n")).toContain("Stopped: This website runs behind a server of its own that speaks HTTP/2 (server.js). Next.js answers every request there with an error as soon as a website has a proxy file, and the plugin is one, so nothing was changed.");
-        expect([around.calls, around.ran, fs.readdirSync(dir).sort()]).toEqual([[], [], ["package.json", "server.js"]]);
+        expect([besidesLooking(around), around.ran, fs.readdirSync(dir).sort()]).toEqual([[], [], ["package.json", "server.js"]]);
         for (const server of [
             'import next from "next";\nimport { createSecureServer } from "http2";\nconst app = next({});\ncreateSecureServer(options, app.getRequestHandler());\n',
             'import next from "next";\nimport * as h2 from "node:http2";\nconst app = next({});\nh2.createServer(app.getRequestHandler());\n',
@@ -1433,6 +1469,9 @@ describe("setting a website up", () => {
         expect(moved.site).toBe("https://www.acme-store.com");
         expect(moved.said).toContain("acme-store.com sends its visitors on to www.acme-store.com, so that is your website's address.");
         expect((await signed("https://www.acme-store.com", "https://acme-store.com/")).site).toBe("https://acme-store.com");
+        const secured = await signed("http://acme-store.com", "https://acme-store.com/");
+        expect([secured.site, secured.said.includes("sends its visitors on")]).toEqual(["https://acme-store.com", false]);
+        expect((await signed("http://acme-store.com", "https://www.acme-store.com/")).site).toBe("https://www.acme-store.com");
         // The very same line once more signs nobody up again.
         const dir = project({ "package.json": pkg({ next: "16.2.7" }) });
         for (const round of [1, 2]) {
@@ -1447,9 +1486,37 @@ describe("setting a website up", () => {
             expect(around.calls.filter(({ url }) => url.endsWith("/v1/sites")), `round ${round}`).toHaveLength(round === 1 ? 1 : 0);
         }
         // Anything else only its owner can mean, or not.
-        for (const [typed, leadsTo] of [["acme-store.com", "https://acme-store.com/home"], ["acme-store.com", "https://login.provider.com/"], ["acme-store.com", "http://www.acme-store.com/"], ["acme-store.com", undefined]] as [string, string | undefined][]) {
+        for (const [typed, leadsTo] of [["acme-store.com", "https://acme-store.com/home"], ["acme-store.com", "https://login.provider.com/"], ["acme-store.com", "http://www.acme-store.com/"], ["http://acme-store.com", "http://acme-store.com/"], ["https://acme-store.com", "http://acme-store.com/"], ["acme-store.com", undefined]] as [string, string | undefined][]) {
             expect((await signed(typed, leadsTo)).site, String(leadsTo)).toBe(typed);
         }
+    });
+
+    it("signs up a website that has no HTTPS yet by the address that it has", async () => {
+        const signed = async (typed: string, refuses: string[], leadsTo?: string) => {
+            const around = surroundings(project({ "package.json": pkg({ next: "16.2.7" }) }));
+            Object.assign(around, { refuses, leadsTo });
+            expect(await main([typed], around)).toBe(0);
+            return { site: (around.calls[0]?.body as { site: string }).site, said: around.lines.join("\n"), visits: around.visits };
+        };
+        const bare = await signed("acme-store.com", ["https://"]);
+        expect(bare.site).toBe("http://acme-store.com");
+        expect(bare.visits.slice(0, 2)).toEqual(["https://acme-store.com/", "http://acme-store.com/"]);
+        expect(bare.said).not.toContain("sends its visitors on");
+        // Its certificate is only for its name with "www." in front, and its own server sends everybody there who comes without HTTPS.
+        const misnamed = await signed("acme-store.com", ["https://acme-store.com"], "https://www.acme-store.com/");
+        expect(misnamed.site).toBe("https://www.acme-store.com");
+        expect(misnamed.said).toContain("acme-store.com sends its visitors on to www.acme-store.com, so that is your website's address.");
+        expect((await signed("acme-store.com", ["https://"], "http://www.acme-store.com/")).site).toBe("http://www.acme-store.com");
+        // It is not up yet, or somebody else is there, or its owner has said how it is reached.
+        expect((await signed("acme-store.com", ["http"])).site).toBe("acme-store.com");
+        expect((await signed("acme-store.com", ["https://"], "http://parked.example/")).site).toBe("acme-store.com");
+        const said = await signed("https://acme-store.com", ["https://"]);
+        expect(said.site).toBe("https://acme-store.com");
+        expect(said.visits.join(" ")).not.toContain("http://");
+        // One that has HTTPS is asked no more than it was, and where nothing answers they wait for that once.
+        expect((await signed("acme-store.com", [])).visits.join(" ")).not.toContain("http://");
+        const visits = (await signed("acme-store.com", ["http"])).visits.filter((url) => url.includes("acme-store.com"));
+        expect(visits).toEqual(["https://acme-store.com/", "http://acme-store.com/"]);
     });
 
     it("prints the one setting where the website's folder says that it runs in many copies", async () => {
@@ -1497,6 +1564,28 @@ describe("setting a website up", () => {
         expect(file(dir, "proxy.js")).toBe(nextFile("proxy"));
         expect(file(dir, ".gitignore")).toBe(".env*\n");
         expect(again.lines.join("\n")).toContain("proxy.js already has the plugin.");
+    });
+
+    it("takes no key that the service does not know, whatever the website is written in", async () => {
+        const websites: Record<string, string>[] = [{ "package.json": pkg({ next: "16.2.7" }), "app/layout.tsx": "" }, { "composer.json": '{"require":{"php":"^8.2"}}', "index.php": "<?php\n" }, { Dockerfile: 'FROM python:3.13\nCMD ["gunicorn", "app:app"]\n', "requirements.txt": "flask\n" }];
+        for (const files of websites) {
+            const dir = project(files);
+            const wrong = Object.assign(surroundings(dir), { isUnknown: true });
+            expect(await main(["--key", `${KEY}0`], wrong)).toBe(1);
+            expect(wrong.lines).toEqual([`Stopped: ${DEFAULT_ENDPOINT} does not know this key. Copy the whole line from your website's private page once more. If that page is gone, leave the key out, and your website is signed up anew. Nothing was changed.`]);
+            expect([wrong.typed, wrong.calls, wrong.ran]).toEqual([[`${KEY}0`], [], []]);
+            expect(Object.keys(files).map((name) => file(dir, name))).toEqual(Object.values(files));
+            // One that came in the wrong quotes is none, and there is nobody to ask about it.
+            const quoted = surroundings(dir);
+            expect([await main(["--key", `\u201c${KEY}\u201d`], quoted), quoted.typed, quoted.lines]).toEqual([1, [], wrong.lines]);
+            // Nobody is asked where nothing is sent. And where the service cannot be reached, nobody says that it does not know the key.
+            const dry = Object.assign(surroundings(dir), { isUnknown: true });
+            await main(["--key", KEY, "--dry-run"], dry);
+            expect([dry.typed, dry.lines.join("\n").includes("does not know this key")]).toEqual([[], false]);
+            const cutOff = surroundings(dir);
+            await main(["--key", KEY], { ...cutOff, fetch: () => Promise.reject(new TypeError("fetch failed")) });
+            expect(cutOff.lines.join("\n")).not.toContain("does not know this key");
+        }
     });
 
     it("uses the service and the package it is pointed at", async () => {
@@ -1763,7 +1852,7 @@ export const middleware = inFrontOf(site, { site: "${NUMBER}" }, config);
             expect(await main(["shop.acme-store.com"], around)).toBe(1);
             const said = around.lines.join("\n");
             expect(said).toContain("Stopped: the package could not be installed, so your website's code was left as it was. What npm said is above.");
-            expect(said).toContain("Many a company has its package manager wait some days before it takes a new version.");
+            expect(said).toContain("Some package managers wait a day or longer with anything new. Then run this again tomorrow.");
             expect(said).not.toContain("Installed the package.");
             expect(said).not.toContain("LEFT:");
             // A website whose code asks for what is not there would not start.
@@ -1884,7 +1973,7 @@ export const middleware = inFrontOf(site, { site: "${NUMBER}" }, config);
             around.registry = registry;
             expect(await main(["shop.acme-store.com"], around)).toBe(1);
             expect(around.ran.map((one) => ({ args: one.args, isLast: one.isLast }))).toEqual([{ args: ["add", SPEC], isLast: true }]);
-            expect(around.lines.join("\n")).toContain("Many a company has its package manager wait some days before it takes a new version.");
+            expect(around.lines.join("\n")).toContain("Some package managers wait a day or longer with anything new. Then run this again tomorrow.");
             expect(fs.existsSync(path.join(dir, "proxy.js"))).toBe(false);
         }
     });
@@ -2036,7 +2125,9 @@ export const middleware = inFrontOf(site, { site: "${NUMBER}" }, config);
         const around = surroundings(root);
         expect(await main(["init", "shop.acme-store.com", "--dir", "web"], around)).toBe(0);
         expect(fs.existsSync(path.join(root, "web", "proxy.js"))).toBe(true);
-        expect(await main(["init", "shop.acme-store.com"], surroundings(root))).toBe(1);
+        const from = surroundings(project({ "web/package.json": pkg({ next: "16.2.7" }), "site/package.json": pkg({ next: "16.2.7" }) }));
+        expect(await main(["init", "shop.acme-store.com"], from)).toBe(1);
+        expect(await main(["init", "shop.acme-store.com", "--dir", "site"], from)).toBe(0);
     });
 });
 
@@ -2247,7 +2338,7 @@ describe("a website that is one of several packages", () => {
         }
     });
 
-    it("is named to whoever starts at the top, and nothing is changed there", async () => {
+    it("is found from the top of the repository, and nothing is changed there", async () => {
         const tops: Record<string, string>[] = [
             {},
             { "package.json": '{"private":true}', "pnpm-workspace.yaml": "packages:\n  - 'apps/*' # the websites\n  - \"packages/*\"\n  - '!apps/old'\n" },
@@ -2259,10 +2350,34 @@ describe("a website that is one of several packages", () => {
             const root = repository(top);
             const before = fs.readdirSync(root).sort();
             const around = surroundings(root);
-            expect(await main(["shop.acme-store.com"], around), JSON.stringify(top)).toBe(1);
-            expect(around.lines).toEqual(["Stopped: This folder holds several packages. Go to the one of your website, and run this again there:\n  cd apps/web"]);
-            expect([around.calls, around.ran]).toEqual([[], []]);
+            around.isWatched = true;
+            expect(await main(["shop.acme-store.com"], around), JSON.stringify(top)).toBe(0);
+            expect(around.lines[0]).toBe("Your website is in apps/web/.");
+            const guards = () => fs.readdirSync(path.join(root, "apps/web")).filter((name) => /^(?:proxy|middleware)\./.test(name));
+            expect(guards()).toHaveLength(1);
             expect(fs.readdirSync(root).sort()).toEqual(before);
+            // So is whatever comes later: its page, and the way out.
+            expect(await main(["open"], around)).toBe(0);
+            expect(around.opened.at(-1)).toBe(OWNER);
+            expect(await main(["remove"], around)).toBe(0);
+            expect(guards()).toEqual([]);
+        }
+    });
+
+    it("is named to whoever starts at the top, where there are several, or where the only one may only be about it", async () => {
+        const at = (folders: string[]) => project({ ".git/HEAD": "", ...Object.fromEntries(folders.flatMap((folder) => [[`${folder}/package.json`, pkg({ next: "16.2.7" })], [`${folder}/app/page.tsx`, ""]])) });
+        for (const [folders, named] of [
+            [["web", "shop"], ["shop", "web"]],
+            [["docs"], ["docs"]],
+            [["my-docs"], ["my-docs"]],
+            [["example"], ["example"]],
+            [["api", "web"], ["api", "web"]],
+        ]) {
+            const root = at(folders);
+            const around = surroundings(root);
+            expect(await main(["shop.acme-store.com"], around), folders.join()).toBe(1);
+            expect(around.lines).toEqual([`Stopped: This folder holds several packages. Go to the one of your website, and run this again there:\n${named.map((folder) => `  cd ${folder}`).join("\n")}`]);
+            expect([around.calls, around.ran]).toEqual([[], []]);
         }
     });
 
@@ -2274,8 +2389,8 @@ describe("a website that is one of several packages", () => {
         expect(around.ran.map((one) => [one.command, one.cwd])).toEqual([["yarn", root]]);
         expect(file(shop, "proxy.js")).toBe(nextFile("proxy"));
         const named = surroundings(root);
-        expect(await main(["shop.acme-store.com"], named)).toBe(1);
-        expect(named.lines.join("\n")).toContain("run this again there:\n  cd apps/shop");
+        expect(await main(["shop.acme-store.com"], named)).toBe(0);
+        expect(named.lines[0]).toBe("Your website is in apps/shop/.");
     });
 
     it("goes by nothing that lies above a folder which is in no repository", async () => {
@@ -2630,14 +2745,655 @@ describe("in the folder of a website that runs on PHP", () => {
         expect(fs.readdirSync(dir)).toEqual(["wp-config.php"]);
     });
 
-    it("says how it is done anywhere else, and where the file is that has the key in it", async () => {
-        const around = surroundings(project({ "composer.json": "{}", artisan: "", "package.json": '{"devDependencies":{"vite":"^7"}}' }));
-        expect(await main(["init", "shop.acme-store.com", "--endpoint", "https://maze.example.com/"], around)).toBe(1);
+    const LARAVEL = "<?php\n\nuse Illuminate\\Http\\Request;\n\nrequire __DIR__.'/../vendor/autoload.php';\n";
+    const LINE = "@include __DIR__ . '/../cantic-maze/standalone.php'; /* Cantic Maze. To take it out, delete its folder: then this line does nothing. */\n";
+    const WITH_LINE = LARAVEL.replace("<?php\n\n", `<?php\n\n${LINE}`);
+    const laravel = (more: Record<string, string> = {}) => project({ artisan: "", "composer.json": "{}", "public/index.php": LARAVEL, "package.json": '{"devDependencies":{"vite":"^7"}}', ".git/HEAD": "", ...more });
+    /** Somebody in that folder, with a service that hands out a plugin of this version. */
+    async function inPhp(dir: string, version = VERSION, endpoint = DEFAULT_ENDPOINT) {
+        const around = surroundings(dir, endpoint);
+        const { signedWith, answer } = await handedOut({ "standalone.php": `<?php // ${version}\n`, "lib/Maze.php": "<?php\n", "cantic-maze.php": "", "lib/WordPress.php": "", "rules.json": "{}" }, version);
+        around.signedWith = signedWith;
+        around.handsOut = answer;
+        return around;
+    }
+    const all = (dir: string) => Object.fromEntries((fs.readdirSync(dir, { recursive: true }) as string[]).filter((name) => fs.statSync(path.join(dir, name)).isFile()).sort().map((name) => [name, file(dir, name)]));
+
+    it("puts the plugin and one line into it, with nothing left but to deploy", async () => {
+        const dir = laravel();
+        const before = all(dir);
+        const around = await inPhp(dir);
+        expect(await main(["shop.acme-store.com"], around)).toBe(0);
+        expect(all(dir)).toEqual({
+            ...before,
+            "public/index.php": WITH_LINE,
+            "cantic-maze/standalone.php": `<?php // ${VERSION}\n`,
+            "cantic-maze/lib/Maze.php": "<?php\n",
+            "cantic-maze/rules.json": "{}",
+            "cantic-maze/site-key.php": expect.stringContaining(`return ['site' => 'https://shop.acme-store.com', 'key' => '${NUMBER}'];`),
+        });
+        expect(JSON.stringify(all(dir))).not.toContain(KEY);
         const said = around.lines.join("\n");
-        expect(said).toContain("This website runs on PHP.");
-        expect(said).toContain("https://maze.example.com/cantic-maze.zip");
-        expect(said).toContain("require __DIR__ . '/cantic-maze/standalone.php';");
+        expect(said).toContain("This folder is a website on Laravel: ");
+        expect(said).toContain("Signed up https://shop.acme-store.com. No account needed.");
+        expect(said).toContain(OWNER);
+        expect(said).toMatch(/ONE STEP LEFT:\n {2}1\. Commit what changed \(cantic-maze\/, public\/index\.php\), and deploy your website the way you always do\. That is all: there is no key to set\. Your private page says by itself once it is connected\.$/);
+        // The page says from then on that nothing is left but to put it live.
+        expect(around.calls.at(-1)).toMatchObject({ url: `${DEFAULT_ENDPOINT}/v1/check`, isInstalled: true });
+
+        // Once more: the same website, with the newest plugin.
+        const again = await inPhp(dir, "0.99.0");
+        again.home = around.home;
+        expect(await main(["shop.acme-store.com"], again)).toBe(0);
+        expect(again.calls.filter(({ url }) => url.endsWith("/v1/sites"))).toEqual([]);
+        expect(again.lines.join("\n")).toContain("This website is signed up already. Going on with the number it has.\nBrought the plugin in cantic-maze/ up to date (version 0.99.0).");
+        expect(file(dir, "cantic-maze/standalone.php")).toBe("<?php // 0.99.0\n");
+        expect(file(dir, "cantic-maze/site-key.php")).toContain(NUMBER);
+        expect(file(dir, "public/index.php")).toBe(WITH_LINE);
+
+        // How it is, and its page.
+        again.connected = true;
+        expect(await main(["check"], again)).toBe(0);
+        expect(again.lines.at(-1)).toBe("Connected. 82 entrances are armed.");
+        expect(await main(["open"], again)).toBe(0);
+        expect(again.opened.at(-1)).toBe(OWNER);
+
+        // And out again, to the letter.
+        expect(await main(["remove", "--dry-run"], again)).toBe(0);
+        expect(again.lines.join("\n")).toContain("Delete cantic-maze/");
+        expect(file(dir, "public/index.php")).toBe(WITH_LINE);
+        expect(await main(["remove"], again)).toBe(0);
+        expect(all(dir)).toEqual(before);
+        expect(await main(["remove"], again)).toBe(0);
+        expect(again.lines.at(-1)).toBe("There is nothing of the plugin in this folder.");
+    });
+
+    it("shows all of it first, and changes nothing then", async () => {
+        const dir = laravel();
+        const before = all(dir);
+        const around = await inPhp(dir);
+        expect(await main(["shop.acme-store.com", "--dry-run"], around)).toBe(0);
+        const said = around.lines.join("\n");
+        expect(said).toContain("  New folder cantic-maze/: the plugin\n  Change public/index.php\n      + @include");
+        expect(all(dir)).toEqual(before);
         expect(around.calls).toEqual([]);
+        expect(around.ran).toEqual([]);
+    });
+
+    it("hides the plugin's folder where visitors could ask for it, and makes the file that a system loads first", async () => {
+        const dir = project({ "includes/framework.php": "", "administrator/index.php": "<?php\n", "index.php": "<?php\n" });
+        const before = all(dir);
+        const around = await inPhp(dir);
+        expect(await main(["shop.acme-store.com"], around)).toBe(0);
+        const [folder] = fs.readdirSync(dir).filter((name) => name.startsWith("cantic-maze-"));
+        expect(folder).toMatch(/^cantic-maze-[0-9a-f]{12}$/);
+        expect(file(dir, `${folder}/.htaccess`)).toBe(SHUT);
+        expect(file(dir, "defines.php")).toBe(`<?php\n@include __DIR__ . '/${folder}/standalone.php'; /* Cantic Maze. To take it out, delete its folder: then this line does nothing. */\n// This file was made for the line above. Without that, it can go.\n`);
+        expect(file(dir, "administrator/defines.php")).toContain(`__DIR__ . '/../${folder}/standalone.php'`);
+        expect(file(dir, "index.php")).toBe("<?php\n");
+        const said = around.lines.join("\n");
+        expect(said).toContain("Made defines.php, which Joomla loads first of all.");
+        expect(said).toContain(`Put your website live the way you always do, with ${folder}/ and defines.php and administrator/defines.php. If this folder is the one that it runs in, it is live already.`);
+        expect(await main(["remove"], around)).toBe(0);
+        expect(all(dir)).toEqual(before);
+    });
+
+    it("guards by itself where nobody is to be signed up, and is signed up later on", async () => {
+        const dir = laravel();
+        const around = await inPhp(dir);
+        expect(await main(["alone"], around)).toBe(0);
+        expect(file(dir, "cantic-maze/site-key.php")).toContain("return ['key' => 'cs_alone'];");
+        expect(around.calls).toEqual([]);
+        expect(around.lines.join("\n")).toContain("no private page and no alerts. The plugin for PHP does not say yet who was locked out. If something else stands in front of your web server, such as a load balancer, set CANTIC_TRUST_PROXY=1 where PHP runs.");
+        // nginx runs PHP itself. Whoever were told to count it would let any visitor write down who they are.
+        expect(around.lines.join("\n")).not.toMatch(/nginx|Say what stands in front/);
+        expect(await main(["check"], around)).toBe(0);
+        expect(around.lines.at(-1)).toBe("This website guards by itself. Nothing is sent to us, so there is nothing to ask us either. The plugin for PHP does not say yet who was locked out.");
+        expect(around.lines.join("\n")).not.toContain("own log");
+        expect(await main(["update"], around)).toBe(0);
+        expect(file(dir, "cantic-maze/site-key.php")).toContain("cs_alone");
+        expect(await main(["shop.acme-store.com"], around)).toBe(0);
+        expect(file(dir, "cantic-maze/site-key.php")).toContain(NUMBER);
+    });
+
+    it("signs nobody up where the plugin cannot be had, or is not ours", async () => {
+        const dir = laravel();
+        const before = all(dir);
+        const around = await inPhp(dir);
+        around.signedWith = undefined;
+        expect(await main(["shop.acme-store.com"], around)).toBe(1);
+        expect(around.lines.at(-1)).toContain("does not have our signature, so it was not used. Nothing was changed, and nobody was signed up.");
+        around.handsOut = () => new Response("", { status: 502 });
+        expect(await main(["shop.acme-store.com"], around)).toBe(1);
+        expect(around.calls).toEqual([]);
+        expect(all(dir)).toEqual(before);
+        expect(await main(["update"], await inPhp(dir))).toBe(1);
+        expect(all(dir)).toEqual(before);
+    });
+
+    it("puts everything back into a file that PHP cannot read any more", async () => {
+        const dir = laravel();
+        const around = await inPhp(dir);
+        const lines: boolean[] = [];
+        around.run = (command, args) => {
+            expect([command, args]).toEqual(["php", ["-l", "public/index.php"]]);
+            lines.push(file(dir, "public/index.php").includes("Cantic Maze"));
+            return lines.length === 1;
+        };
+        expect(await main(["shop.acme-store.com"], around)).toBe(1);
+        expect(lines).toEqual([false, true]);
+        expect(file(dir, "public/index.php")).toBe(LARAVEL);
+        expect(around.lines.at(-1)).toContain(`Add the line yourself, before everything else in that file:\n  ${LINE.trimEnd()}`);
+        // Where it could not read it before either, that says nothing of the line.
+        const other = laravel();
+        const odd = await inPhp(other);
+        odd.run = () => false;
+        expect(await main(["shop.acme-store.com"], odd)).toBe(0);
+        expect(file(other, "public/index.php")).toBe(WITH_LINE);
+        // Most have no PHP on their own computer.
+        const third = laravel();
+        const without = await inPhp(third);
+        without.run = () => "missing";
+        expect(await main(["shop.acme-store.com"], without)).toBe(0);
+    });
+
+    it("says what else is in the way of it: what git leaves out, and what a container does", async () => {
+        const dir = project({ ".git/HEAD": "", "public/index.php": LARAVEL, "public/.htaccess": "FallbackResource /index.php\n", ".gitignore": "/vendor\nlib/\n/public/index.php\n", Dockerfile: "FROM php:8.3-apache\nCOPY --from=built /app/x /x\nCOPY public app /var/www/html/\n" });
+        const around = await inPhp(dir);
+        expect(await main(["shop.acme-store.com"], around)).toBe(0);
+        const said = around.lines.join("\n");
+        expect(said).toContain("4 STEPS LEFT:\n  1. Your .gitignore keeps files of cantic-maze/ out of the repository. Add them all the same:\n       git add -f cantic-maze\n");
+        expect(said).toContain(`  2. public/index.php is not in your repository, so the change is only on this computer. Where your website runs, add this line there as well, right after "<?php":\n       ${LINE.trimEnd()}\n`);
+        expect(said).toContain("  3. Your Dockerfile names what it takes along, and cantic-maze is not in that. Add a line for it, beside the one for your own code:\n       COPY cantic-maze <your code's folder in the container>/cantic-maze\n");
+        expect(said).toMatch(/ {2}4\. Commit what changed \(cantic-maze\/\), and deploy your website the way you always do\. Your private page says by itself once it is connected\.$/);
+        for (const all of ["COPY . /var/www/html", "COPY --chown=www-data:www-data ./ .", "ADD * /app/", "COPY cantic-maze app /app/"]) {
+            const fine = await inPhp(laravel({ Dockerfile: `FROM php:8.3-apache\n${all}\n` }));
+            await main(["shop.acme-store.com"], fine);
+            expect(fine.lines.join("\n"), all).toContain("ONE STEP LEFT:");
+        }
+    });
+
+    it("is found one folder down, beside whatever else is there", async () => {
+        const root = project({ ".git/HEAD": "", "docker-compose.yml": "services:\n  web:\n    image: nginx\n  php:\n    build: ./php\n", "php/Dockerfile": "FROM php:8.3-fpm\n", "src/artisan": "", "src/composer.json": "{}", "src/public/index.php": LARAVEL, "vendor/tool/index.php": "", "tests/index.php": "" });
+        const around = await inPhp(root);
+        expect(await main(["shop.acme-store.com"], around)).toBe(0);
+        expect(around.lines.slice(0, 2)).toEqual(["Your website is in src/.", "This folder is a website on Laravel: src"]);
+        expect(file(root, "src/public/index.php")).toBe(WITH_LINE);
+        // One that visitors see and one behind it: only their owner knows which is which.
+        const both = await inPhp(project({ "backend/composer.json": "{}", "backend/artisan": "", "backend/public/index.php": LARAVEL, "frontend/package.json": pkg({ next: "16.2.7" }), "blog/wp-config.php": "" }));
+        expect(await main(["shop.acme-store.com"], both)).toBe(1);
+        expect(both.lines).toEqual(["Stopped: This folder holds several packages. Go to the one of your website, and run this again there:\n  cd backend\n  cd blog\n  cd frontend"]);
+    });
+
+    it("sends whoever runs a ready-made WordPress in a container to where it takes its plugins", async () => {
+        const files = { "docker-compose.yml": "services:\n  db:\n    image: mariadb:11\n  wordpress:\n    image: wordpress:6.8-apache\n    ports:\n      - \"8080:80\"\n" };
+        const dir = project(files);
+        const around = await inPhp(dir);
+        expect(await main(["shop.acme-store.com"], around)).toBe(0);
+        const said = around.lines.join("\n");
+        expect(said).toContain("Your website is a WordPress, and there you upload the plugin like any other.\nIt is signed up now. No account needed.\n");
+        expect(said).toContain(`     Or where your website runs, with WordPress's command line:\n       wp plugin install ${DEFAULT_ENDPOINT}/cantic-maze.zip --activate\n       wp cantic-maze on --key=${KEY}`);
+        expect(all(dir)).toEqual(files);
+        // Whoever wants it in front all the same says so.
+        const front = await inPhp(project(files));
+        expect(await main(["shop.acme-store.com", "--in-front"], front)).toBe(0);
+        expect(front.lines.join("\n")).toContain("image: ghcr.io/vzdr/cantic-maze:");
+        // A WordPress that only holds the texts for the website beside it is not the website.
+        const headless = await inPhp(project({ "docker-compose.yml": "services:\n  cms:\n    image: wordpress\n  web:\n    build: .\n    ports: ['80:3000']\n", "package.json": pkg({ next: "16.2.7" }), "app/page.tsx": "" }));
+        expect(await main(["shop.acme-store.com"], headless)).toBe(0);
+        expect(headless.lines[0]).toContain("This folder is a website on Next.js");
+    });
+
+    it("finds another way for a website whose folder has none, by what the service sees at its address", async () => {
+        const PLAIN = { "package.json": JSON.stringify({ devDependencies: { vite: "7" }, scripts: { build: "vite build" } }), "index.html": "" };
+        const at = async (best: string | undefined, files: Record<string, string> = PLAIN, words = ["shop.acme-store.com"]) => {
+            const dir = project(files);
+            const around = await inPhp(dir);
+            around.look = best === undefined ? {} : { best };
+            const code = await main(words, around);
+            expect(all(dir)).toEqual(files);
+            return { code, said: around.lines.join("\n"), signedUp: around.calls.filter(({ url }) => url.endsWith("/v1/sites")).length };
+        };
+        expect(await at("cloudflare")).toMatchObject({ code: 0, signedUp: 1, said: expect.stringMatching(/^This website is made into plain files by Vite\S*, and there is no server here that the plugin could run in\. But your website is behind Cloudflare, and there it goes in with one press\.\nIt is signed up now\. No account needed\./) });
+        expect(await at("prestashop", {})).toMatchObject({ code: 0, signedUp: 1, said: expect.stringContaining("is known here. Your website is a PrestaShop, and there you upload one file in its back office.\n") });
+        expect(await at("cloudflare", { "composer.json": "{}" })).toMatchObject({ code: 0, signedUp: 1, said: expect.stringContaining("and there is no index.php here that everything goes through. But your website is behind Cloudflare") });
+        // Where there is none, it is said as before what there is, and nobody is signed up.
+        for (const best of [undefined, "", "files", "none", "code"]) {
+            expect(await at(best), best).toMatchObject({ code: 1, signedUp: 0, said: expect.stringMatching(/^Stopped: This website is made into plain files/) });
+        }
+        // Nor where nobody is to be signed up, or only to be told what would change.
+        expect(await at("cloudflare", PLAIN, ["alone"])).toMatchObject({ code: 1, signedUp: 0 });
+        expect(await at("cloudflare", PLAIN, ["shop.acme-store.com", "--dry-run"])).toMatchObject({ code: 1, signedUp: 0 });
+        expect(await at("cloudflare", PLAIN, ["remove"])).toMatchObject({ signedUp: 0 });
+        expect(await at("cloudflare", PLAIN, ["update"])).toMatchObject({ code: 1, signedUp: 0 });
+        expect(await at("cloudflare", PLAIN, ["check"])).toMatchObject({ code: 1, signedUp: 0 });
+    });
+
+    it("goes on with a folder that came from the private page, and has the key in it", async () => {
+        const dir = project({ "index.php": "<?php\n@include __DIR__ . '/cantic-maze-0123456789ab/standalone.php'; /* Cantic Maze. To take it out, delete its folder: then this line does nothing. */\n", "cantic-maze-0123456789ab/standalone.php": "old", "cantic-maze-0123456789ab/site-key.php": `<?php\nreturn array('key' => '${KEY}');\n`, "cantic-maze-0123456789ab/.htaccess": "theirs" });
+        const around = await inPhp(dir);
+        expect(await main(["update"], around)).toBe(0);
+        expect(around.calls.filter(({ url }) => url.endsWith("/v1/sites"))).toEqual([]);
+        expect(file(dir, "cantic-maze-0123456789ab/standalone.php")).toBe(`<?php // ${VERSION}\n`);
+        expect(file(dir, "cantic-maze-0123456789ab/site-key.php")).toContain(KEY);
+        expect(file(dir, "cantic-maze-0123456789ab/.htaccess")).toBe("theirs");
+        expect(await main(["remove"], around)).toBe(0);
+        expect(all(dir)).toEqual({ "index.php": "<?php\n" });
+    });
+
+    it("stays with the service that it was signed up at, by what this computer remembers or what the folder says", async () => {
+        const OWN = "https://maze.own.example";
+        const dir = laravel();
+        const around = await inPhp(dir, VERSION, OWN);
+        const from: string[] = [];
+        const { handsOut } = around;
+        around.handsOut = (url) => (from.push(url), handsOut(url));
+        expect(await main(["shop.acme-store.com", "--endpoint", OWN], around)).toBe(0);
+        await main(["update"], around);
+        await main(["check"], around);
+        // The same folder on another computer. There only the key says which website it is.
+        const key = file(dir, "cantic-maze/site-key.php").replace(/cs_\w+/, KEY);
+        fs.writeFileSync(path.join(dir, "cantic-maze/site-key.php"), key);
+        const there = await inPhp(dir, VERSION, OWN);
+        there.home = `${there.home}-there`;
+        there.handsOut = around.handsOut;
+        await main(["check"], there);
+        await main(["update"], there);
+        fs.writeFileSync(path.join(dir, "cantic-maze/config.php"), `<?php\n// 'endpoint' => 'https://maze.before.example'\nreturn ['key' => '${KEY}', 'endpoint' => '${OWN}'];\n`);
+        fs.rmSync(path.join(dir, "cantic-maze/site-key.php"));
+        await main(["check"], there);
+        const asked = [...around.calls, ...there.calls].map(({ url }) => url);
+        expect(asked.filter((url) => url.endsWith("/v1/check")).length).toBeGreaterThanOrEqual(3);
+        expect([...asked, ...from].filter((url) => !url.startsWith(`${OWN}/`))).toEqual([]);
+    });
+
+    it("says so where a website is kept loaded, and its first page is not run for each visitor", async () => {
+        const said = async (files: Record<string, string>) => {
+            const around = await inPhp(laravel(files));
+            expect(await main(["shop.acme-store.com"], around)).toBe(0);
+            return around.lines.join("\n");
+        };
+        const octane = "Laravel Octane. That keeps your website loaded, and does not run public/index.php for each visitor. If your website runs with it, the plugin does nothing there. Have it stand in front instead:\n       npx @cantic/maze@latest yourwebsite.com --in-front\n  2. ";
+        expect(await said({ "composer.json": '{"require":{"php":"^8.2","laravel/octane":"^2"}}' })).toContain(`2 STEPS LEFT:\n  1. composer.json speaks of ${octane}`);
+        expect(await said({ Procfile: "web: php artisan octane:start --port=$PORT\n", "composer.json": '{"require":{"laravel/octane":"^2"}}' })).toContain(`  1. Procfile speaks of ${octane}`);
+        expect(await said({ "compose.prod.yaml": "services:\n  php:\n    environment:\n      FRANKENPHP_CONFIG: import worker.Caddyfile\n" })).toContain("  1. compose.prod.yaml speaks of a worker of FrankenPHP's.");
+        for (const files of [{ "composer.json": '{"require-dev":{"laravel/octane":"^2"}}' }, { "composer.json": "{not json" }, { Dockerfile: "FROM dunglas/frankenphp\n# ENV FRANKENPHP_CONFIG=worker\nCOPY . /app\n" }] as Record<string, string>[]) {
+            expect(await said(files), JSON.stringify(files)).toContain("ONE STEP LEFT:");
+        }
+    });
+
+    it("has the line put back where Composer writes the first page anew", async () => {
+        const COMPOSER = '{\n    "require": {\n        "drupal/core-recommended": "^11",\n        "drupal/core-composer-scaffold": "^11"\n    }\n}\n';
+        const DRUPAL = { ".git/HEAD": "", "composer.json": COMPOSER, "web/index.php": "<?php\n$autoloader = require_once 'autoload.php';\n", "web/core/lib/Drupal.php": "" };
+        const RUNS = `@php -r "@include './cantic-maze/again.php';" web`;
+        const dir = project(DRUPAL);
+        const around = await inPhp(dir);
+        expect(await main(["shop.acme-store.com"], around)).toBe(0);
+        expect((JSON.parse(file(dir, "composer.json")) as { scripts: unknown }).scripts).toEqual({ "post-install-cmd": RUNS, "post-update-cmd": RUNS });
+        expect(file(dir, "web/index.php")).toContain("__DIR__ . '/../cantic-maze/standalone.php'");
+        const said = around.lines.join("\n");
+        expect(said).toContain("This folder is a website on Drupal: ");
+        expect(said).toContain("Changed composer.json: after each install, Composer puts that line into web/index.php again.");
+        expect(said).toContain("ONE STEP LEFT:\n  1. Commit what changed (cantic-maze/, web/index.php, composer.json), and deploy");
+        const once = file(dir, "composer.json");
+        expect(await main(["update"], around)).toBe(0);
+        expect(file(dir, "composer.json")).toBe(once);
+        expect(await main(["remove"], around)).toBe(0);
+        expect(all(dir)).toEqual(DRUPAL);
+
+        // The same wherever the first page is no part of the repository. Then there is nothing to say of that either.
+        const ignored = project({ ...DRUPAL, "composer.json": '{\n  "name": "a/b"\n}\n', ".gitignore": "/web/index.php\n" });
+        const its = await inPhp(ignored);
+        expect(await main(["shop.acme-store.com"], its)).toBe(0);
+        expect(file(ignored, "composer.json")).toContain("post-install-cmd");
+        expect(its.lines.join("\n")).toContain("ONE STEP LEFT:\n  1. Commit what changed (cantic-maze/, composer.json), and deploy");
+
+        // What it cannot change with certainty is said, and so is what keeps Composer from it.
+        const odd = project({ ...DRUPAL, "composer.json": '{"require":{"typo3/cms-core":"^13"}}', Dockerfile: "FROM php:8.3-apache\nCOPY . /app\nRUN set -e; \\\n    composer install --no-dev \\\n        --no-scripts\n" });
+        const by = await inPhp(odd);
+        expect(await main(["shop.acme-store.com"], by)).toBe(0);
+        const byHand = by.lines.join("\n");
+        expect(byHand).toContain(`3 STEPS LEFT:\n  1. Composer writes web/index.php anew each time it installs, and the line in it is gone then. Have Composer put it in: in your composer.json, under "scripts", add this at "post-install-cmd" and at "post-update-cmd":\n       ${JSON.stringify(RUNS)}\n`);
+        expect(byHand).toContain("  2. Your Dockerfile has Composer install with --no-scripts, and then it does not put the line back. Right after your own code is there, add this:\n       RUN php cantic-maze/again.php web\n");
+        expect(file(odd, "composer.json")).toBe('{"require":{"typo3/cms-core":"^13"}}');
+        // Most have Composer run before their own code is there, and with that the plugin's folder.
+        const EARLY = "FROM php:8.3-apache\nCOPY composer.json composer.lock ./\nRUN composer install --no-dev\nCOPY . .\n";
+        const early = await inPhp(project({ ...DRUPAL, ".gitignore": "/web/index.php\n", Dockerfile: EARLY }));
+        expect(await main(["shop.acme-store.com"], early)).toBe(0);
+        expect(early.lines.join("\n")).toContain("2 STEPS LEFT:\n  1. Your Dockerfile has Composer install before cantic-maze/ is there, and then it does not put the line back. Right after your own code is there, add this:\n       RUN php cantic-maze/again.php web\n  2. Commit");
+        // In the repository the page comes along with the line in it.
+        const inIt = await inPhp(project({ ...DRUPAL, Dockerfile: EARLY }));
+        expect(await main(["shop.acme-store.com"], inIt)).toBe(0);
+        expect(inIt.lines.join("\n")).toContain("ONE STEP LEFT:");
+        // Magento has two of them.
+        const magento = project({ ".git/HEAD": "", "bin/magento": "", "composer.json": '{\n    "require": {\n        "magento/product-community-edition": "2.4.8"\n    }\n}\n', "index.php": "<?php\necho 'one';\n", "pub/index.php": "<?php\necho 'other';\n" });
+        const its2 = await inPhp(magento);
+        expect(await main(["shop.acme-store.com"], its2)).toBe(0);
+        expect((JSON.parse(file(magento, "composer.json")) as { scripts: Record<string, string> }).scripts["post-install-cmd"]).toMatch(/^@php -r "@include '\.\/cantic-maze-[0-9a-f]{12}\/again\.php';" pub \.$/);
+        expect(its2.lines.join("\n")).toContain("after each install, Composer puts that line into pub/index.php and index.php again.");
+        // Laravel's is a file like any other of the website's own.
+        expect(await main(["shop.acme-store.com"], await inPhp(laravel({ "composer.json": COMPOSER.replaceAll("drupal/core-composer-scaffold", "laravel/framework") })))).toBe(0);
+    });
+
+    it("knows a website that is set up already where Composer has not made its first page yet", async () => {
+        const files = { ".git/HEAD": "", ".gitignore": "/web/\n", "composer.json": `{\n    "scripts": {\n        "post-install-cmd": ${JSON.stringify(`@php -r "@include './cantic-maze/again.php';" web`)}\n    }\n}\n`, "cantic-maze/standalone.php": "old", "cantic-maze/site-key.php": `<?php\nreturn ['key' => '${NUMBER}'];\n` };
+        const dir = project(files);
+        const around = await inPhp(dir);
+        around.look = { best: "php" };
+        for (const words of [["update"], ["shop.acme-store.com"]]) {
+            expect(await main(words, around), words.join(" ")).toBe(0);
+            expect(around.lines.join("\n")).toContain("Brought the plugin in cantic-maze/ up to date (version");
+            expect(around.lines.join("\n")).toContain("There is no first page here yet. Composer makes it, and puts the line into it.");
+        }
+        expect(around.calls.filter(({ url }) => !url.endsWith("/v1/check"))).toEqual([]);
+        expect(all(dir)).toMatchObject({ ...files, "cantic-maze/standalone.php": `<?php // ${VERSION}\n` });
+        // Where nothing would put it in, that is what is left to do.
+        const bare = project({ "composer.json": "{}", "cantic-maze/standalone.php": "old", "cantic-maze/site-key.php": files["cantic-maze/site-key.php"] });
+        const without = await inPhp(bare);
+        expect(await main(["update"], without)).toBe(0);
+        expect(without.lines.join("\n")).toContain("  1. Nothing here loads the plugin yet. Put this line into the file that answers every request, right after \"<?php\", and after declare(strict_types=1) if that is there, with the way from there to cantic-maze/ in it:\n       @include __DIR__ . '/cantic-maze/standalone.php';");
+    });
+
+    it("goes by its private page where nothing can be put in here", async () => {
+        // Whether the PHP there reads such a file, it knows only itself.
+        const files = { "index.php": "<?\necho 1;\n" };
+        const dir = project(files);
+        const around = await inPhp(dir);
+        around.isWatched = true;
+        expect(await main(["shop.acme-store.com"], around)).toBe(0);
+        const said = around.lines.join("\n");
+        expect(said).toContain("Your website runs on PHP, and there you upload one file. The rest goes by itself.\nIt is signed up now. No account needed.\n");
+        expect(said).toContain("ONE STEP LEFT:\n  1. Go on on that page.");
+        expect(around.opened).toEqual([OWNER]);
+        expect(all(dir)).toEqual(files);
+        // The same website once more, also from another folder: nobody is signed up twice.
+        const again = await inPhp(project(files));
+        again.home = around.home;
+        expect(await main(["https://shop.acme-store.com/"], again)).toBe(0);
+        expect(again.lines.join("\n")).toContain("It is signed up already.\n");
+        expect(again.calls.filter(({ url }) => url.endsWith("/v1/sites"))).toEqual([]);
+        expect(await main(["check", "shop.acme-store.com"], again)).toBe(2);
+        expect(again.lines.join("\n")).toContain("Not connected yet.");
+        // Whoever gave no address is asked for it, if somebody is there.
+        const asked = await inPhp(project(files));
+        asked.isWatched = true;
+        asked.answer = "shop.acme-store.com";
+        expect(await main([], asked)).toBe(0);
+        expect(asked.lines.join("\n")).toContain("and it is not certain where a line could be added to index.php. There may be another way to your website.\nYour website runs on PHP, and there you upload one file.");
+        expect(asked.opened).toEqual([OWNER]);
+        // Without one there is nothing to look at, and it is said how it is done by hand.
+        const without = await inPhp(project({ "composer.json": "{}" }));
+        expect(await main([], without)).toBe(1);
+        expect(without.lines.join("\n")).toContain("This website runs on PHP, and there is no index.php here that everything goes through. It has a plugin of its own:");
+        expect(without.lines.join("\n")).toContain(`right after "<?php", and after declare(strict_types=1) if that is there, with the way from there to that folder in it:\n\n     @include __DIR__ . '/cantic-maze/standalone.php'; /* Cantic Maze. To take it out, delete its folder: then this line does nothing. */\n`);
+        expect(without.calls).toEqual([]);
+    });
+
+    it("signs nobody up where the first page is encoded: nothing can be added to that, by whomever", async () => {
+        const files = { "index.php": "<?php //0046a\nif(!extension_loaded('ionCube Loader')){die('x');}\n" };
+        const at = async (best: string, words = ["shop.acme-store.com"]) => {
+            const dir = project(files);
+            const around = await inPhp(dir);
+            around.look = { best };
+            const code = await main(words, around);
+            expect(all(dir)).toEqual(files);
+            return { code, said: around.lines.join("\n"), signedUp: around.calls.filter(({ url }) => url.endsWith("/v1/sites")).length };
+        };
+        const WHY = "This website runs on PHP, and index.php is encoded, or has something behind its code, so nothing can be added to it.";
+        for (const best of ["php", "", "files"]) {
+            expect(await at(best), best).toEqual({ code: 1, signedUp: 0, said: expect.stringMatching(/nothing can be added to it\. Nothing was changed, and nobody was signed up\.\nThe plugin can stand in front of your website instead, and needs nothing of its code:\n {2}npx @cantic\/maze@latest yourwebsite\.com --in-front$/) });
+        }
+        expect(await at("php", [])).toMatchObject({ code: 1, signedUp: 0, said: expect.stringContaining(WHY) });
+        expect(await at("cloudflare")).toMatchObject({ code: 0, signedUp: 1, said: expect.stringContaining(`${WHY} But your website is behind Cloudflare, and there it goes in with one press.`) });
+    });
+
+    it("finds the websites below a folder whose composer.json is only there for tools", async () => {
+        const root = project({ "composer.json": '{"require-dev":{"laravel/pint":"^1"}}', "docs/readme.md": "", "backend/artisan": "", "backend/composer.json": "{}", "backend/public/index.php": LARAVEL });
+        const around = await inPhp(root);
+        expect(await main(["shop.acme-store.com"], around)).toBe(0);
+        expect(around.lines.slice(0, 2)).toEqual(["Your website is in backend/.", "This folder is a website on Laravel: backend"]);
+        expect(file(root, "backend/public/index.php")).toBe(WITH_LINE);
+        // As Yii 2 comes with its two: only their owner knows which one is meant, and nobody is signed up for either.
+        const yii = project({ yii: "", "composer.json": '{"require":{"yiisoft/yii2":"~2.0"}}', "backend/web/index.php": "<?php\nrequire __DIR__ . '/../../vendor/autoload.php';\n", "frontend/web/index.php": "<?php\nrequire __DIR__ . '/../../vendor/autoload.php';\n" });
+        const both = await inPhp(yii);
+        both.look = { best: "php" };
+        expect(await main(["shop.acme-store.com"], both)).toBe(1);
+        expect(both.lines).toEqual(["Stopped: This folder holds several packages. Go to the one of your website, and run this again there:\n  cd backend\n  cd frontend"]);
+        expect(both.calls).toEqual([]);
+    });
+
+    it("says how the plugin comes to see what is not there, where nothing in the folder says that it does", async () => {
+        const PAGES = { "index.php": "<?php include 'header.php'; ?>\n", "header.php": "<h1>Shop</h1>\n", ".htaccess": "Options -Indexes\nErrorDocument 404 /errors/none.html\n" };
+        const dir = project(PAGES);
+        const around = await inPhp(dir);
+        expect(await main(["shop.acme-store.com"], around)).toBe(0);
+        const [folder] = fs.readdirSync(dir).filter((name) => name.startsWith("cantic-maze-"));
+        const LINES = `# Cantic Maze. It sees first what is asked for and is not there. To take it out, delete this line and the next.\n       ErrorDocument 404 /${folder}/missing.php\n`;
+        const said = around.lines.join("\n");
+        expect(said).toContain(`2 STEPS LEFT:\n  1. If your web server answers by itself for addresses that are not there, send those to the plugin. Without them your website cannot connect. On Apache, add these two lines at the end of .htaccess:\n       ${LINES}     Look at your website right after: a few hosts do not allow that.\n     On nginx, put this into the server { } of your website, in the place of any other error_page for 404:\n       error_page 404 = /${folder}/missing.php;\n  2. Put your website live`);
+        expect(said).not.toContain("That is all");
+        // What the website said there until now, it goes on saying.
+        expect(file(dir, `${folder}/not-found.php`)).toContain("return ['said' => '/errors/none.html', 'page' => null];");
+        // The step for nginx takes the place of what it names until now, so that is kept as well.
+        const atNginx = project({ "index.php": PAGES["index.php"], "nginx.conf": "server {\n    error_page 404 /none.html;\n    location / { try_files $uri $uri/ =404; }\n}\n", "none.html": "none" });
+        const nginx = await inPhp(atNginx);
+        expect(await main(["shop.acme-store.com"], nginx)).toBe(0);
+        const [its = ""] = fs.readdirSync(atNginx).filter((name) => name.startsWith("cantic-maze-"));
+        expect(nginx.lines.join("\n")).toContain(`       error_page 404 = /${its}/missing.php;\n`);
+        expect(file(atNginx, `${its}/not-found.php`)).toContain("return ['said' => '/none.html', 'page' => null];");
+        // Whoever only brings it up to date has that behind them. But nobody is told that all is well.
+        const later = await inPhp(dir);
+        later.home = around.home;
+        expect(await main(["update"], later)).toBe(0);
+        expect(later.lines.join("\n")).toMatch(/ONE STEP LEFT:\n {2}1\. Put your website live the way you always do, with cantic-maze-[0-9a-f]{12}\/\. If this folder is the one that it runs in, it is live already\. Your private page says by itself once it is connected\.$/);
+
+        // With the two lines in there it is all done, and they go out with everything else.
+        fs.appendFileSync(path.join(dir, ".htaccess"), `\n${LINES.replaceAll(/^ +/gm, "")}`);
+        const again = await inPhp(dir);
+        again.home = around.home;
+        expect(await main(["shop.acme-store.com"], again)).toBe(0);
+        expect(again.lines.join("\n")).toMatch(/ONE STEP LEFT:[^]*That is all: there is no key to set\./);
+        expect(await main(["remove"], again)).toBe(0);
+        expect(all(dir)).toEqual(PAGES);
+        // Whoever put it in by hand has it where no web server can ask for it: then a page hands them on.
+        const hidden = project({ "composer.json": "{}", "public/index.php": "<?php\nrequire __DIR__ . '/../cantic-maze/standalone.php';\n", "cantic-maze/standalone.php": "old", "cantic-maze/config.php": `<?php return ['key' => '${KEY}'];\n` });
+        const by = await inPhp(hidden);
+        expect(await main(["shop.acme-store.com"], by)).toBe(0);
+        expect(by.lines.join("\n")).toContain("send those to the plugin. Without them your website cannot connect. Make a new page for that, public/missing.php, with this in it:\n       <?php http_response_code(404); @include __DIR__ . '/../cantic-maze/missing.php';\n     On Apache, add these two lines at the end of public/.htaccess:\n       # Cantic Maze.");
+        expect(by.lines.join("\n")).toContain("       error_page 404 = /missing.php;\n");
+        const alone = await inPhp(project({ "index.php": "<?php\n" }));
+        expect(await main(["alone"], alone)).toBe(0);
+        expect(alone.lines.join("\n")).toContain("send those to the plugin. Attackers give themselves away by them. On Apache,");
+    });
+
+    it("puts the line into a website's own page for what is not there as well, where the web server names that", async () => {
+        const files = { "index.php": "<?php\necho 1;\n", "404.php": "<?php\necho 'none';\n", ".htaccess": "ErrorDocument 404 /404.php\n" };
+        const dir = project(files);
+        const around = await inPhp(dir);
+        expect(await main(["shop.acme-store.com"], around)).toBe(0);
+        const [folder] = fs.readdirSync(dir).filter((name) => name.startsWith("cantic-maze-"));
+        expect(file(dir, "404.php")).toBe(`<?php\n@include __DIR__ . '/${folder}/standalone.php'; /* Cantic Maze. To take it out, delete its folder: then this line does nothing. */\necho 'none';\n`);
+        expect(fs.existsSync(path.join(dir, folder, "not-found.php"))).toBe(false);
+        expect(around.lines.join("\n")).toMatch(/ONE STEP LEFT:[^]*That is all: there is no key to set\./);
+        expect(await main(["remove"], around)).toBe(0);
+        expect(all(dir)).toEqual(files);
+    });
+
+    it("does the same where nginx leaves the answer to that page, and says what to add where it does not", async () => {
+        const files = (is: string) => ({ "index.php": "<?php\necho 1;\n", "404.php": "<?php\necho 'none';\n", "nginx.conf": `server {\n    error_page 404 ${is}/404.php;\n    location / { try_files $uri $uri/ =404; }\n}\n` });
+        const free = project(files("= "));
+        const around = await inPhp(free);
+        expect(await main(["shop.acme-store.com"], around)).toBe(0);
+        const [folder] = fs.readdirSync(free).filter((name) => name.startsWith("cantic-maze-"));
+        expect(file(free, "404.php")).toContain(`<?php\n@include __DIR__ . '/${folder}/standalone.php'; `);
+        expect(around.lines.join("\n")).toMatch(/ONE STEP LEFT:[^]*That is all: there is no key to set\./);
+        expect(await main(["remove"], around)).toBe(0);
+        expect(all(free)).toEqual(files("= "));
+
+        const bound = project(files(""));
+        const next = await inPhp(bound);
+        expect(await main(["shop.acme-store.com"], next)).toBe(0);
+        const [its = ""] = fs.readdirSync(bound).filter((name) => name.startsWith("cantic-maze-"));
+        // The plugin's page shows that one then, in the place of nginx (missing.php).
+        expect(file(bound, "404.php")).toBe(files("")["404.php"]);
+        expect(file(bound, `${its}/not-found.php`)).toContain("return ['said' => '/404.php', 'page' => null];");
+        expect(next.lines.join("\n")).toContain(`in the place of any other error_page for 404:\n       error_page 404 = /${its}/missing.php;\n`);
+    });
+
+    it("gives the setting for the key where many copies of a website run, and the plugin takes none by itself", async () => {
+        const said = async (files: Record<string, string>, endpoint = DEFAULT_ENDPOINT) => {
+            const around = await inPhp(laravel(files), VERSION, endpoint);
+            expect(await main(["shop.acme-store.com", "--endpoint", endpoint], around)).toBe(0);
+            return around.lines.join("\n");
+        };
+        const vercel = await said({ "vercel.json": "{}", "api/index.php": "<?php require __DIR__ . '/../public/index.php';\n" });
+        expect(vercel).toContain(`2 STEPS LEFT:\n  1. Many copies of your website run at Vercel, so there its key is set once, for all of them. Add this under Environment Variables:\n       CANTIC_SITE_KEY=${KEY}\n     That is here: https://vercel.com/`);
+        expect(vercel).not.toContain("That is all");
+        const bref = await said({ "composer.json": '{"require":{"bref/bref":"^2"}}', "serverless.yml": "" }, OWN_SERVICE);
+        expect(bref).toContain(`  1. Many copies of your website run at AWS Lambda, so there its key is set once, for all of them. Add this to the environment of your function:\n       CANTIC_SITE_KEY=${KEY}\n       CANTIC_ENDPOINT=${OWN_SERVICE}\n  2. Commit`);
+        // Whoever signs nobody up needs none.
+        // Later on it is set already, and nobody is told that there is none.
+        const later = await inPhp(laravel({ "vercel.json": "{}", "public/index.php": WITH_LINE, "cantic-maze/standalone.php": "old", "cantic-maze/site-key.php": `<?php\nreturn ['key' => '${NUMBER}'];\n` }));
+        expect(await main(["update"], later)).toBe(0);
+        expect(later.lines.join("\n")).toMatch(/ONE STEP LEFT:\n {2}1\. Commit what changed \(cantic-maze\/\), and deploy your website the way you always do\. Your private page says/);
+        const alone = await inPhp(laravel({ "vercel.json": "{}" }));
+        expect(await main(["alone"], alone)).toBe(0);
+        expect(alone.lines.join("\n")).not.toContain("CANTIC_SITE_KEY");
+    });
+
+    it("is not taken out as long as something else of the website's own needs it", async () => {
+        const HERE = { "cantic-maze/standalone.php": "", "cantic-maze/site-key.php": `<?php\nreturn ['key' => '${NUMBER}'];\n` };
+        const remove = async (files: Record<string, string>, ...words: string[]) => {
+            const dir = project({ ...HERE, ...files });
+            const around = await inPhp(dir);
+            return { code: await main(["remove", ...words], around), now: all(dir), said: around.lines.join("\n") };
+        };
+        // Put in by hand, with the line that was handed out for that until now, and with the one of today.
+        for (const line of ["require __DIR__ . '/cantic-maze/standalone.php';", "@include __DIR__ . '/cantic-maze/standalone.php'; /* Cantic Maze. To take it out, delete its folder: then this line does nothing. */"]) {
+            const by = await remove({ "index.php": `<?php\n${line}\necho 1;\n` });
+            expect(by, line).toMatchObject({ code: 0, now: { "index.php": "<?php\necho 1;\n" }, said: expect.stringContaining("  Delete cantic-maze/\n\nONE STEP LEFT:\n  1. Deploy your website, the way you always do.") });
+        }
+        // Anything else the website would stop at. So nothing is changed, not even what could be.
+        const index = "<?php\nrequire __DIR__ . '/start.php';\n";
+        const elsewhere = { "index.php": index, "web/index.php": `<?php\n${LINE}`, "start.php": "<?php\nob_start();\nrequire_once dirname(__FILE__) . '/cantic-maze/standalone.php';\n", ".htaccess": "php_value auto_prepend_file /home/x/cantic-maze/standalone.php\n" };
+        expect(await remove(elsewhere)).toEqual({
+            code: 1,
+            now: { ...HERE, ...elsewhere },
+            said: "Stopped: These lines are your own, and they name the plugin's folder. Take them out first, or your website stops there once the folder is gone:\n  .htaccess, line 1: php_value auto_prepend_file /home/x/cantic-maze/standalone.php\n  start.php, line 3: require_once dirname(__FILE__) . '/cantic-maze/standalone.php';\nThen run this again. Nothing was changed.",
+        });
+        // PHP reads this one only now and then.
+        const ini = { "index.php": "<?php\n", ".user.ini": "auto_prepend_file = /home/x/cantic-maze/standalone.php\n" };
+        expect(await remove(ini)).toMatchObject({ code: 1, now: { ...HERE, ...ini }, said: expect.stringMatching(/\n {2}\.user\.ini, line 1: auto_prepend_file = \S+\nThen wait five minutes, because PHP reads \.user\.ini only that often, and run this again\. Nothing was changed\.$/) });
+        // What stands outside this folder nobody can see from here.
+        expect(await remove({ "index.php": "<?php\necho 1;\n" })).toMatchObject({ code: 0, now: { "index.php": "<?php\necho 1;\n" }, said: expect.stringContaining("2 STEPS LEFT:\n  1. Nothing in this folder loaded the plugin. If auto_prepend_file does, in the settings of PHP or of your host, take it out there before you deploy. Your website stops at it otherwise.\n  2. Deploy") });
+        // What only names it in a remark is no reason.
+        expect(await remove({ "index.php": "<?php\n// See cantic-maze/standalone.php.\n" })).toMatchObject({ code: 0, now: { "index.php": "<?php\n// See cantic-maze/standalone.php.\n" } });
+    });
+
+    it("says what else its owner has to take out, or the next deployment fails", async () => {
+        const DOCKERFILE = "FROM php:8.3-apache\nCOPY public ./public\nCOPY cantic-maze ./cantic-maze\nRUN composer install --no-scripts \\\n    && php cantic-maze/again.php public\n";
+        const dir = laravel({ Dockerfile: DOCKERFILE, "public/index.php": WITH_LINE, "cantic-maze/standalone.php": "", ".github/workflows/live.yml": "steps:\n  - run: rsync -a cantic-maze/ web@host:/app/cantic-maze/\n" });
+        const around = await inPhp(dir);
+        expect(await main(["remove", "--dry-run"], around)).toBe(0);
+        expect(file(dir, "public/index.php")).toBe(WITH_LINE);
+        expect(await main(["remove"], around)).toBe(0);
+        expect(file(dir, "public/index.php")).toBe(LARAVEL);
+        const STEPS = "3 STEPS LEFT:\n  1. Dockerfile names the plugin's folder as well. Take it out of these lines, or your next deployment may fail:\n       COPY cantic-maze ./cantic-maze\n       && php cantic-maze/again.php public\n  2. .github/workflows/live.yml names the plugin's folder as well. Take it out of this line, or your next deployment may fail:\n       - run: rsync -a cantic-maze/ web@host:/app/cantic-maze/\n  3. Deploy your website, the way you always do.";
+        expect(around.lines.join("\n").split(STEPS)).toHaveLength(3);
+        // They are said until they are gone, also to whoever has deleted the folder themselves.
+        const gone = await inPhp(dir);
+        expect(await main(["remove"], gone)).toBe(0);
+        expect(gone.lines.join("\n")).toContain(STEPS);
+        expect(gone.lines.join("\n")).not.toContain("Taken out of this folder");
+    });
+
+    it("leaves another shop in a folder below alone", async () => {
+        const shop = (folder: string) => ({ [`${folder}index.php`]: "<?php\nrequire_once('config.php');\n", [`${folder}config.php`]: `<?php\ndefine('DIR_APPLICATION', '/var/www/${folder}catalog/');\n`, [`${folder}catalog/controller/x.php`]: "", [`${folder}system/startup.php`]: "", [`${folder}admin/config.php`]: `<?php\ndefine('HTTP_CATALOG', 'https://shop.example/');\ndefine('DIR_APPLICATION', '/var/www/${folder}admin/');\n` });
+        const files: Record<string, string> = { ...shop(""), ...shop("shopb.com/"), ".git/HEAD": "", ".gitignore": "config.php\n" };
+        const dir = project(files);
+        const around = await inPhp(dir);
+        expect(await main(["shop.acme-store.com"], around)).toBe(0);
+        const now = all(dir);
+        expect(Object.keys(files).filter((name) => now[name] !== files[name])).toEqual(["config.php", "admin/config.php"]);
+        // Neither of its own two is in the repository, and each has a line of its own.
+        const [folder] = fs.readdirSync(dir).filter((name) => name.startsWith("cantic-maze-"));
+        const line = (way: string) => `@include __DIR__ . '${way}/${folder}/standalone.php'; /* Cantic Maze. To take it out, delete its folder: then this line does nothing. */`;
+        expect(around.lines.join("\n")).toContain(`  1. config.php and admin/config.php are not in your repository, so the change is only on this computer. Where your website runs, add a line to each of them as well:\n     config.php, right after "<?php":\n       ${line("")}\n     admin/config.php, right after "<?php":\n       ${line("/..")}\n  2. `);
+        expect(await main(["remove"], around)).toBe(0);
+        expect(all(dir)).toEqual(files);
+    });
+
+    it("goes on with a key that its owner has set in the plugin's folder", async () => {
+        const [config, page] = [`<?php\n// 'key' => 'cd_0000',\nreturn [\n    'key' => '${KEY}',\n    'hunt' => true,\n];\n`, "<?php\nrequire __DIR__ . '/cantic-maze/standalone.php';\necho 1;\n"];
+        const dir = project({ "index.php": page, "cantic-maze/standalone.php": "old", "cantic-maze/config.php": config });
+        const around = await inPhp(dir);
+        const signedUp = () => around.calls.filter(({ url }) => url.endsWith("/v1/sites"));
+        expect(await main(["update"], around)).toBe(0);
+        expect(await main(["shop.acme-store.com"], around)).toBe(0);
+        expect(signedUp()).toEqual([]);
+        expect(around.lines.join("\n")).toContain("This website is signed up already. Going on with the number it has.\nBrought the plugin in cantic-maze/ up to date");
+        expect(around.lines.join("\n")).not.toContain(KEY);
+        expect([file(dir, "cantic-maze/config.php"), fs.existsSync(path.join(dir, "cantic-maze/site-key.php"))]).toEqual([config, false]);
+        // There is one line in it still, and it is the one that does nothing once the folder is gone.
+        expect(file(dir, "index.php")).toBe("<?php\n@include __DIR__ . '/cantic-maze/standalone.php'; /* Cantic Maze. To take it out, delete its folder: then this line does nothing. */\necho 1;\n");
+        around.connected = true;
+        expect(await main(["check"], around)).toBe(0);
+        expect(around.calls.at(-1)).toMatchObject({ url: `${DEFAULT_ENDPOINT}/v1/check`, auth: `Bearer ${KEY}` });
+        // Another key would never be looked at, so it is said which one comes first.
+        for (const words of [["--key", "cd_1111111111111111"], ["alone"]]) {
+            const other = await inPhp(dir);
+            expect(await main(["init", ...words], other), words.join(" ")).toBe(1);
+            expect(other.lines.at(-1)).toBe("Stopped: cantic-maze/config.php says already which website this is, and that comes first. Take the key out of it, and run this again. Nothing was changed, and nobody was signed up.");
+        }
+        expect(await main(["remove"], around)).toBe(0);
+        expect(all(dir)).toEqual({ "index.php": "<?php\necho 1;\n" });
+    });
+
+    it("only brings the plugin up to date where the key is set where the website runs", async () => {
+        const files = { artisan: "", "composer.json": "{}", "public/index.php": WITH_LINE, "cantic-maze/standalone.php": "old", "cantic-maze/config.php": "<?php\nreturn ['key' => getenv('SHOP_KEY'), 'hunt' => true];\n" };
+        const dir = project(files);
+        const around = await inPhp(dir);
+        expect(await main(["update"], around)).toBe(0);
+        expect(around.calls).toEqual([]);
+        expect(file(dir, "cantic-maze/standalone.php")).toBe(`<?php // ${VERSION}\n`);
+        expect([file(dir, "cantic-maze/config.php"), fs.existsSync(path.join(dir, "cantic-maze/site-key.php"))]).toEqual([files["cantic-maze/config.php"], false]);
+        expect(around.lines.join("\n")).toContain("Nothing in cantic-maze/ says which website this is. So its key is set where it runs, and stays as it is.");
+        expect(await main(["shop.acme-store.com"], around)).toBe(1);
+        expect(around.lines.at(-1)).toContain("cantic-maze/config.php says already which website this is");
+        expect(around.calls).toEqual([]);
+        // With nothing in the folder about it, whoever signs it up hears that the setting would come first.
+        fs.rmSync(path.join(dir, "cantic-maze/config.php"));
+        expect(await main(["update"], around)).toBe(0);
+        expect(around.calls).toEqual([]);
+        expect(await main(["shop.acme-store.com"], around)).toBe(0);
+        expect(around.lines.join("\n")).toContain("  1. If CANTIC_SITE_KEY is set where your website runs, take it out there. A key that is set comes first.");
+        expect(file(dir, "cantic-maze/site-key.php")).toContain(NUMBER);
+    });
+
+    it("goes on in the folder above where somebody runs it in the one that visitors see", async () => {
+        const dir = laravel();
+        const before = all(dir);
+        const around = await inPhp(dir);
+        expect(await main(["shop.acme-store.com"], around)).toBe(0);
+        const [once, inside] = [all(dir), await inPhp(path.join(dir, "public"))];
+        inside.home = around.home;
+        const GOES_ON = `This website was set up in the folder above, ${path.basename(dir)}/, so this goes on there.`;
+        expect(await main(["shop.acme-store.com"], inside)).toBe(0);
+        expect(inside.lines.slice(0, 2)).toEqual([GOES_ON, `This folder is a website on Laravel: ${path.basename(dir)}`]);
+        expect(inside.calls.filter(({ url }) => url.endsWith("/v1/sites"))).toEqual([]);
+        expect(all(dir)).toEqual(once);
+        expect(await main(["remove"], inside)).toBe(0);
+        expect(all(dir)).toEqual(before);
+    });
+
+    it("leaves a link alone, and signs nobody up: the line would lead nowhere from there", async () => {
+        const dir = project({ ".git/HEAD": "", "composer.json": '{"require":{"drupal/core-composer-scaffold":"^11"},"extra":{"drupal-scaffold":{"symlink": true}}}', "web/core/lib/Drupal.php": "", "web/core/assets/scaffold/files/index.php": "<?php\n" });
+        fs.symlinkSync("core/assets/scaffold/files/index.php", path.join(dir, "web/index.php"));
+        const before = all(dir);
+        const around = await inPhp(dir);
+        expect(await main(["shop.acme-store.com"], around)).toBe(1);
+        expect(around.lines.at(-1)).toBe('Stopped: web/index.php is really in another place, core/assets/scaffold/files/index.php, and the line would lead nowhere from there. In composer.json, set "symlink" to false, and run composer install. Then run this again. Nothing was changed, and nobody was signed up.');
+        expect([around.calls, all(dir)]).toEqual([[], before]);
     });
 
     it("still says whether a website is connected, given its key", async () => {
@@ -2649,6 +3405,14 @@ describe("in the folder of a website that runs on PHP", () => {
 });
 
 describe("asking whether a website is connected", () => {
+    it("says where one press gives it the address that it sends its visitors on to", async () => {
+        const around = surroundings(project({ "wp-config.php": "<?php" }));
+        const finding = "Your website sends its visitors on to https://www.acme-store.com, so that is the address to set it up with.";
+        around.checks = [{ connected: false, finding, sentTo: "https://www.acme-store.com" }];
+        expect(await main(["check", "--key", KEY], around)).toBe(2);
+        expect(around.lines).toEqual([`Not connected yet. ${finding} On your private page that takes one press, and nothing has to be installed again.`]);
+    });
+
     it("reads the key the installer saved", async () => {
         const dir = project({ "package.json": pkg({ next: "16.2.7" }), ".env.local": `CANTIC_SITE_KEY=${KEY}\nCANTIC_ENDPOINT=http://127.0.0.1:8787\n` });
         const around = surroundings(dir);
@@ -2756,6 +3520,27 @@ describe("asking whether a website is connected", () => {
         expect(await main(["check"], around)).toBe(1);
         expect(around.lines.join("\n")).toContain(`No site key was found in this folder. Set the website up first (${RUN} yourwebsite.com), or pass --key.`);
         expect(around.lines.join("\n")).not.toMatch(BY_ADDRESS);
+    });
+});
+
+describe("a website that is signed up at a maze service of somebody's own", () => {
+    it.each([
+        ["in Python, where it is done by hand", { "manage.py": "" }],
+        ["in Python, in a container", { "manage.py": "", Dockerfile: 'FROM python:3.13-slim\nCMD ["gunicorn", "shop.wsgi"]\n' }],
+        ["a WordPress", { "wp-config.php": "<?php" }],
+    ])("is looked after there from then on, and no other one hears of its key: %s", async (_, files) => {
+        const around = surroundings(project(files), OWN_SERVICE);
+        expect(await main(["shop.acme-store.com", ...AT_OWN], around)).toBe(0);
+        around.calls.length = 0;
+        for (const words of [["update"], ["check"], ["shop.acme-store.com"]]) {
+            await main(words, around);
+        }
+        expect(around.calls.length).toBeGreaterThan(0);
+        expect(around.calls.filter(({ url }) => !url.startsWith(`${OWN_SERVICE}/`))).toEqual([]);
+        // Another website in the same folder has nothing to do with that one.
+        around.calls.length = 0;
+        await main(["news.acme-store.com"], around);
+        expect(around.calls.filter(({ url }) => url.endsWith("/v1/sites")).map(({ url }) => url)).toEqual([`${DEFAULT_ENDPOINT}/v1/sites`]);
     });
 });
 
@@ -3298,6 +4083,27 @@ describe("the private pages that were kept on this computer", () => {
         expect(await main(["open", "old-shop.com"], after)).toBe(0);
         expect(after.opened).toEqual([`${OWNER}-old`]);
     });
+
+    it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("where they cannot be read, nobody is signed up a second time for that, and the plugin can still be taken out", async () => {
+        const dir = project({ "package.json": pkg({}, { devDependencies: { wrangler: "4" } }), "wrangler.jsonc": "{}" });
+        expect(await main(["shop.acme-store.com", "blog.acme-store.com"], surroundings(dir))).toBe(0);
+        const notes = path.join(surroundings(dir).home, "websites.json");
+        fs.chmodSync(notes, 0o000);
+        for (const words of [["shop.acme-store.com", "blog.acme-store.com"], ["update"], ["open"], ["check"]]) {
+            const around = surroundings(dir);
+            expect([words, await main(words, around)]).toEqual([words, 1]);
+            expect(besidesLooking(around)).toEqual([]);
+            expect(around.lines.join("\n")).toMatch(/^Stopped: the links to your websites' private pages are kept in \S+, and you may not read them there\..*\n {2}sudo chown -R \d+:\d+ "\S+"\nThen run the same line again\.$/);
+        }
+        // Whoever names the key needs nothing of what is kept.
+        const named = surroundings(dir);
+        await main(["check", "--key", KEY], named);
+        expect(named.lines.join("\n")).not.toContain("you may not read them");
+        const out = surroundings(dir);
+        expect(await main(["remove"], out)).toBe(0);
+        fs.chmodSync(notes, 0o600);
+        expect(JSON.parse(fs.readFileSync(notes, "utf8"))).toHaveLength(1);
+    });
 });
 
 describe("the address that is given", () => {
@@ -3440,6 +4246,8 @@ describe("a website that has the plugin by its earlier name", () => {
     const OWN_PROXY = 'import { NextResponse } from "next/server";\n\nexport function proxy() {\n    return NextResponse.next();\n}\n\nexport const config = { matcher: ["/dashboard/:path*"] };\n';
     const KINDS: Record<string, Record<string, string>> = {
         "Next.js": { "package.json": pkg({ next: "16.0.0" }), "app/layout.tsx": LAYOUT, ".gitignore": "node_modules\n" },
+        "Next.js in plain JavaScript": { "package.json": pkg({ next: "15.5.0" }), "app/layout.js": LAYOUT },
+        "Next.js in files that end in jsx": { "package.json": pkg({ next: "16.0.0" }), "src/app/layout.jsx": LAYOUT },
         "Next.js with a proxy of its own": { "package.json": pkg({ next: "16.0.0" }), "app/layout.tsx": LAYOUT, "proxy.ts": OWN_PROXY },
         Express: { "package.json": pkg({ express: "5.0.0" }, { main: "server.js" }), "server.js": EXPRESS_APP },
     };

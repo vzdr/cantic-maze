@@ -15,27 +15,46 @@ With Docker, in front of any app:
 
 ```yaml
 maze:
-  image: ghcr.io/vzdr/cantic-maze:0.15.2
+  image: ghcr.io/vzdr/cantic-maze:0.16.0
   command: cs_alone web:8000
   ports:
     - "80:8080"
 ```
 
+On a [Linux server without Docker](any-language.md#on-a-server-without-docker):
+
+```sh
+curl -fsSL https://maze.cantic.ai/linux.sh | sh -s -- alone yourwebsite.com
+```
+
+This line gets the plugin from us, once. After that nothing on your server contacts us, until you run its `update`.
+
 [Try it on your own computer](../examples)
 
 ## Say what stands in front
 
-Without our server nobody finds out from outside how visitors reach your site. So tell the plugin, with one setting where it runs:
+Without our server nobody finds out from outside how visitors reach your site. So tell the plugin, with one setting where it runs. (The line for a Linux server sets it to `1`, for your web server. If a load balancer or a CDN stands in front of that, change it [in its file](any-language.md#on-a-server-without-docker). Cloudflare needs no change.)
 
 | In front of it is | Set |
 |---|---|
 | nginx, Caddy, Traefik, a load balancer, or a host like Railway or Render | `CANTIC_TRUST_PROXY=1` |
 | Two of them | `CANTIC_TRUST_PROXY=2` |
+| Google Cloud's load balancer, or Fly.io. They write down their own address too | `CANTIC_TRUST_PROXY=2` |
 | Nothing | `CANTIC_TRUST_PROXY=0` |
+
+**Not sure? Set it to `1`.** A wrong number locks out nobody. After about twenty visitors your log says which one is right.
+
+**Is it nginx?** It has to pass on who comes. Many guides leave that line out. It goes beside your `proxy_pass`:
+
+```nginx
+proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+```
 
 As long as it can't tell your visitors apart, it refuses attacks but locks out nobody. Your log says so.
 
 On Next.js something has to be in front. Next.js itself doesn't tell the plugin who comes.
+
+On PHP most sites can skip this. The web server that runs PHP tells it who comes, so nginx or Apache doesn't count there. Only set it if something else stands in front of that. PHP has no line in the log about it yet.
 
 ## What you see
 
@@ -55,7 +74,7 @@ To look first and lock out nobody, set `CANTIC_HUNT=watch`. Then it says who it 
 |---|---|---|
 | The lock | Yes | The same |
 | Where a caught attacker ends up | In a made-up company | They only see what a stranger sees |
-| How you find out | A private page, and a message if you want | Your own log |
+| How you find out | A private page, and a message if you want | Your own log ([not in PHP](#wordpress-and-php)) |
 | After a restart | It remembers who was locked out, and what it learned | It starts again |
 | New rules | Within minutes | With each new version of the package |
 | Several copies of your site | All of them know at once | Each only knows whom it caught itself |
@@ -74,7 +93,9 @@ To go back to our server, take that setting out again and run `npx @cantic/maze@
 
 ## WordPress and PHP
 
-The plugin works this way from the start. It contacts us about your site only if you press the button for the maze, or give it a key.
+The plugin you [download](https://maze.cantic.ai/cantic-maze.zip) works this way from the start. It contacts us about your site only if you press the button for the maze, or give it a key. If your PHP site is in Git, `npx @cantic/maze@latest alone` puts it in for you.
+
+WordPress lists who was locked out under Settings, Cantic Maze. Other PHP sites don't show that yet without our server. So if you want to see it, connect yours.
 
 One thing is left on WordPress. The copy you get from us asks twice a day whether there's a new version. It says which version it has, and not which site asks.
 

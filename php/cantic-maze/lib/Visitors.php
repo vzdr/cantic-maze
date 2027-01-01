@@ -19,7 +19,7 @@ final class Visitors
     private const WIDEST = [4 => 16, 16 => 32];
 
     /** An address as it is compared: in small letters, without brackets, and an IPv4 address written as IPv6 as the one it is. */
-    private static function bare(string $address): string
+    public static function bare(string $address): string
     {
         $address = (string) preg_replace('/^\[|\]$/D', '', strtolower(trim($address)));
         return (string) preg_replace('/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/D', '', $address);
@@ -140,7 +140,7 @@ final class Visitors
     // ---- what stands in front of the website
 
     /** @return string[] The addresses in an X-Forwarded-For list, the nearest last. */
-    private static function hops(string $forwarded): array
+    public static function hops(string $forwarded): array
     {
         $hops = [];
         foreach (explode(',', $forwarded) as $hop) {

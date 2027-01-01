@@ -1,14 +1,17 @@
 // What stands in front of a website in any language: every visitor is passed on to it and every answer back, to the letter, and nobody listens there while the website does not.
 
 import * as crypto from "node:crypto";
+import * as fs from "node:fs";
 import * as http from "node:http";
 import * as net from "node:net";
 import type { AddressInfo } from "node:net";
+import * as os from "node:os";
+import * as path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { standBefore, type Standing, type StandOptions, toldTo } from "../src/front.js";
-import { placeFrom, placeSaid } from "../src/place.js";
+import { hereAt, standBefore, type Standing, type StandOptions, toldTo } from "../src/front.js";
+import { type Place, placeFrom, placeSaid } from "../src/place.js";
 import { ownAddress } from "../src/relay.js";
 import { ENDPOINT, fakeMaze, inTime, pack, SITE_KEY } from "./helpers.js";
 
@@ -63,9 +66,9 @@ async function stands(port: number, more: Partial<StandOptions> = {}): Promise<{
 }
 
 /** Says something on a connection, and gives all that comes back until it ends, or until there is enough. */
-function say(port: number, text: string | (string | number)[], enough?: (heard: string) => boolean): Promise<string> {
+function say(port: number, text: string | (string | number)[], enough?: (heard: string) => boolean, isThere?: () => void): Promise<string> {
     return new Promise((resolve, reject) => {
-        const socket = net.connect(port, "127.0.0.1");
+        const socket = net.connect(port, "127.0.0.1", isThere);
         let heard = "";
         socket.on("data", (bytes) => {
             heard += bytes.toString("latin1");
@@ -138,7 +141,7 @@ describe("what a website hears of a request", () => {
         expect(site.heard.at(-1)).toBe("PUT /c HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         // What is said after the last piece as well, and what somebody expects of the website.
         await say(at, "POST /d HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\nTrailer: X-Sum\r\nExpect: a miracle\r\nConnection: close\r\n\r\n6\r\nhello \r\n0\r\nX-Sum: 1\r\n\r\n");
-        expect(site.heard.at(-1)).toMatch(/Expect: a miracle\r\n[^]*6\r\nhello \r\n0\r\nX-Sum: 1\r\n\r\n$/);
+        expect(site.heard.join("")).toMatch(/Expect: a miracle\r\n[^]*6\r\nhello \r\n0\r\nX-Sum: 1\r\n\r\n$/);
     });
 
     it("has its address in letters that every website understands, whatever they were sent in", async () => {
@@ -248,6 +251,27 @@ describe("what a visitor hears of an answer", () => {
         const other = await stands((await website((_said, socket) => socket.end("SSH-2.0-OpenSSH_9.9\r\n"))).port);
         expect(await say(other.at, `GET /admin?token=abc HTTP/1.1\r\nHost: x\r\n${CLOSE}`)).toMatch(/^HTTP\/1\.1 502 Bad Gateway\r\n/);
         expect(other.said.at(-1)).toMatch(/^What your website at http:\/\/127\.0\.0\.1:\d+ answered to GET \/admin is not HTTP as it is written/);
+    });
+
+    it("that never comes is told to a web server on the same machine as that understands it: it asks once, and shows the page that its owner has for that", async () => {
+        const UNREADABLE = "HTTP/1.1 502 Bad Gateway\r\nyour-website-hung-up-without-an-answer\0\r\n\r\n";
+        // What each of them makes of that was tried on real ones.
+        const EMPTY = /^HTTP\/1\.1 502 Bad Gateway\r\ncontent-length: 0\r\n(?:[^\r\n]+\r\n)*\r\n$/;
+        const all = [["nginx", UNREADABLE, UNREADABLE], ["Caddy", UNREADABLE, UNREADABLE], ["Caddy", EMPTY, EMPTY, true], ["Apache", "", ""], ["", "", /^HTTP\/1\.1 502 Bad Gateway\r\n[^]*\nBad Gateway\n/]] as const;
+        const tried = all.map(async ([behind, silent, odd, leavesOut = false]) => {
+            const site = await website((said, socket) => void (said.startsWith("GET /odd ") ? socket.end("nothing like it\r\n\r\n") : socket.end()));
+            const { at } = await stands(site.port, { behind, leavesOut });
+            const asked = (path: string): Promise<string> => say(at, `GET ${path} HTTP/1.1\r\nHost: shop.example.com\r\n${CLOSE}`).catch(() => "");
+            for (const [path, wanted] of [["/", silent], ["/odd", odd]] as const) {
+                const heard = await asked(path);
+                expect(typeof wanted === "string" ? heard === wanted : wanted.test(heard), `${behind || "nobody"} hears of ${path}: ${JSON.stringify(heard)}`).toBe(true);
+            }
+            expect(site.heard.map((said) => said.split(" ")[1])).toEqual(["/", "/odd"]);
+            // Whoever comes while nobody is there has asked nobody yet. So they may be handed on.
+            await site.stop();
+            expect(await asked("/late")).toBe("");
+        });
+        await Promise.all(tried);
     });
 
     it("tells of what a page will need before the page is there", async () => {
@@ -419,6 +443,309 @@ describe("a website that is not there", () => {
         closes.push(() => new Promise((resolve) => server.close(resolve)));
         const { at } = await stands(0, { place: placeFrom(`unix:${file}`) as NonNullable<ReturnType<typeof placeFrom>> });
         expect(await say(at, `GET /a HTTP/1.1\r\nHost: shop.example.com\r\n${CLOSE}`)).toContain("shop.example.com /a");
+    });
+});
+
+describe("a website that moves to another place, as somebody has written it down (moved.ts)", () => {
+    /** A website that says which one it is, and by what name it was asked. */
+    const version = async (name: string, port = 0) => {
+        const its = await website((said, socket) => {
+            const text = `${name} for ${/host: (\S+)/i.exec(said)?.[1] ?? ""}`;
+            socket.end(`HTTP/1.1 200 OK\r\nContent-Length: ${text.length}\r\n\r\n${text}`);
+        }, port);
+        return { ...its, place: { protocol: "http:", host: "127.0.0.1", port: its.port } as Place };
+    };
+    const free = async () => {
+        const its = await version("");
+        await its.stop();
+        return its.port;
+    };
+    const get = async (at: number, host = "shop.com") => /\r\n\r\n(.*)$/.exec(await say(at, `GET / HTTP/1.1\r\nHost: ${host}\r\n${CLOSE}`))?.[1] ?? "nothing";
+    /** What stands in front of the first of them. places is where it is to be looked for from now on, and went where it was found, one after another. */
+    const before = async (first: Place, more: Partial<StandOptions> = {}) => {
+        const its = { places: [first], went: [] as string[] };
+        const went = (place: Place) => void (placeSaid(place) !== its.went.at(-1) && its.went.push(placeSaid(place)));
+        const { at, said, standing } = await stands(first.port, { moves: { to: async () => its.places, went }, behind: "nginx", ...more });
+        return { its, at, said, standing };
+    };
+    /** Somebody comes every few milliseconds until this is over, and all of them are to be answered. between does something while none of them is there. */
+    const allTheWhile = async (at: number, does: (between: (what: () => Promise<unknown>) => Promise<unknown>) => Promise<unknown>) => {
+        let isOver = false;
+        let next = async (): Promise<unknown> => undefined;
+        const answers: string[] = [];
+        const coming = (async () => {
+            while (!isOver) {
+                answers.push(await get(at));
+                await new Promise((resolve) => setTimeout(resolve, 5));
+                await next();
+            }
+        })();
+        await does((what) => new Promise((resolve, reject) => (next = () => ((next = async () => undefined), what().then(resolve, reject)))));
+        isOver = true;
+        await coming;
+        return [...new Set(answers)];
+    };
+
+    it("is found there from then on, and back again, with nobody turned away", async () => {
+        const [one, two] = [await version("one"), await version("two")];
+        const { its, at, said } = await before(one.place);
+        const answers = await allTheWhile(at, async () => {
+            its.places = [two.place];
+            await inTime(async () => expect(await get(at)).toBe("two for shop.com"));
+            await one.stop();
+            await new Promise((resolve) => setTimeout(resolve, 200));
+            const again = await version("one", one.port);
+            its.places = [again.place];
+            await inTime(async () => expect(await get(at)).toBe("one for shop.com"));
+        });
+        expect(answers).toEqual(["one for shop.com", "two for shop.com"]);
+        expect(its.went).toEqual([one, two, one].map(({ place }) => placeSaid(place)));
+        expect(said.slice(1)).toEqual([two, one].map(({ place }) => `Your website listens at ${placeSaid(place)} by now, as nginx has it in its settings. Cantic Maze goes along.`));
+    });
+
+    it("stays where it is until somebody listens at the other place", async () => {
+        const [one, port] = [await version("one"), await free()];
+        const { its, at } = await before(one.place);
+        its.places = [{ ...one.place, port }];
+        await new Promise((resolve) => setTimeout(resolve, 1_500));
+        expect([await get(at), its.went]).toEqual(["one for shop.com", [placeSaid(one.place)]]);
+        await version("two", port);
+        await inTime(async () => expect(await get(at)).toBe("two for shop.com"));
+    });
+
+    it("is looked for much more often once another place is written down, for the old version is ended soon after that", async () => {
+        const [one, two] = [await version("one"), await version("two")];
+        let looks = 0;
+        const its = { places: [one.place] };
+        const { at } = await stands(one.port, { moves: { to: async () => (looks++, its.places), went: () => undefined }, behind: "nginx" });
+        /** How long it takes until it was looked so many times more. */
+        const takes = async (more: number) => {
+            const [began, before] = [performance.now(), looks];
+            await vi.waitFor(() => expect(looks).toBeGreaterThanOrEqual(before + more), { timeout: 10_000, interval: 5 });
+            return performance.now() - began;
+        };
+        expect(await takes(3), "nobody has written anything").toBeGreaterThan(450);
+        // Its web server has not read that yet, and nobody knows when it will.
+        its.places = [one.place, two.place];
+        await takes(1);
+        expect(await takes(12)).toBeLessThan(2_500);
+        expect(await takes(2), "and a little less often the longer that is ago").toBeGreaterThan(450);
+        expect(await get(at)).toBe("one for shop.com");
+        its.places = [two.place];
+        const began = performance.now();
+        await vi.waitFor(async () => expect(await get(at)).toBe("two for shop.com"), { timeout: 5_000, interval: 5 });
+        expect(performance.now() - began).toBeLessThan(900);
+    }, 20_000);
+
+    it("has everybody whom Apache lets in by its new settings, from the very first on: the old version may be ended right then", async () => {
+        const [one, two] = [await version("one"), await version("two")];
+        const { its, at } = await before(one.place, { behind: "Apache" });
+        for (const [from, to, old, next] of [[one, two, "one", "two"], [two, one, "two", "one"], [one, two, "one", "two"]] as const) {
+            its.places = [from.place, to.place];
+            await new Promise((resolve) => setTimeout(resolve, 330));
+            expect(await get(at)).toBe(`${old} for shop.com`);
+            its.places = [to.place];
+            expect(await get(at)).toBe(`${next} for shop.com`);
+        }
+    });
+
+    it("keeps nobody waiting who comes while nobody can say where it is", async () => {
+        const [one, two] = [await version("one"), await version("two")];
+        let says = async () => [one.place, two.place];
+        const { at } = await stands(one.port, { moves: { to: () => says(), went: () => undefined }, behind: "Apache" });
+        await new Promise((resolve) => setTimeout(resolve, 330));
+        says = () => new Promise(() => undefined);
+        const began = performance.now();
+        expect(await get(at)).toBe("one for shop.com");
+        expect(performance.now() - began).toBeLessThan(1_500);
+    });
+
+    it("is at the other place at once where the first is gone, though its web server has not heard of that yet", async () => {
+        const [one, two] = [await version("one"), await version("two")];
+        const { its, at, said } = await before(one.place);
+        its.places = [one.place, two.place];
+        await new Promise((resolve) => setTimeout(resolve, 1_200));
+        expect(await get(at)).toBe("one for shop.com");
+        expect(await allTheWhile(at, async (between) => {
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            // Whoever it was just answering would get nothing more from it, wherever it is by then.
+            await between(() => one.stop());
+            await inTime(() => expect(its.went).toHaveLength(2));
+        })).toEqual(["one for shop.com", "two for shop.com"]);
+        expect(said.join("\n")).not.toContain("any more");
+        // As long as nobody has read the new settings, the first is the right one.
+        await version("one again", one.port);
+        await inTime(async () => expect(await get(at)).toBe("one again for shop.com"));
+    });
+
+    it("is looked for at both places from the start on where nobody knows which is the right one", async () => {
+        const [one, port] = [await version("one"), await free()];
+        const nobody = { ...one.place, port };
+        const { its, at, said } = await before(one.place, { moves: undefined });
+        expect([await get(at), its.went]).toEqual(["one for shop.com", []]);
+        for (const [first, places] of [[one.place, [nobody, one.place]], [nobody, [nobody, one.place]], [nobody, [one.place, nobody]]] as const) {
+            const went: string[] = [];
+            const { at, said } = await stands(first.port, { moves: { to: async () => [...places], went: (place) => void went.push(placeSaid(place)) }, behind: "nginx" });
+            expect([await get(at), went]).toEqual(["one for shop.com", [placeSaid(one.place)]]);
+            expect(said.some((line) => line.startsWith("Your website listens at"))).toBe(first !== one.place);
+        }
+        expect(said.join("\n")).not.toContain("goes along");
+    });
+
+    it("has nobody in front of it while it is nowhere, and is waited for where it should be", async () => {
+        const [one, port] = [await version("one"), await free()];
+        const { its, at, standing } = await before(one.place, { port: await free() });
+        its.places = [{ ...one.place, port }];
+        await one.stop();
+        await get(at).catch(() => "");
+        await inTime(() => expect(standing.address()).toBeNull());
+        // Something else may listen at the old place by now.
+        await version("somebody else", one.port);
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        expect(standing.address()).toBeNull();
+        await version("two", port);
+        await inTime(async () => expect(await get(at)).toBe("two for shop.com"));
+    });
+
+    it("is told by its owner's log where it is waited for", async () => {
+        const [first, second] = [await free(), await free()];
+        const said: string[] = [];
+        const place = (port: number): Place => ({ protocol: "http:", host: "127.0.0.1", port });
+        const standing = standBefore({ place: place(first), moves: { to: async () => [place(second)], went: () => undefined }, port: 0, host: "127.0.0.1", maze: null, say: (line) => said.push(line) });
+        closes.push(() => standing.close());
+        await vi.waitFor(() => expect(said).toEqual([`Your website cannot be reached at http://127.0.0.1:${second}: nobody listens there. Until it can, nobody is let in here either.`]), { timeout: 8_000 });
+    }, 10_000);
+
+    it("hears itself called by the place where it is, where its web server calls it so", async () => {
+        const [one, two] = [await version("one"), await version("two")];
+        const { its, at } = await before(one.place, { called: `127.0.0.1:${one.port}` });
+        const byPlace = `127.0.0.1:${at}`;
+        expect([await get(at, byPlace), await get(at)]).toEqual([`one for 127.0.0.1:${one.port}`, "one for shop.com"]);
+        its.places = [two.place];
+        await inTime(async () => expect(await get(at, byPlace)).toBe(`two for 127.0.0.1:${two.port}`));
+        // A name that its owner has given it stays.
+        const other = await before(one.place, { called: "app.internal" });
+        other.its.places = [two.place];
+        await inTime(async () => expect(await get(other.at, `127.0.0.1:${other.at}`)).toBe("two for app.internal"));
+    });
+
+    it("ends what it has begun where that began", async () => {
+        const parts: (() => void)[] = [];
+        const one = await website((_said, socket) => (socket.write("HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\none"), parts.push(() => socket.end("one"))));
+        const two = await version("two");
+        const place: Place = { protocol: "http:", host: "127.0.0.1", port: one.port };
+        const { its, at } = await before(place);
+        const slow = say(at, `GET / HTTP/1.1\r\nHost: x\r\n${CLOSE}`);
+        await inTime(() => expect(parts).toHaveLength(1));
+        its.places = [two.place];
+        await inTime(() => expect(its.went).toHaveLength(2));
+        expect(await get(at)).toBe("two for shop.com");
+        parts[0]();
+        expect(await slow).toMatch(/oneone$/);
+    });
+
+    it("stays where it is where nobody can say more", async () => {
+        const one = await version("one");
+        const { at } = await stands(one.port, { moves: { to: () => Promise.reject(new Error("no such file")), went: () => undefined } });
+        expect(await allTheWhile(at, () => new Promise((resolve) => setTimeout(resolve, 1_200)))).toEqual(["one for shop.com"]);
+    });
+
+    it("is never this very server: every request would go round for ever", async () => {
+        const one = await version("one");
+        const { its, at, said, standing } = await before(one.place);
+        // Something in between that hands everything on to it.
+        const web = net.createServer((socket) => {
+            const on = net.connect(at, "127.0.0.1");
+            socket.pipe(on).pipe(socket);
+            [socket, on].forEach((end) => end.on("error", () => undefined));
+        });
+        await new Promise<void>((resolve) => web.listen(0, "127.0.0.1", resolve));
+        closes.push(() => new Promise((resolve) => web.close(resolve)));
+        its.places = [{ ...one.place, port: (web.address() as AddressInfo).port }];
+        await inTime(() => expect(standing.address()).toBeNull());
+        expect(said.at(-1)).toContain("leads back to Cantic Maze itself");
+    });
+});
+
+describe("with the website's own web server in front, on a Linux server (server.ts)", () => {
+    const OK = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
+    const folder = () => {
+        const made = fs.mkdtempSync(path.join(os.tmpdir(), "maze-sign-"));
+        closes.push(() => fs.rmSync(made, { recursive: true, force: true }));
+        return made;
+    };
+
+    it("a sign is there for as long as somebody is let in, and goes first", async () => {
+        const sign = path.join(folder(), "here");
+        const site = await website((_said, socket) => socket.end(OK));
+        const { at, standing } = await stands(site.port, { sign });
+        expect(fs.existsSync(sign)).toBe(true);
+        await site.stop();
+        // The first one to come finds out that the website is gone.
+        await say(at, `GET / HTTP/1.1\r\nHost: x\r\n${CLOSE}`).catch(() => "");
+        await inTime(() => expect(fs.existsSync(sign)).toBe(false));
+        await website((_said, socket) => socket.end(OK), site.port);
+        await inTime(() => expect(fs.existsSync(sign)).toBe(true));
+
+        const over = standing.close();
+        expect(fs.existsSync(sign), "from here on nobody is sent here").toBe(false);
+        expect(await say(standing.address()?.port ?? at, `POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n${CLOSE}hi`), "whoever saw it a moment ago is on their way").toContain("ok");
+        await over;
+        await expect(say(at, `GET / HTTP/1.1\r\nHost: x\r\n${CLOSE}`)).rejects.toThrow("ECONNREFUSED");
+    });
+
+    it("whoever comes at the very moment in which it ends is answered, or finds nobody there, and is never thrown out in the middle of what they say", async () => {
+        const site = await website((_said, socket) => socket.end(OK));
+        const { at, standing } = await stands(site.port);
+        let atTheDoor = 0;
+        const form = () =>
+            say(at, `POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n${CLOSE}hi`, undefined, () => atTheDoor++).then(
+                (said) => (said.includes("ok") ? "answered" : `lost with "${said}"`),
+                (error: Error) => (error.message.includes("ECONNREFUSED") ? "sent on" : `lost with ${error.message}`)
+            );
+        const came = Array.from({ length: 60 }, form);
+        // On Linux whoever asks for a connection on the same machine is at the door at once. macOS takes them there later, with much to do by a tenth of a second, and nobody can see them coming.
+        if (process.platform !== "linux") {
+            await vi.waitFor(() => expect(atTheDoor).toBe(60), { timeout: 5_000, interval: 1 });
+        }
+        const over = standing.close();
+        const how = await Promise.all(came);
+        expect(how.filter((one) => one.startsWith("lost"))).toEqual([]);
+        expect(how.filter((one) => one === "answered").length, "they were there before it was closed").toBeGreaterThan(30);
+        await over;
+    });
+
+    it("one that cannot be put up is no reason to let nobody in", async () => {
+        const site = await website((_said, socket) => socket.end(OK));
+        const { at } = await stands(site.port, { sign: path.join(folder(), "no-such-folder", "here") });
+        expect(await say(at, `GET / HTTP/1.1\r\nHost: x\r\n${CLOSE}`)).toContain("ok");
+    });
+
+    it("says a word at an address of its own to whoever put it there, and the website hears nothing of that", async () => {
+        const site = await website((_said, socket) => socket.end(OK));
+        const { at } = await stands(site.port, { here: "a-word" });
+        const said = await say(at, `GET ${hereAt("a-word")} HTTP/1.1\r\nHost: x\r\n${CLOSE}`);
+        expect([said.split("\r\n")[0], /\r\na-word(?:\r\n|$)/.test(said), site.heard]).toEqual(["HTTP/1.1 200 OK", true, []]);
+        // And where it sends the website's visitors, or will by the last word on it.
+        expect(said).toContain(`\r\nx-maze-sends-to: http://127.0.0.1:${site.port}\r\n`);
+        const [socket, moved] = [{ protocol: "http:", host: "localhost", port: 80, socketPath: "/run/a shop.sock" } as const, { protocol: "http:", host: "127.0.0.1", port: site.port } as const];
+        const { at: moving } = await stands(site.port, { here: "a-word", moves: { to: async () => [moved, socket], went: () => undefined } });
+        expect(await say(moving, `GET ${hereAt("a-word")} HTTP/1.1\r\nHost: x\r\n${CLOSE}`)).toContain("\r\nx-maze-sends-to: unix:/run/a%20shop.sock\r\n");
+        await say(at, `GET ${hereAt("another")} HTTP/1.1\r\nHost: x\r\n${CLOSE}`);
+        expect(site.heard).toHaveLength(1);
+        // Without a word there is no such address.
+        const { at: other } = await stands(site.port);
+        await say(other, `GET ${hereAt("")} HTTP/1.1\r\nHost: x\r\n${CLOSE}`);
+        expect(site.heard).toHaveLength(2);
+    });
+
+    it("the website hears the name that it has heard until now, where Apache calls it by the place where it asks", async () => {
+        const site = await website((_said, socket) => socket.end(OK));
+        const { at } = await stands(site.port, { called: "localhost:3000" });
+        for (const name of [`127.0.0.1:${at}`, "shop.example.com", "127.0.0.1:1"]) {
+            await say(at, `GET / HTTP/1.1\r\nHost: ${name}\r\n${CLOSE}`);
+        }
+        expect(site.heard.map((one) => /Host: (.*)\r/.exec(one)?.[1])).toEqual(["localhost:3000", "shop.example.com", "127.0.0.1:1"]);
     });
 });
 

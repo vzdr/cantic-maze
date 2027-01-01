@@ -573,6 +573,16 @@ describe("what the plugin never does", () => {
             expect(await plugin.handle(visit("/pricing"), site.context)).toBeNull();
         }
     });
+
+    it.each([["off", "off"], [" OFF ", "off"], ["false", "off"], [0, "off"], ["Watch", "watch"], ["observe", "watch"], ["on", "locks"], ["Lock", "locks"], [1, "locks"], ["", "locks"]])("takes %j in the website's code as it takes that in the setting", async (word, means) => {
+        const { maze, plugin, warn } = start(pack(), { hunt: word as never });
+        const site = website(PAGES);
+        expect((await plugin.handle(visit(TRICK), site.context)) === null).toBe(means !== "locks");
+        expect((await plugin.handle(visit("/pricing"), site.context)) === null).toBe(means !== "locks");
+        // The private page goes by what the plugin says of it.
+        expect(maze.calls[0].set).toBe(means === "locks" ? null : means);
+        expect(warn.mock.calls.flat()).toEqual(word === "observe" ? ['Cantic Maze only watches, and locks out nobody: hunt is set to "observe", which it does not know. Set it to on, watch or off.'] : []);
+    });
 });
 
 describe("somebody whom nothing but an old list of the service's holds", () => {

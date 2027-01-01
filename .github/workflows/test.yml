@@ -20,7 +20,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      - run: npm test -- --testTimeout=60000
+      # On Node 20 the usual report breaks off before it says what went wrong.
+      - run: npm test -- --testTimeout=60000 ${{ matrix.node == 20 && '--reporter=tap-flat' || '' }}
       - run: npm run build
   php:
     runs-on: ubuntu-latest
@@ -41,6 +42,11 @@ jobs:
       - run: docker run --rm -v "$PWD/php":/p php:${{ matrix.php }}-cli php /p/test/run.php
       - run: docker run --rm -v "$PWD/php":/p php:${{ matrix.php }}-cli php /p/test/http.php
       - run: docker run --rm -v "$PWD/php":/p php:${{ matrix.php }}-cli php /p/test/hosts.php
+      - run: docker run --rm -v "$PWD/php":/p php:${{ matrix.php }}-cli php /p/test/setup.php
+      - run: docker run --rm -v "$PWD/php":/p php:${{ matrix.php }}-cli php /p/test/setup-file.php
+      - run: docker run --rm -v "$PWD/php":/p php:${{ matrix.php }}-cli php /p/test/staff.php
+      - run: docker run --rm -v "$PWD/php":/p php:${{ matrix.php }}-cli php /p/test/handover.php
+      - run: docker run --rm -v "$PWD/php":/p php:${{ matrix.php }}-cli php /p/test/failing.php
   servers:
     runs-on: ubuntu-latest
     env:

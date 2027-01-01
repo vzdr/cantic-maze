@@ -7,7 +7,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { mazeNode } from "../src/node.js";
-import { createStreet, isInTheStreet } from "../src/street.js";
+import { createCount, createStreet, isInTheStreet } from "../src/street.js";
 
 const HUNTER = "203.0.113.9";
 const PERSON = { "user-agent": "Mozilla/5.0 (Macintosh) Chrome/143", "sec-fetch-site": "none", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document", "accept-language": "en" };
@@ -57,6 +57,99 @@ describe("whose request it is, by how people come", () => {
     });
 
     it.each([[0, true], ["0", true], [" 0 ", true], [false, true], ["false", true], [undefined, false], ["", false], [1, false], ["1", false], [true, false]])("its owner says that nothing stands in front with %j: %s", (setting, is) => expect(isInTheStreet(setting)).toBe(is));
+});
+
+describe("whose request it is, by how many servers its owner counted", () => {
+    const BALANCER = "192.0.2.10";
+    const nobody = (clientIp: string) => ({ clientIp, vouched: false });
+    const is = (clientIp: string) => ({ clientIp, vouched: true });
+    /** What a program sends, and what a person's browser sends, with what the servers on the way wrote down. */
+    const program = (...forwarded: string[]) => headers({ "x-forwarded-for": forwarded.join(", ") });
+    const person = (...forwarded: string[]) => headers({ ...PERSON, "x-forwarded-for": forwarded.join(", ") });
+
+    it("is theirs from the very first request on, where there are as many as were counted", () => {
+        const whose = createCount();
+        expect(whose(1, program(HUNTER))).toEqual(is(HUNTER));
+        expect(whose(2, program(HUNTER, BALANCER))).toEqual(is(HUNTER));
+        expect(whose(1, program(`${HUNTER}:4711`))).toEqual(is(HUNTER));
+    });
+
+    it("is nobody's where the load balancer writes down itself as well, and nobody counted that: one attacker would have everybody locked out", () => {
+        const whose = createCount();
+        expect(whose(1, program(HUNTER, BALANCER))).toEqual(nobody(BALANCER));
+        for (const one of from(30)) {
+            expect(whose(1, person(one, BALANCER))).toEqual(nobody(BALANCER));
+        }
+        // Nor does anybody change that who writes the load balancer's address into their own request, or asks the website past it.
+        expect(whose(1, person(BALANCER, HUNTER, BALANCER))).toEqual(nobody(BALANCER));
+        whose(1, person("198.18.0.1"));
+        whose(1, person("198.18.0.2"));
+        expect(whose(1, program(HUNTER, BALANCER))).toEqual(nobody(BALANCER));
+        // Counted as it is, each of them is somebody.
+        expect(whose(2, person(HUNTER, BALANCER))).toEqual(is(HUNTER));
+    });
+
+    it("is nobody's behind a network with many servers that nobody counted, also where a few come past it", () => {
+        const whose = createCount();
+        from(40).forEach((one, number) => whose(1, person(one, `192.0.2.${number % 20}`)));
+        from(5).forEach((one) => whose(1, person(one)));
+        expect(whose(1, program(HUNTER, "192.0.2.1"))).toEqual(nobody("192.0.2.1"));
+    });
+
+    it("is nobody's where the web server keeps to itself that it was reached by another one, and only Via says so", () => {
+        const whose = createCount();
+        const by = (via: string, sent: Record<string, string> = {}) => headers({ ...sent, "x-forwarded-for": BALANCER, via });
+        expect(whose(1, by("1.1 a1b2.cdn.test (CDN), 1.1 Caddy", PERSON))).toEqual(nobody(BALANCER));
+        expect(whose(1, by("1.1 Caddy"))).toEqual(is(BALANCER));
+    });
+
+    it("is theirs where the web server was told of those before it, and writes the visitor down once more", () => {
+        const whose = createCount();
+        expect(whose(1, program(HUNTER, HUNTER))).toEqual(is(HUNTER));
+        expect(whose(1, program(HUNTER, "192.0.2.77", HUNTER))).toEqual(is(HUNTER));
+        expect(whose(1, program("2001:db8:1:2::1", "2001:db8:1:2::9"))).toEqual(is("2001:db8:1:2::9"));
+    });
+
+    it("is theirs whatever they write into their own request, once people come as it was counted", () => {
+        const whose = createCount();
+        expect(whose(1, program("1.1.1.1", HUNTER))).toEqual(nobody(HUNTER));
+        from(3).forEach((one) => whose(1, person(one)));
+        for (const wrote of [["1.1.1.1"], ["127.0.0.1"], ["1.1.1.1", "8.8.8.8", "9.9.9.9"]]) {
+            expect(whose(1, program(...wrote, HUNTER)), wrote.join()).toEqual(is(HUNTER));
+        }
+        expect(whose(1, headers({ "x-forwarded-for": HUNTER, via: "1.1 a, 1.1 b, 1.1 c" }))).toEqual(is(HUNTER));
+        // However much somebody writes, they come from one network.
+        for (let number = 0; number < 300; number++) {
+            whose(1, person(`1.1.${number % 200}.${number % 7}`, HUNTER));
+        }
+        expect(whose(1, program("1.1.1.1", HUNTER))).toEqual(is(HUNTER));
+    });
+
+    it("counts who is signed in, where nobody comes with a browser, and not what only asks whether the website is well", () => {
+        const whose = createCount();
+        from(9).forEach((one) => whose(1, headers({ "x-forwarded-for": one, "user-agent": "GoogleHC/1.0" })));
+        expect(whose(1, program("1.1.1.1", HUNTER))).toEqual(nobody(HUNTER));
+        from(3).forEach((one) => whose(1, headers({ "x-forwarded-for": one, authorization: "Bearer of-a-phone" })));
+        expect(whose(1, program("1.1.1.1", HUNTER))).toEqual(is(HUNTER));
+    });
+
+    it("leaves it to Cloudflare to say who came through it, however many servers there are", () => {
+        const whose = createCount();
+        const edge = "104.16.1.1";
+        expect(whose(1, headers({ "x-forwarded-for": `${HUNTER}, ${edge}`, "cf-connecting-ip": HUNTER }))).toEqual(is(HUNTER));
+        expect(whose(1, headers({ "x-forwarded-for": `${HUNTER}, ${edge}` })).vouched).toBe(false);
+    });
+
+    it("goes by a day and no longer, and where more were counted than there are it is nobody's", () => {
+        const clock = { at: 1_800_000_000_000 };
+        const whose = createCount(() => clock.at);
+        from(3).forEach((one) => whose(1, person(one)));
+        expect(whose(1, program("1.1.1.1", HUNTER)).vouched).toBe(true);
+        clock.at += 25 * 60 * 60_000;
+        expect(whose(1, program("1.1.1.1", HUNTER)).vouched).toBe(false);
+        expect(whose(2, program(HUNTER))).toEqual(nobody(""));
+        expect(whose(1, headers())).toEqual(nobody(""));
+    });
 });
 
 describe("a server in Node that guards by itself", () => {

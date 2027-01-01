@@ -14,7 +14,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type { mazeNode, NodeMazeOptions } from "./node.js";
 import { numberHere } from "./shelf.js";
-import { inProgram, isSeen, withoutKey } from "./small.js";
+import { inProgram, isSeen, orElse, sayInLog, withoutKey } from "./small.js";
 
 type Decides = ReturnType<typeof mazeNode>;
 
@@ -24,7 +24,7 @@ const HANDS_OUT = new Set<string | symbol>(["request", "checkContinue", "checkEx
 const program = inProgram();
 /** One for each server: two of them in a program need not have the same addresses. */
 const decides = new WeakMap<object, Decides>();
-const sayWithoutKey = withoutKey((said) => console.warn(said));
+const sayWithoutKey = withoutKey();
 let isNextSaid = false;
 let part: Promise<typeof mazeNode | null> | undefined;
 
@@ -32,7 +32,7 @@ const load = () =>
     (part ??= import("./node.js").then(
         (loaded) => loaded.mazeNode,
         (error: unknown) => {
-            console.warn(`Cantic Maze cannot be loaded, and this website runs without it: ${String(error)}`);
+            sayInLog(`Cantic Maze cannot be loaded, and this website runs without it: ${String(error)}`);
             return null;
         },
     ));
@@ -49,23 +49,25 @@ function isNext(): boolean {
     const is = process.env.NEXT_RUNTIME !== undefined || "_traceGlobals" in globalThis;
     if (is && !isNextSaid) {
         isNextSaid = true;
-        console.warn(`Cantic Maze does nothing here: this website runs on Next.js, and there its place is the proxy file. This puts it there: npx @cantic/maze@latest yourwebsite.com`);
+        sayInLog(`Cantic Maze does nothing here: this website runs on Next.js, and there its place is the proxy file. This puts it there: npx @cantic/maze@latest yourwebsite.com`);
     }
     return is;
 }
 
-/** Has the plugin look at a request before anybody else does. goOn hands it out, as if nothing had been in between. */
-function askFirst(server: http.Server, req: IncomingMessage, res: ServerResponse, goOn: () => boolean): boolean {
+/** Whether the plugin is to look at a request here. */
+function isToBeAsked(req: IncomingMessage): boolean {
     if (isSeen(req)) {
-        return goOn();
+        return false;
     }
     if (!isOurs()) {
         sayWithoutKey();
-        return goOn();
+        return false;
     }
-    if (isNext()) {
-        return goOn();
-    }
+    return !isNext();
+}
+
+/** Has the plugin look at a request before anybody else does. goOn hands it out, as if nothing had been in between. */
+function askFirst(server: http.Server, req: IncomingMessage, res: ServerResponse, goOn: () => boolean): boolean {
     let isOn = false;
     const next = () => {
         if (!isOn) {
@@ -95,11 +97,12 @@ function standBefore(kind: http.Server) {
     const above = Object.getPrototypeOf(kind) as http.Server;
     const emit = function (this: http.Server, name: string | symbol, ...said: unknown[]): boolean {
         const goOn = () => Reflect.apply(theirs ?? above.emit, this, [name, ...said]) as boolean;
-        if (name === "listening" && isOurs()) {
+        if (name === "listening" && orElse(isOurs, false)) {
             // The key may only have come with the website's own settings.
             void load();
         }
-        return HANDS_OUT.has(name) && this.listenerCount(name) > 0 ? askFirst(this, said[0] as IncomingMessage, said[1] as ServerResponse, goOn) : goOn();
+        const [req, res] = said as [IncomingMessage, ServerResponse];
+        return HANDS_OUT.has(name) && this.listenerCount(name) > 0 && orElse(() => isToBeAsked(req), false) ? askFirst(this, req, res, goOn) : goOn();
     };
     Object.defineProperty(kind, "emit", { value: emit, writable: true, configurable: true });
 }
@@ -115,7 +118,7 @@ async function start() {
 if (!program.isStarted) {
     program.isStarted = true;
     start().catch(() => undefined);
-    if (isOurs()) {
+    if (orElse(isOurs, false)) {
         void load();
     }
 }

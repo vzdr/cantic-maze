@@ -1,0 +1,5 @@
+# Nobody has any business in here but PHP itself.
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteRule .* - [R=404,L]
+</IfModule>

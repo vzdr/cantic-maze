@@ -11,24 +11,62 @@
 // instead of editing. With --dry-run it shows every change and makes none, and "remove" takes them back.
 
 import { spawn, spawnSync, type SpawnSyncOptionsWithStringEncoding } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 
-import { type Changes, changesIn } from "./changes.js";
+import { type Changes, changesIn, difference } from "./changes.js";
 import { codeOf, inStyle, sameCode } from "./code.js";
+import { putsBack, putsItBack, withAgain, writesFirstPage } from "./composer.js";
 import { DEFAULT_ENDPOINT, VERSION } from "./core.js";
 import { IMAGE, isIn, takenOut } from "./dockerfile.js";
 import { asWritten, exists, findUp, type Git, inBytes, inRepository, packageOf, read, websitesIn } from "./folders.js";
-import { alsoAt, type Other, otherIn, stepsFor } from "./other.js";
+import { forget, inShort, isKeptDamaged, keep, type Kept, kept, keptFile, manyHere, markOf, numberOf, serviceFor, serviceOf, whyShut } from "./kept.js";
+import { alsoAt, isInAnotherLanguage, isRunElsewhere, type Other, otherIn, stepsFor } from "./other.js";
 import { asItWas, withNumber, withoutNumber } from "./manifest.js";
-import { codeFiles, detect, fileOfTool, hasTunnels, hostsNaming, inCode, installedVersion, isTooOldForParts, keepsParts, layoutsOf, NEXT_CONFIGS, type Project, RUN, RunsOnPhp, styleHere, toolsIn, uploadsIn } from "./project.js";
+import { codeFiles, detect, fileOfTool, hasTunnels, hostsNaming, inCode, installedVersion, isTooOldForParts, keepsParts, layoutsOf, HoldsWebsites, NEXT_CONFIGS, NoWayIn, type Project, RUN, RunsOnPhp, styleHere, toolsIn, uploadsIn, websitesBelow } from "./project.js";
+import {
+    copiesAt,
+    everyPlace,
+    filesNaming,
+    hearsOfMissing,
+    installsWithoutLine,
+    isSealed,
+    keptLoadedBy,
+    leftOutOf,
+    LINE_BY_HAND,
+    linesForMissing,
+    linkedTo,
+    MADE,
+    namedIn,
+    notFoundFile,
+    pageForMissing,
+    type Php,
+    phpIn,
+    PLACE_BY_HAND,
+    pluginFrom,
+    pluginsIn,
+    putFolder,
+    saidOfMissing,
+    setUpAbove,
+    SHUT,
+    siteKeyFile,
+    theLineIn,
+    withLine,
+    withoutOurs,
+    withoutTheirs,
+} from "./php.js";
 import { FIRST, NEEDS_THE_PACKAGE, pluginAnew, pluginFirst, pluginGone, scriptsOf } from "./scripts.js";
 import { ALONE, aloneWith, isKey, isNumber, isOff, keysInLines, keysOfMany, MOST_AT_ONE_WORKER, withWord, wordIn } from "./keys.js";
+import { type Machine, textOn } from "./machine.js";
+import { answers } from "./look.js";
+import { placeSaid } from "./place.js";
+import { COMMAND, fileFor, findOn, type Found, isInFront, isInItself, isWordPressAt, leaveNothing, lookFirst, movedSince, portFor, PROGRAM, putInFront, settingsOn, type Standing, standAside, standingOn, takeOut, unitFor, whyGone, whyNotHere } from "./server.js";
 import { unquoted } from "./small.js";
+import { isNot, type Moved, type Not } from "./webserver.js";
 import {
     AROUND_THE_APP,
     besides,
@@ -95,6 +133,14 @@ export interface Surroundings {
     wait: (ms: number) => Promise<void>;
     /** Stays until the person ends the program, and hands over what they type at each Enter. */
     stay: (onEnter: (typed: string) => void) => Promise<void>;
+    /** What the plugin for PHP is signed with, where that is not our own key: in a test. */
+    signedWith?: string;
+    /** The Linux server that this runs on. Left out on any other computer. */
+    machine?: Machine;
+    /** The key that came beside the words of the line for that server (MAZE_KEY), where not everybody on it can read it. */
+    keyBeside?: string;
+    /** Where somebody ends up who asks for an address, for all that were asked for so far (endsUp). */
+    known?: Map<string, Promise<URL | null>>;
 }
 
 export interface Options {
@@ -117,6 +163,8 @@ export interface Options {
     dockerfile: string;
     /** Whether the plugin is to guard by itself: nobody is signed up, and nothing is ever asked of the maze service (keys.ts). */
     isAlone: boolean;
+    /** Whether it is about the server that this runs on, and not about a folder (server.ts). */
+    isServer: boolean;
 }
 
 interface Enrollment {
@@ -147,6 +195,8 @@ interface Check {
     site?: string;
     connected: boolean;
     finding?: string;
+    /** The address that the website sends its visitors on to, where that is another one of its own than it was signed up with. */
+    sentTo?: string;
     entrances: number;
     building: boolean;
     mode: string;
@@ -163,7 +213,7 @@ const MOST_AT_ONCE = 50;
 const AN_ADDRESS = /^(?:https?:\/\/)?(?:localhost|\[[0-9a-f:.]+\]|[^\s/:?#.]+(?:\.[^\s/:?#.]+)+\.?)(?::\d{1,5})?(?:[/?#]\S*)?$/i;
 
 export function parse(argv: string[]): Options {
-    const options: Options = { command: "init", site: "", others: [], key: "", endpoint: "", dir: "", package: "", install: true, wait: false, dryRun: false, inFront: false, dockerfile: "", isAlone: false };
+    const options: Options = { command: "init", site: "", others: [], key: "", endpoint: "", dir: "", package: "", install: true, wait: false, dryRun: false, inFront: false, dockerfile: "", isAlone: false, isServer: false };
     const rest: string[] = [];
     for (let index = 0; index < argv.length; index++) {
         const arg = argv[index];
@@ -202,6 +252,10 @@ export function parse(argv: string[]): Options {
             rest.push(arg);
         }
     }
+    if (rest[0] === "server") {
+        options.isServer = true;
+        rest.shift();
+    }
     if (options.command === "init" && ["init", "update", "remove", "check", "open", "demo", "help"].includes(rest[0])) {
         options.command = rest.shift() as Options["command"];
     }
@@ -213,7 +267,7 @@ export function parse(argv: string[]): Options {
         }
     }
     options.site = rest[0] ?? "";
-    const most = options.command === "demo" || options.isAlone ? 0 : options.command === "init" && options.key === "" ? MOST_AT_ONCE : 1;
+    const most = options.command === "demo" || (options.isAlone && !options.isServer) ? 0 : options.command === "init" && options.key === "" ? MOST_AT_ONCE : 1;
     if (rest.length > most) {
         throw new Error(most === MOST_AT_ONCE ? `that is more than ${MOST_AT_ONCE} websites at once` : `unexpected "${rest[most]}"`);
     }
@@ -391,87 +445,6 @@ function findKey(dir: string, project: Project, around: Surroundings): Saved {
     return { key: here?.siteKey ?? "", endpoint: "", number };
 }
 
-/** What a website goes by where anybody may read it (keys.ts, where this is worked out as every platform can). */
-const numberOf = (key: string): string => `cs_${createHash("sha256").update(`cantic-maze-site:${key}`).digest("hex").slice(0, 32)}`;
-
-// ---- The private pages of the websites that were signed up on this computer.
-//
-// A page has no account: its link is all there is, and it used to scroll away with the rest of
-// what the installer says. So it is kept, where only this person can read it, and never in the
-// website's folder: that is copied to servers and into repositories.
-
-interface Kept {
-    site: string;
-    ownerUrl: string;
-    /** What the website's key is told by. */
-    key: string;
-    /** The key itself. A website gets it by itself once it is live, and nothing of it is in the website's folder: here it is for asking how the website is. */
-    siteKey?: string;
-    /** The folder that it was signed up from. Until its number is in the code there nothing else says which website that is: the package manager may stop everything. */
-    folder?: string;
-    /** Whether its owner was told what to do, and nothing in that folder says that it was done. */
-    isByHand?: boolean;
-    /** Whether the Worker in that folder stands in front of other websites as well. */
-    isOneOfMany?: boolean;
-    /** The maze service that it is signed up at, where that is not ours. */
-    endpoint?: string;
-}
-
-const markOf = (key: string): string => createHash("sha256").update(`cantic-decoy-kept:${key}`).digest("hex").slice(0, 16);
-const keptFile = (around: Surroundings): string => path.join(around.home, "websites.json");
-/** Where they were kept up to version 0.10.0, when the plugin had another name. */
-const keptBefore = (around: Surroundings): string => path.join(path.dirname(around.home), "cantic-decoy", "websites.json");
-
-function kept(around: Surroundings): Kept[] {
-    if (around.home === "") {
-        return [];
-    }
-    const now = keptIn(keptFile(around));
-    return [...now, ...keptIn(keptBefore(around)).filter((one) => !now.some(({ key }) => key === one.key))];
-}
-
-function keptIn(file: string): Kept[] {
-    try {
-        const list: unknown = JSON.parse(read(file) ?? "[]");
-        return Array.isArray(list) ? list.filter((one): one is Kept => typeof one?.site === "string" && typeof one?.key === "string" && /^(?:https?:\/\/[^\s"'<>]+)?$/.test(one?.ownerUrl)) : [];
-    } catch {
-        return [];
-    }
-}
-
-/** Keeps a website's private page. It returns whether that worked: nothing depends on it. */
-function keep(around: Surroundings, one: Kept): boolean {
-    if (around.home === "") {
-        return false;
-    }
-    try {
-        fs.mkdirSync(around.home, { recursive: true, mode: 0o700 });
-        fs.writeFileSync(keptFile(around), `${JSON.stringify([one, ...kept(around).filter((other) => other.key !== one.key)], null, 2)}\n`, { mode: 0o600 });
-        return true;
-    } catch {
-        return false;
-    }
-}
-
-/** Keeps a website's private page no longer: it is there no more. */
-function forget(around: Surroundings, gone: Kept) {
-    try {
-        fs.writeFileSync(keptFile(around), `${JSON.stringify(kept(around).filter(({ key }) => key !== gone.key), null, 2)}\n`, { mode: 0o600 });
-    } catch {
-        // Then it is in the list still, and leads nowhere.
-    }
-}
-
-/** The websites that were signed up for one Worker together (initMany), as they were given. */
-const manyHere = (around: Surroundings, dir: string): Kept[] =>
-    kept(around)
-        .filter(({ folder, isOneOfMany, siteKey }) => folder === dir && isOneOfMany === true && siteKey !== undefined)
-        .reverse();
-/** The maze service that a website was signed up at. An older version did not write that down, but its private page is there. */
-const serviceOf = ({ endpoint, ownerUrl }: Kept): string => endpoint ?? (URL.canParse(ownerUrl) ? new URL(ownerUrl).origin : DEFAULT_ENDPOINT);
-/** A website's address without what everybody leaves out. */
-const inShort = (site: string): string => site.replace(/^https?:\/\//, "").replace(/\/+$/, "");
-
 /** Opens the private pages of all of them. From then on that browser shows them in one list. */
 function openAll(around: Surroundings, many: Kept[]): number {
     around.out(`Opening the private pages of ${many.length} websites. Keep these links to yourself:\n${listed(many)}\nFrom now on "All websites" on each of these pages shows all of them.`);
@@ -490,6 +463,9 @@ function openPage(options: Options, around: Surroundings, key: string): number {
     const plain = (one: Kept) => one.site.replace(/^https?:\/\//, "");
     const found = asked !== "" ? all.filter((one) => plain(one) === asked) : key !== "" ? all.filter((one) => one.key === markOf(key)) : all;
     if (found.length === 0) {
+        if (isKeptDamaged(around)) {
+            around.out(`What this computer has kept of your websites is damaged, and cannot be read: ${keptFile(around)}`);
+        }
         around.out(
             `The private page of ${asked === "" ? "this website" : asked} was not made on this computer.\nOpen ${DEFAULT_ENDPOINT} and press "Open my page with a passkey", or look for the link you sent yourself.\nIf both are gone, take ${KEY_NAME} out of the website's settings file and set it up again: it gets a new page.`,
         );
@@ -553,6 +529,9 @@ function sayConnected(around: Surroundings, result: Check, how: string): boolean
 /** When a robots.txt without the ways in is looked at once more. A website that was only just started may not have been told of them yet. */
 const LOOKS_AGAIN_AFTER_MS = [2_000, 4_000, 8_000];
 
+/** What there is to say of a website that is not connected. */
+const notYet = ({ finding = "", sentTo = "" }: Check): string => `Not connected yet. ${finding}${sentTo === "" ? "" : " On your private page that takes one press, and nothing has to be installed again."}`.trim();
+
 async function check(options: Options, around: Surroundings, endpoint: string, key: string, how: string): Promise<boolean> {
     const deadline = Date.now() + 10 * 60_000;
     const later = [...LOOKS_AGAIN_AFTER_MS];
@@ -574,7 +553,7 @@ async function check(options: Options, around: Surroundings, endpoint: string, k
             return sayConnected(around, result, how);
         }
         if (!options.wait || Date.now() > deadline) {
-            around.out(`Not connected yet. ${result.finding ?? ""}`.trim());
+            around.out(notYet(result));
             return false;
         }
         await around.wait(5000);
@@ -621,7 +600,7 @@ async function checkByKeys(options: Options, around: Surroundings, how: string):
         if (isKey(key)) {
             isAllFine = (await checkAll(options, around, [{ name, endpoint, key }], how)) && isAllFine;
         } else if (isOff(key) || aloneWith(key) !== null) {
-            around.out(`\n${name}\n${isOff(key) ? "It is switched off there." : GUARDS_BY_ITSELF}`);
+            around.out(`\n${name}\n${isOff(key) ? "It is switched off there." : GUARDS_BY_ITSELF + IN_ITS_LOG}`);
         } else {
             around.out(`\n${name}\nThere is no whole key for it in this line, so the plugin does nothing there. A key begins with cd_.`);
             isAllFine = false;
@@ -682,7 +661,22 @@ async function carryOut(argv: string[], around: Surroundings, end: AtTheEnd): Pr
             return 1;
         }
     }
-    const dir = path.resolve(around.cwd, options.dir || ".");
+    if (options.isServer) {
+        const isForKey = ["init", "update"].includes(options.command) && !options.isAlone;
+        return onServer({ ...options, key: options.key || (isForKey ? (around.keyBeside ?? "") : "") }, around, end);
+    }
+    const why = await whyNotThisKey(options, around);
+    if (why !== "") {
+        around.out(`Stopped: ${why}.`);
+        return 1;
+    }
+    // Without them a website that is set up already would be signed up once more, with another key. Whoever takes the plugin out needs none.
+    const shut = options.command === "remove" || options.isAlone || options.key !== "" ? "" : whyShut(around);
+    if (shut !== "") {
+        around.out(`Stopped: ${shut}`);
+        return 1;
+    }
+    const dir = itsFolder(path.resolve(around.cwd, options.dir || "."), options, around);
     if (options.command === "open") {
         // From anywhere: the folder only says which website is meant.
         let key = options.key;
@@ -693,7 +687,8 @@ async function carryOut(argv: string[], around: Surroundings, end: AtTheEnd): Pr
         try {
             key ||= findKey(dir, detect(dir), around).key;
         } catch {
-            // No website's folder.
+            // The website in it is in another language, or nothing of it is there.
+            key ||= mineIn(around, dir, "")?.siteKey ?? "";
         }
         return openPage(options, around, key);
     }
@@ -702,11 +697,15 @@ async function carryOut(argv: string[], around: Surroundings, end: AtTheEnd): Pr
             return (await checkByKeys(options, around, howToGuard(dir, null))) ? 0 : 2;
         }
         const found = whatIsIn(dir, options);
-        if (options.others.length > 0 && (isOther(found) || !isWorker(found, dir))) {
+        if (options.others.length > 0 && (isOther(found) || isPhp(found) || !isWorker(found, dir))) {
             throw new Error("Several addresses at once are for one Cloudflare Worker that stands in front of all those websites, and there is none in this folder. Set up one website at a time.");
         }
         if (isOther(found)) {
-            return await (options.command === "check" ? checkOther(options, around, dir, found) : options.command === "remove" ? removeOther(options, around, dir, found) : initOther(options, around, dir, found, end));
+            const number = () => naming(dir, found).map((name) => wordIn(read(path.join(dir, name)) ?? "")).find((one) => one !== "") ?? "";
+            return await (options.command === "check" ? checkByNumber(options, around, dir, number()) : options.command === "remove" ? removeOther(options, around, dir, found) : initOther(options, around, dir, found, end));
+        }
+        if (isPhp(found)) {
+            return await (options.command === "check" ? checkPhp(options, around, dir, found) : options.command === "remove" ? removePhp(options, around, dir, found) : initPhp(options, around, dir, found, end));
         }
         let project = found;
         if (options.command !== "check" && hasOldName(dir, project)) {
@@ -725,7 +724,7 @@ async function carryOut(argv: string[], around: Surroundings, end: AtTheEnd): Pr
             const saved = findKey(dir, project, around);
             const { key } = saved;
             if (saved.number === ALONE && key === "") {
-                around.out(GUARDS_BY_ITSELF);
+                around.out(GUARDS_BY_ITSELF + IN_ITS_LOG);
                 return 0;
             }
             if (saved.number === ALONE) {
@@ -756,9 +755,41 @@ async function carryOut(argv: string[], around: Surroundings, end: AtTheEnd): Pr
         const isToGoOn = options.site === "" && options.key === "" && findKey(dir, project, around).number === ALONE;
         return options.isAlone || isToGoOn ? await initAlone(options, around, dir, project, end) : await init(options, around, dir, project, end.helps);
     } catch (error) {
+        try {
+            const code = error instanceof NoWayIn ? await byPage(options, around, dir, error, end.helps) : null;
+            if (code !== null) {
+                return code;
+            }
+        } catch (other) {
+            around.out(`Stopped: ${(other as Error).message}`);
+            return 1;
+        }
         around.out(error instanceof RunsOnPhp ? error.how((options.endpoint || DEFAULT_ENDPOINT).replace(/\/+$/, ""), options.key) : `Stopped: ${(error as Error).message}`);
         return 1;
     }
+}
+
+/** The folder of the website that is meant. One that only holds several packages is none itself: where there is a single website among them, in whatever language, it is that one. */
+function itsFolder(dir: string, options: Options, around: Surroundings): string {
+    if (options.key !== "" && options.command !== "init") {
+        return dir; // The key says which website is meant.
+    }
+    const above = options.inFront ? null : setUpAbove(dir);
+    if (above !== null) {
+        around.out(`This website was set up in the folder above, ${path.basename(above)}/, so this goes on there.`);
+        return above;
+    }
+    try {
+        whatIsIn(dir, options);
+    } catch (error) {
+        const only = error instanceof HoldsWebsites ? error.only : null;
+        const beside = only === null ? [] : [...new Set([dir, path.dirname(path.join(dir, only))])].flatMap((at) => fs.readdirSync(at, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => path.join(at, entry.name)));
+        if (only !== null && !beside.some(isInAnotherLanguage)) {
+            around.out(`Your website is in ${only}/.`);
+            return path.join(dir, only);
+        }
+    }
+    return dir;
 }
 
 /** What stands in the place of a key where nobody was signed up: nothing is sent anywhere while changes are only shown. */
@@ -875,25 +906,47 @@ const isWorker = ({ kind }: Project, dir: string): boolean => {
     return kind === "unknown" && forAWorker({ ...dependencies, ...devDependencies }) !== null;
 };
 
+/** Where somebody ends up who asks for an address, or null where nothing answers. Each is asked for once: where nothing comes back, they wait for that no more than once either. */
+function endsUp(around: Surroundings, address: string, patience: number): Promise<URL | null> {
+    around.known ??= new Map();
+    const known = around.known.get(address);
+    if (known !== undefined) {
+        return known;
+    }
+    const asked = (async () => {
+        try {
+            const answer = await around.fetch(new URL(address), { redirect: "follow", signal: AbortSignal.timeout(patience) });
+            void answer.body?.cancel().catch(() => undefined);
+            return new URL(answer.url);
+        } catch {
+            // It may not be up yet.
+            return null;
+        }
+    })();
+    around.known.set(address, asked);
+    return asked;
+}
+
 /**
- * The address that a website is really at. Many a one sends its visitors on from shop.com to www.shop.com, or the other way round, and it is by the one it sends them to that it
- * has to be signed up. Any other address is left as it was given: only its owner knows what is meant.
+ * The address that a website is really at. Many a one sends its visitors on from shop.com to www.shop.com, or the other way round, or from "http" to "https", and it is by the one it
+ * sends them to that it has to be signed up. Any other address is left as it was given: only its owner knows what is meant.
  */
 async function whereItIs(typed: string, { around, tell }: Pick<Work, "around" | "tell">): Promise<string> {
     const plain = (host: string) => host.replace(/^www\./, "");
-    try {
-        const asked = new URL(/^https?:\/\//i.test(typed) ? typed : `https://${typed}`);
-        const answer = await around.fetch(asked, { redirect: "follow", signal: AbortSignal.timeout(8_000) });
-        void answer.body?.cancel().catch(() => undefined);
-        const at = new URL(answer.url);
-        if (at.host !== asked.host && plain(at.host) === plain(asked.host) && at.protocol === "https:") {
-            tell(`${asked.host} sends its visitors on to ${at.host}, so that is your website's address.`);
-            return at.origin;
-        }
-    } catch {
-        // It may not be up yet.
+    const isSaid = /^https?:\/\//i.test(typed);
+    const asked = isSaid ? typed : `https://${typed}`;
+    const usual = await endsUp(around, asked, 8_000);
+    // Where nobody has said that it has HTTPS, it may have none yet, or only under its name with "www." in front.
+    const bare = usual === null && !isSaid ? await endsUp(around, `http://${typed}`, 5_000) : null;
+    const at = usual ?? bare;
+    const { host, origin } = at === null ? { host: "", origin: "" } : new URL(asked);
+    if (at === null || plain(at.host) !== plain(host) || at.origin === origin || (at.protocol !== "https:" && bare === null)) {
+        return typed;
     }
-    return typed;
+    if (at.host !== host) {
+        tell(`${host} sends its visitors on to ${at.host}, so that is your website's address.`);
+    }
+    return at.origin;
 }
 
 /** Signs a website up. Its private page is kept on this computer before anything else is done: the link is only told once, and whatever stops this from here on, it is not lost. */
@@ -995,7 +1048,7 @@ function sayPageOf(around: Surroundings, { ownerUrl, isKept, key, run }: { owner
  * What a folder holds. A website in another language may have a package.json as well, for its styles and scripts. By what it is built with it is known all the same, unless
  * that file names what makes websites too.
  */
-function whatIsIn(dir: string, { inFront, command, dockerfile }: Options): Project | Other {
+function whatIsIn(dir: string, { inFront, command, dockerfile }: Options): Project | Other | Php {
     const other = otherIn(dir, inFront, dockerfile);
     const { dependencies = {}, devDependencies = {} } = packageOf(dir) ?? {};
     const isInNode = [PACKAGE, OLD_PACKAGE, "next", "express", "fastify", "koa", "hono", "@nestjs/core", "nuxt", "@remix-run/node"].some((name) => name in dependencies || name in devDependencies);
@@ -1010,18 +1063,27 @@ function whatIsIn(dir: string, { inFront, command, dockerfile }: Options): Proje
         throwIfSeen(other);
         return other;
     }
+    // A WordPress out of a ready-made container takes the plugin as any other does, and keeps it with everything else that was uploaded there.
+    if (!isInNode && /(?:^|\/)wordpress(?:[:@-]|$)/i.test(other?.compose?.service.image ?? "")) {
+        throw new RunsOnPhp(true);
+    }
     try {
         return detect(dir, command !== "remove");
     } catch (error) {
+        const php = error instanceof RunsOnPhp && !error.wordpress ? phpIn(dir) : null;
+        if (php !== null) {
+            return php;
+        }
         // Beside several websites a file for all of their containers says less than which folders they are in.
-        if (other === null || error instanceof RunsOnPhp || (!/^in /.test(other.kind) && websitesIn(dir, true).length > 0)) {
+        if (other === null || error instanceof RunsOnPhp || (!/^in /.test(other.kind) && websitesBelow(dir).length > 0)) {
             throw error;
         }
         throwIfSeen(other);
         return other;
     }
 }
-const isOther = (one: Project | Other): one is Other => "handsOver" in one;
+const isOther = (one: Project | Other | Php): one is Other => "handsOver" in one;
+const isPhp = (one: Project | Php): one is Php => "places" in one;
 
 /** The files in which the website's number may stand, and the version of what stands in front of it. */
 const naming = (dir: string, { puts, file, compose }: Other): string[] => [...new Set([...puts.map((one) => one.file), file, compose?.file ?? "", "Procfile"])].filter((name) => name !== "" && exists(path.join(dir, name)));
@@ -1045,13 +1107,67 @@ const runOther = ({ home }: Surroundings, { package: given, endpoint }: Options)
 
 /** Where a website was set up by hand, what is to be done with a newer version. Nothing here says at which port it is, or who hands it its visitors by now. */
 const newerByHand = (): string[] => [
-    `Where you start it, put ${VERSION} in the place of the version that is there, and start it again:\n       ${IMAGE}:${VERSION}\n     or, without Docker:\n       sudo npm install -g ${PACKAGE}@${VERSION} && sudo systemctl restart cantic-maze`,
+    `If one line put it on your website's server, run this there:\n       ${COMMAND} update\n     If you start it yourself, put ${VERSION} in the place of the version that is there, and start it again:\n       ${IMAGE}:${VERSION}\n     or, without Docker:\n       sudo npm install -g ${PACKAGE}@${VERSION} && sudo systemctl restart cantic-maze`,
 ];
 /** And how it is taken out again: whoever stops it first has a website that nobody can reach. */
 const goneByHand = (): string[] => [
-    "Have your web server, or whatever else hands your website its visitors, go to your website itself again, as before.",
-    "Only then stop it where you started it:\n       docker rm -f cantic-maze\n     or, without Docker:\n       sudo systemctl disable --now cantic-maze",
+    `If one line put it on your website's server, run this there, and that is all:\n       ${COMMAND} remove`,
+    "If you start it yourself, have your web server, or whatever else hands your website its visitors, go to your website itself again first, as before. Only then stop it:\n       docker rm -f cantic-maze\n     or, without Docker:\n       sudo systemctl disable --now cantic-maze",
 ];
+
+/** Which website a folder is set up as from now on. */
+interface Which extends Pick<Enrollment, "ownerUrl" | "endpoint"> {
+    /** Its address, as far as that is known here. */
+    site: string;
+    /** What stands for it in its files: its number, or the word that it guards by itself. */
+    its: string;
+    /** Its key, where that is known here. */
+    key: string;
+    isKept: boolean;
+    isAlone: boolean;
+    /** The one that this computer remembers for this folder, and whether that is still the one that is meant. */
+    mine: Kept | undefined;
+    isSame: boolean;
+}
+
+/** What this computer remembers of the website in a folder: by the number in its files, or, where there is none yet, by the folder. */
+const mineIn = (around: Surroundings, dir: string, number: string): Kept | undefined =>
+    kept(around).find(({ siteKey, folder }) => siteKey !== undefined && (number !== "" ? numberOf(siteKey) === number : folder === dir));
+
+/** What it remembers of a website by its address, whichever folder it was signed up from. */
+const knownAs = (around: Surroundings, site: string): Kept | undefined => (site.trim() === "" ? undefined : kept(around).find((one) => one.siteKey !== undefined && isSameSite(site, one.site)));
+
+/**
+ * Finds out which website a folder is meant to be, and signs it up where it is none yet. number is what stands in its files until now, and site the website that they name with it.
+ * setIn is a file of the owner's own that says which one it is: that one comes before what is written here.
+ */
+async function whichWebsite(options: Options, around: Surroundings, dir: string, { number, site = "", setIn = "", tell, run, helps, isByHand }: { number: string; site?: string; setIn?: string; run: string; isByHand: boolean } & Pick<Work, "tell" | "helps">): Promise<Which> {
+    /** One that guards by itself goes on doing so until somebody signs it up. */
+    const isAlone = options.isAlone || (number === ALONE && options.site === "" && options.key === "");
+    const typed = isAlone ? "" : await ownAddress(options.site, around);
+    const mine = mineIn(around, dir, number);
+    const was = mine?.site ?? site;
+    // Whoever gives another address than before means that one now.
+    const isSame = typed === "" || options.command === "update" || was === "" || isSameSite(typed, was) || (!options.dryRun && isSameSite(await whereItIs(typed.trim(), { around, tell: () => undefined }), was));
+    let [key, ownerUrl, isKept, its] = isAlone ? ["", "", false, ALONE] : [options.key || (isSame ? (mine?.siteKey ?? "") : ""), "", false, isSame && number !== ALONE ? number : ""];
+    let endpoint = serviceFor(options.endpoint, key !== "" && key === mine?.siteKey ? mine : undefined);
+    if (options.command === "update" && number === "" && key === "") {
+        throw new Error(`This website is not set up in this folder yet. Set it up first: ${run} ${EXAMPLE}`);
+    }
+    if (setIn !== "" && (number === "" || (key !== "" ? numberOf(key) : its) !== number)) {
+        throw new Error(`${setIn} says already which website this is${was === "" ? "" : ` (${inShort(was)})`}, and that comes first. Take the key out of it, and run this again. Nothing was changed, and nobody was signed up.`);
+    }
+    let address = isSame ? was || typed : typed;
+    if (its === "" && key === "" && !options.dryRun) {
+        const signed = await signUp({ around, dir, tell, helps, isByHand }, endpoint, typed);
+        ({ key, ownerUrl, endpoint, isKept } = signed);
+        address = signed.enrolled.site;
+        tell(`Signed up ${signed.enrolled.site}. No account needed.${number === "" ? "" : number === ALONE ? "\nIt guarded by itself until now." : `\nThis folder was set up for ${was || "another website"} until now.`}`);
+    } else if (!options.dryRun && !isAlone) {
+        tell("This website is signed up already. Going on with the number it has.");
+    }
+    return { its: key !== "" ? numberOf(key) : its || "cs_<your website's number>", key, site: address, ownerUrl, endpoint, isKept, isAlone, mine, isSame };
+}
 
 async function initOther(options: Options, around: Surroundings, dir: string, other: Other, end: AtTheEnd): Promise<number> {
     const changes = changesIn(dir, options.dryRun);
@@ -1060,29 +1176,11 @@ async function initOther(options: Options, around: Surroundings, dir: string, ot
     const isPut = other.puts.length > 0;
     tell(`This folder is a website ${other.kind}: ${path.basename(dir)}`);
     const number = naming(dir, other).map((name) => wordIn(changes.read(name) ?? "")).find((one) => one !== "") ?? "";
-    /** One that guards by itself goes on doing so until somebody signs it up. */
-    const isAlone = options.isAlone || (number === ALONE && options.site === "" && options.key === "");
-    const typed = isAlone ? "" : await ownAddress(options.site, around);
     if (!options.dryRun && (isPut || other.procfile === "") && (await isImageMissing(around.fetch))) {
         throw new Error(`Version ${VERSION} of the container is not out yet, and your website could not be built with it. Try again in a while. Nothing was changed, and nobody was signed up.`);
     }
-    const mine = kept(around).find(({ siteKey, folder }) => siteKey !== undefined && (number !== "" ? numberOf(siteKey) === number : folder === dir));
-    let endpoint = (options.endpoint || DEFAULT_ENDPOINT).replace(/\/+$/, "");
-    const was = mine?.site ?? "";
-    // Whoever gives another address than before means that one now.
-    const isSame = typed === "" || options.command === "update" || was === "" || isSameSite(typed, was) || (!options.dryRun && isSameSite(await whereItIs(typed.trim(), { around, tell: () => undefined }), was));
-    let [key, ownerUrl, isKept, its] = isAlone ? ["", "", false, ALONE] : [options.key || (isSame ? (mine?.siteKey ?? "") : ""), "", false, isSame && number !== ALONE ? number : ""];
-    if (options.command === "update" && number === "" && key === "") {
-        throw new Error(`This website is not set up in this folder yet. Set it up first: ${run} ${EXAMPLE}`);
-    }
-    if (its === "" && key === "" && !options.dryRun) {
-        const signed = await signUp({ around, dir, tell, helps: end.helps, isByHand: !isPut }, endpoint, typed);
-        ({ key, ownerUrl, endpoint, isKept } = signed);
-        tell(`Signed up ${signed.enrolled.site}. No account needed.${number === "" ? "" : number === ALONE ? "\nIt guarded by itself until now." : `\nThis folder was set up for ${was || "another website"} until now.`}`);
-    } else if (!options.dryRun && !isAlone) {
-        tell("This website is signed up already. Going on with the number it has.");
-    }
-    its = key !== "" ? numberOf(key) : its || "cs_<your website's number>";
+    const which = await whichWebsite(options, around, dir, { number, tell, run, helps: end.helps, isByHand: !isPut });
+    const { its, key, endpoint, isAlone, mine, isSame } = which;
     const left: string[] = [];
     for (const { file, put } of other.puts) {
         const before = changes.read(file) ?? "";
@@ -1100,14 +1198,15 @@ async function initOther(options: Options, around: Surroundings, dir: string, ot
     }
     /** Whether it stands in the files here, so that nothing but deploying is left. */
     const isDone = isPut || (number !== "" && naming(dir, other).some((name) => (changes.read(name) ?? "").includes(its)));
+    const isOnServer = !isDone && isRunElsewhere(other);
     if (isDone && !isPut && /cantic-maze/.test(other.procfile)) {
         left.push(`Bring the plugin itself up to date, and commit package.json and package-lock.json:\n       npm install ${PACKAGE}@${VERSION}`);
     } else if (!isDone && mine?.isByHand === true && isSame && !isAlone) {
         left.push(...newerByHand());
     } else if (!isDone) {
-        left.push(...stepsFor(other, its, VERSION));
+        left.push(...(isOnServer ? [stepOnServer(which)] : stepsFor(other, its, VERSION)));
     }
-    if (endpoint !== DEFAULT_ENDPOINT) {
+    if (endpoint !== DEFAULT_ENDPOINT && !isOnServer) {
         left.push(`Add these settings where it runs:\n       ${KEY_NAME}=${key || NO_KEY}\n       ${ENDPOINT_NAME}=${endpoint}`);
     }
     if (isPut) {
@@ -1117,7 +1216,7 @@ async function initOther(options: Options, around: Surroundings, dir: string, ot
             tell(`Your live website is taken to be made from ${other.file}. If it is ${others.join(" or ")}, say so: ${run} --dockerfile ${others[0]}`);
         }
     }
-    if (isAlone && number !== ALONE) {
+    if (isAlone && number !== ALONE && !isOnServer) {
         left.push(saysWhatIsInFront());
     } else if (!isAlone && number === ALONE) {
         left.push(TAKE_THE_WORD_OUT);
@@ -1131,11 +1230,23 @@ async function initOther(options: Options, around: Surroundings, dir: string, ot
         return sayDry(around, changes, left);
     }
     if (isAlone) {
-        around.out(`\n${number === ALONE ? "It goes on guarding by itself, as before." : NOBODY_ELSE}\n${isPut ? `\nTo take it out again: ${run} remove\n` : ""}`);
+        around.out(`\n${number === ALONE ? "It goes on guarding by itself, as before." : NOBODY_ELSE + IN_ITS_LOG}\n${isPut ? `\nTo take it out again: ${run} remove\n` : ""}`);
         sayLeft(around, left);
         end.isAloneNow = number !== ALONE;
         return 0;
     }
+    await showPage(around, dir, which, run, isDone);
+    if (isPut) {
+        around.out(`To take it out again: ${run} remove\n`);
+    } else {
+        around.out(isDone ? "" : "Your private page says by itself once it is connected. There is no key to set.\n");
+    }
+    sayLeft(around, left);
+    return 0;
+}
+
+/** Says where the owner watches and how the website is, and opens that page. isDone is whether nothing is left but to put the website live. */
+async function showPage(around: Surroundings, dir: string, { ownerUrl, isKept, key, endpoint }: Which, run: string, isDone: boolean): Promise<void> {
     sayPageOf(around, { ownerUrl, isKept, key, run });
     try {
         const result = key === "" ? null : await ask(around, endpoint, key, isDone);
@@ -1149,27 +1260,20 @@ async function initOther(options: Options, around: Surroundings, dir: string, ot
     if (ownerUrl !== "" && around.isWatched) {
         around.browse(ownerUrl);
     }
-    if (isPut) {
-        around.out(`To take it out again: ${run} remove\n`);
-    } else {
-        around.out(isDone ? "" : "Your private page says by itself once it is connected. There is no key to set.\n");
-    }
-    sayLeft(around, left);
-    return 0;
 }
 
-async function checkOther(options: Options, around: Surroundings, dir: string, other: Other): Promise<number> {
-    const number = naming(dir, other).map((name) => wordIn(read(path.join(dir, name)) ?? "")).find((one) => one !== "") ?? "";
+/** Asks how a website is that has its number in its files, and no key. */
+async function checkByNumber(options: Options, around: Surroundings, dir: string, number: string, isPhp = false): Promise<number> {
     if (number === ALONE) {
-        around.out(GUARDS_BY_ITSELF);
+        around.out(GUARDS_BY_ITSELF + (isPhp ? NOT_SAID_IN_PHP : IN_ITS_LOG));
         return 0;
     }
-    const mine = kept(around).find(({ siteKey, folder }) => siteKey !== undefined && (number !== "" ? numberOf(siteKey) === number : folder === dir));
+    const mine = mineIn(around, dir, number) ?? (number === "" ? knownAs(around, options.site) : undefined);
     if (mine?.siteKey === undefined) {
         const notHere = around.home === "" ? "This website is set up. Whether it is connected stands on its private page: nothing of that is kept where this runs." : "This website is set up, but not on this computer. Whether it is connected stands on its private page, which whoever set it up has the link to.";
         throw new Error(number === "" ? `This website is not set up in this folder yet. Set it up first: ${runOther(around, options)} ${EXAMPLE}` : notHere);
     }
-    return (await check(options, around, (options.endpoint || DEFAULT_ENDPOINT).replace(/\/+$/, ""), mine.siteKey, howToGuard(dir, null))) ? 0 : 2;
+    return (await check(options, around, serviceFor(options.endpoint, mine), mine.siteKey, howToGuard(dir, null))) ? 0 : 2;
 }
 
 /** Takes out of the folder of a website in another language what stands in front of it. */
@@ -1201,6 +1305,543 @@ function removeOther(options: Options, around: Surroundings, dir: string, other:
     }
     sayLeft(around, left);
     around.out(`${wasAlone ? "" : "\nWhat the service keeps of this website you delete on your private page, under Settings."}${options.dryRun ? "\nNothing was changed. Run it again without --dry-run to do it." : ""}`);
+    return 0;
+}
+
+// ---- A Linux server without Docker: the plugin stands in front of a website that nginx, Caddy or Apache hands its visitors to (server.ts).
+
+/** The one line for that, wherever somebody reads it. */
+export const serverLine = (endpoint: string, words: string, key = ""): string => `curl -fsSL ${endpoint}/linux.sh | ${key === "" ? "" : `MAZE_KEY=${key} `}sh -s -- ${words}`;
+/** How it is done by hand, for whatever this does not know. */
+const SERVER_BY_HAND = "https://github.com/vzdr/cantic-maze/blob/main/docs/any-language.md#on-a-server-without-docker";
+
+/** What is left to do for a website that a server runs: that line, with all of it in it. */
+const stepOnServer = ({ isAlone, site, key, endpoint }: Which): string =>
+    `Run this on the Linux server that your website runs on, behind nginx, Caddy or Apache. It does the rest, and takes itself out again if your website answers otherwise than before:\n       ${serverLine(endpoint, `${isAlone ? "alone " : ""}${hostOf(site) || EXAMPLE}`, isAlone ? "" : key || NO_KEY)}\n     With another web server, or none, it is done by hand:\n       ${SERVER_BY_HAND}`;
+
+/** The files of the plugin itself, as they lie on that server. Whoever runs it from somewhere else has the program that starts it in a folder that may be gone tomorrow. */
+const programHere = (): string[] => [process.execPath, fileURLToPath(new URL("./cli.js", import.meta.url))];
+
+async function onServer(options: Options, around: Surroundings, end: AtTheEnd): Promise<number> {
+    const { machine, out } = around;
+    const endpoint = (options.endpoint || DEFAULT_ENDPOINT).replace(/\/+$/, "");
+    const again = serverLine(endpoint, [options.command === "init" ? "" : options.command, options.isAlone ? "alone" : "", options.site || (options.command === "init" ? EXAMPLE : "")].filter((word) => word !== "").join(" "));
+    const program = programHere();
+    if (machine === undefined || !machine.isRoot || (machine.root === "" && !program[1].startsWith(`${PROGRAM}/`))) {
+        out(`This is for the Linux server that your website runs on. Run this line there:\n  ${again}`);
+        return 1;
+    }
+    try {
+        const why = whyNotHere(machine);
+        if (why !== "") {
+            throw new Error(`${why}. Nothing was changed`);
+        }
+        const whyNot = await whyNotThisKey(options, around);
+        if (whyNot !== "") {
+            throw new Error(whyNot);
+        }
+        if (options.command === "init" || (options.command === "update" && options.key !== "")) {
+            const sites = [options.site || (await ownAddress((await around.ask("What is your website's address? ")) ?? "", around)), ...options.others];
+            return await eachOf(sites, out, (site) => initServer({ ...options, site, others: [] }, around, machine, program, end));
+        }
+        const asked = options.site === "" ? "" : hostOf(options.site);
+        const all = standingOn(machine).filter(({ name }) => asked === "" || name === asked || name === `www.${asked}`);
+        if (all.length === 0) {
+            const names = standingOn(machine).map(({ name }) => name);
+            throw new Error(names.length > 0 ? `Cantic Maze does not stand in front of ${asked} on this server. It stands in front of ${names.join(", ")}` : `Cantic Maze stands in front of no website on this server. Put it there first:\n  ${serverLine(endpoint, asked || EXAMPLE)}`);
+        }
+        if (options.command === "remove" && asked === "" && all.length > 1) {
+            throw new Error(`Say which one:\n${all.map(({ name }) => `  ${COMMAND} remove ${name}`).join("\n")}`);
+        }
+        return await eachOf(all, out, (one) =>
+            options.command === "update"
+                ? initServer({ ...options, site: one.name }, around, machine, program, end)
+                : options.command === "remove"
+                  ? removeServer(options, around, machine, one)
+                  : options.command === "check"
+                    ? checkServer(options, around, machine, one)
+                    : Promise.resolve(openPage({ ...options, site: one.name }, { ...around, browse: () => undefined }, "")),
+        );
+    } catch (error) {
+        out(stoppedBy(error));
+        return 1;
+    } finally {
+        leaveNothing(machine);
+    }
+}
+
+/** What stopped it, in words. A line to run or an address at the end of them has no full stop: it is copied as it stands there. */
+function stoppedBy(error: unknown): string {
+    const { message } = error as Error;
+    return `Stopped: ${message}${/\.$|\n {2,}\S[^\n]*$/.test(message) ? "" : "."}`;
+}
+
+/** Does something for one after the other, and gives the first word of one with which it did not go well. What goes wrong with one is said, and says nothing of the others. */
+async function eachOf<T>(all: T[], out: Surroundings["out"], does: (one: T) => Promise<number>): Promise<number> {
+    let code = 0;
+    for (const one of all) {
+        try {
+            code = (await does(one)) || code;
+        } catch (error) {
+            out(stoppedBy(error));
+            code = 1;
+        }
+    }
+    return code;
+}
+
+/** The name in an address, as visitors ask for it: with a port where that is not the usual one. */
+function hostOf(typed: string): string {
+    const said = typed.trim().toLowerCase();
+    return URL.canParse(said.includes("://") ? said : `https://${said}`) ? new URL(said.includes("://") ? said : `https://${said}`).host.replace(/:(?:80|443)$/, "") : said;
+}
+
+/** What somebody is told whose website the plugin cannot be put in front of here. */
+function whatElse(machine: Machine, { whyNot, isUnknown, names = [], root = "", isPhp, isFiles }: Not, endpoint: string, key: string): string {
+    if (isUnknown === true) {
+        return `${whyNot}.${names.length > 0 ? ` It knows: ${names.slice(0, 20).join(", ")}. Run this again with one of these` : ` Is this the server that it runs on? If so, here is how to do it by hand:\n  ${SERVER_BY_HAND}`}`;
+    }
+    if (isPhp === true) {
+        const from = key === "" ? `at ${endpoint}: type its address there` : "on your website's private page";
+        return root !== "" && isWordPressAt(machine, root)
+            ? `It is a WordPress, and that takes Cantic Maze as a plugin, like any other. Get the file ${from}, and upload it in your WordPress. Nothing is needed on this server`
+            : `${whyNot}. There it takes one file, and the rest goes by itself. Get the file ${from}, and put it into ${root === "" ? "your website's folder" : root}`;
+    }
+    return `${whyNot}. ${isFiles === true ? "Where it stands behind Cloudflare it can be put in front of it there. Your website's private page has the button for that" : `Here is how to do it by hand:\n  ${SERVER_BY_HAND}`}`;
+}
+
+/** What a website's web server hands to others is not seen by the plugin. Its owner has to know. */
+const besideOf = ({ handing: { beside } }: Found): string => (beside.length === 0 ? "" : `\nThis goes elsewhere in the same settings, past Cantic Maze, and was left as it is:\n${beside.map((line) => `  ${line}`).join("\n")}`);
+
+async function initServer(options: Options, around: Surroundings, machine: Machine, program: string[], end: AtTheEnd): Promise<number> {
+    const typed = await ownAddress(options.site, around);
+    const at = hostOf(await whereItIs(typed.trim(), { around, tell: () => undefined }));
+    const plain = hostOf(typed);
+    const find = (names: string[]): Found => {
+        const found = findOn(machine, [...new Set(names)]);
+        if (isNot(found)) {
+            throw new Error(whatElse(machine, found, (options.endpoint || DEFAULT_ENDPOINT).replace(/\/+$/, ""), options.key));
+        }
+        return found;
+    };
+    const found = find([at, plain, plain.startsWith("www.") ? plain.slice(4) : `www.${plain}`]);
+    const old = standingOn(machine).find((one) => one.name === found.name);
+    const moved = old === undefined ? null : await movedSince(machine, old);
+    const goes = (its: Found): Promise<number> => putBefore(options, around, machine, its, { typed, program, end });
+    return old !== undefined && moved?.isHalf === true ? putAnew(options, around, machine, { old, moved }, () => goes(find([found.name]))) : goes(found);
+}
+
+/**
+ * Where a website listens elsewhere by now, and its web server's settings only say so in part. With the old place still in there visitors would find nobody for the moment in which a newer plugin takes the place of
+ * the older one. So what was put in there goes out first, and they go straight to the website meanwhile.
+ */
+async function putAnew(options: Options, { out, wait }: Surroundings, machine: Machine, { old, moved }: { old: Standing; moved: Moved }, goes: () => Promise<number>): Promise<number> {
+    const { webServer } = old;
+    const [to, was] = [moved.to, moved.was].map(placeSaid);
+    const gone = await whyGone(old, moved);
+    if (gone !== "") {
+        throw new Error(`${gone}, and run this again. Nothing was changed`);
+    }
+    if (options.dryRun) {
+        out(`Your website listens at ${to} by now, and the settings of ${webServer} still name ${was} as well.\n\nThis is all that would change on this server: Cantic Maze would be taken out of ${old.files.map(({ file }) => file).join(" and ")}, and put in there anew for ${to}.\n\nNothing was changed. Run it again without --dry-run to do it.`);
+        return 0;
+    }
+    const why = await takeOut(machine, old, { wait });
+    if (why !== "") {
+        throw new Error(why.replace(/\.$/, ""));
+    }
+    out(`Your website listens at ${to} by now, and the settings of ${webServer} still named ${was} as well. So Cantic Maze was taken out of them, and is put in anew.`);
+    try {
+        return await goes();
+    } catch (error) {
+        throw new Error(`${(error as Error).message.replace(/\. Nothing was changed$/, "")}.\nUntil this has run through, ${webServer} sends your visitors straight to your website, and Cantic Maze sees none of them`);
+    }
+}
+
+/** Puts the plugin in front of a website that was found on a server, and signs that up where nobody has yet. */
+async function putBefore(options: Options, around: Surroundings, machine: Machine, found: Found, { typed, program, end }: { typed: string; program: string[]; end: AtTheEnd }): Promise<number> {
+    const { out, wait } = around;
+    const tell = options.dryRun ? () => undefined : out;
+    const { name, server, handing } = found;
+    out(`${server.name} hands visitors of ${name} to ${handing.place}.${besideOf(found)}`);
+    const old = standingOn(machine).find((one) => one.name === name);
+    const looked = await lookFirst(machine, found, wait);
+    if (options.dryRun) {
+        const changes = [...handing.withMaze(old?.port ?? (await portFor(name, standingOn(machine))), name)].map(([file, after]) => `  Change ${file}\n${difference(textOn(machine, file) ?? "", after).join("\n")}`);
+        out(`\nThis is all that would change on this server:\n\n  New service ${unitFor(name)}, for this machine alone, and its files in ${PROGRAM} and ${path.posix.dirname(fileFor(name, "json"))}\n${changes.join("\n")}\n\nNothing was changed, and nothing was sent anywhere. Run it again without --dry-run to do it.`);
+        return 0;
+    }
+    // Brought up to date it stays what it is: one that guards by itself goes on doing so, and one with a key keeps that.
+    const stays = { isAlone: options.isAlone || (options.command === "update" && options.key === "" && old?.number === ALONE), key: options.key || (settingsOn(machine, name)[KEY_NAME] ?? "") };
+    const which = await whichWebsite({ ...options, ...stays, site: hostOf(typed) === name ? typed : name }, around, fileFor(name, "json"), { number: old?.number ?? "", tell, run: COMMAND, helps: end.helps, isByHand: false });
+    const { its, key, isAlone } = which;
+    if (key !== "" && old === undefined && (await isInItself(found, key))) {
+        throw new Error(`Your website has Cantic Maze in it already, and once is enough. Nothing was changed. To have it on this server instead, take it out of your website's code first:\n  ${runFrom(specAt(which.endpoint))} remove`);
+    }
+    const settings: Record<string, string> = {
+        [KEY_NAME]: isAlone ? "" : key,
+        [ENDPOINT_NAME]: isAlone || which.endpoint === DEFAULT_ENDPOINT ? "" : which.endpoint,
+        // With the maze service it is found out from outside whose word on a visitor counts. By itself it has to be told: the web server's, which stands right in front.
+        ...(isAlone ? { CANTIC_TRUST_PROXY: settingsOn(machine, name).CANTIC_TRUST_PROXY || "1" } : old?.number === ALONE ? { CANTIC_TRUST_PROXY: "" } : {}),
+    };
+    await putInFront(machine, found, looked, { number: its, settings, program }, { tell, wait });
+    out(`If it ever stops, ${server.name} sends your visitors straight to your website.`);
+    out(`To take it out again: ${COMMAND} remove ${name}`);
+    if (isAlone) {
+        out(`\n${old?.number === ALONE ? "It goes on guarding by itself, as before." : NOBODY_ELSE + IN_ITS_LOG}`);
+        end.isAloneNow = old?.number !== ALONE;
+        return 0;
+    }
+    // An update may be the last step of every deployment, and what that says is kept where others read it as well.
+    const isRead = around.isWatched || options.command !== "update" || !which.isKept;
+    sayPageOf({ ...around, isWatched: false }, { ...which, ownerUrl: isRead ? which.ownerUrl : "", run: COMMAND });
+    out("");
+    return (await isConnected(around, which.endpoint, key, name, handing.beside)) ? 0 : 2;
+}
+
+/** So often it is asked whether the service sees a website, with so long in between: the first time it looks at it from outside takes a moment. */
+const [ASKED_TIMES, ASKED_EVERY_MS] = [8, 4_000];
+
+/** Why the plugin does not see some of a website's addresses there. */
+const HANDED_ELSEWHERE = "Your web server hands these to something else, or answers them itself.";
+
+/** Whether the service sees a website that was put in front of just now, or before. */
+async function isConnected(around: Surroundings, endpoint: string, key: string, name: string, beside: string[]): Promise<boolean> {
+    for (let nth = 1; ; nth++) {
+        const result = await ask(around, endpoint, key);
+        if (result.connected) {
+            return sayConnected(around, result, beside.length > 0 ? HANDED_ELSEWHERE : "Your web server answers these itself.");
+        }
+        if (nth === ASKED_TIMES) {
+            around.out(`${notYet(result)}\nTo ask again: ${COMMAND} check ${name}`);
+            return false;
+        }
+        await around.wait(ASKED_EVERY_MS);
+    }
+}
+
+async function checkServer(options: Options, around: Surroundings, machine: Machine, standing: Standing): Promise<number> {
+    const { name, webServer, number } = standing;
+    around.out(name);
+    const moved = await movedSince(machine, standing);
+    const gone = await whyGone(standing, moved);
+    const { [KEY_NAME]: key = "", [ENDPOINT_NAME]: endpoint = DEFAULT_ENDPOINT } = settingsOn(machine, name);
+    if (!(await isInFront(machine, standing, around.wait))) {
+        const anew = `Visitors do not come by Cantic Maze: ${webServer} hands them to something else, or it does not run. Put it in anew:\n  ${serverLine(serviceFor(options.endpoint || endpoint), name)}`;
+        around.out(gone === "" ? anew : `${gone}.`);
+        return 2;
+    }
+    const code = number === ALONE || key === "" ? await checkByNumber({ ...options, site: name }, around, fileFor(name, "json"), number) : (await check(options, around, endpoint, key, HANDED_ELSEWHERE)) ? 0 : 2;
+    if (gone !== "") {
+        const goesOn = moved !== null && (await answers(moved.was, name));
+        around.out(`\n${gone}.${goesOn ? " Until then your visitors go where they went before." : ""}`);
+        return 2;
+    }
+    if (moved?.isHalf !== true) {
+        return code;
+    }
+    around.out(`\nYour website listens at ${placeSaid(moved.to)} by now, and Cantic Maze goes along. But the settings of ${webServer} still name ${placeSaid(moved.was)} as well, and it would send your visitors there if Cantic Maze ever stopped. To put that right:\n  ${COMMAND} update ${name}`);
+    return 2;
+}
+
+async function removeServer(options: Options, around: Surroundings, machine: Machine, standing: Standing): Promise<number> {
+    const { name, files, number } = standing;
+    const key = settingsOn(machine, name)[KEY_NAME] ?? "";
+    if (options.dryRun) {
+        around.out(`This would be put back as it was: ${files.map(({ file }) => file).join(", ")}\nAnd this would be taken away: ${unitFor(name)}\nNothing was changed. Run it again without --dry-run to do it.`);
+        return 0;
+    }
+    const why = await standAside(machine, standing, around);
+    if (why !== "") {
+        throw new Error(why.replace(/\.$/, ""));
+    }
+    const isKept = kept(around).some((one) => key !== "" && one.key === markOf(key));
+    around.out(`Taken out. ${standing.webServer} hands visitors of ${name} straight to your website again, and ${isKept ? "all that is left on this server is the link to your private page" : "nothing of Cantic Maze is left for it on this server"}.`);
+    if (number !== ALONE) {
+        around.out(`What the service keeps of this website you delete on your private page, under Settings.${isKept ? ` The link to it is in ${keptFile(around)}` : ""}`);
+    }
+    return 0;
+}
+
+// ---- A website in PHP: the plugin's files go into its folder, and one line has them loaded before everything else (php.ts).
+
+/**
+ * Which website the plugin's folder in it says that it is. Where that folder came from the private page, or from the file that is uploaded, the key itself is in it. What
+ * its owner wrote into config.php comes first (start.php): isOwners is whether a key stands there, also where it cannot be read from here. endpoint is the service that it names.
+ */
+function whoIn(dir: string, { folder }: Php): { number: string; key: string; site: string; isOwners: boolean; endpoint: string } {
+    const [own, its] = ["config.php", "site-key.php"].map((name) => read(path.join(dir, folder, name)) ?? "");
+    const [set, said = ""] = /^(?!\s*(?:\/\/|#|\*)).*["']key["']\s*=>\s*(?:["']([^"']*)["'])?/m.exec(own) ?? [];
+    const isOwners = set !== undefined;
+    const [key = ""] = /\bcd_[0-9a-f]+/.exec(isOwners ? said : its) ?? [];
+    const [, site = ""] = isOwners ? [] : (/["']site["']\s*=>\s*["']([^"']+)["']/.exec(its) ?? []);
+    const [endpoint = ""] = [own, its].flatMap((text) => /^(?!\s*(?:\/\/|#|\*)).*["']endpoint["']\s*=>\s*["']([^"']+)["']/m.exec(text)?.[1] ?? []);
+    return { number: key === "" ? wordIn(isOwners ? said : its) : numberOf(key), key, site, isOwners, endpoint };
+}
+
+/** Asks how a website in PHP is. Where the plugin's folder in it has the key, nothing more is needed for that. */
+async function checkPhp(options: Options, around: Surroundings, dir: string, php: Php): Promise<number> {
+    const { number, key, endpoint } = whoIn(dir, php);
+    return key === "" ? checkByNumber(options, around, dir, number, true) : (await check(options, around, serviceFor(options.endpoint || endpoint, mineIn(around, dir, number)), key, howToGuard(dir, null))) ? 0 : 2;
+}
+
+/** A file with the line in it, or why there can be none in it. */
+function withIt(dir: string, file: string, folder: string): { file: string; code: string } | { file: string; whyNot: Error } {
+    const text = read(path.join(dir, file)) ?? MADE;
+    const there = linkedTo(dir, file, folder);
+    if (there !== undefined) {
+        const isDrupals = /"symlink"\s*:\s*true/.test(read(path.join(dir, "composer.json")) ?? "");
+        return { file, whyNot: new Error(`${file} is really in another place, ${there}, and the line would lead nowhere from there. ${isDrupals ? 'In composer.json, set "symlink" to false, and run composer install.' : "Put a file of its own in its place."} Then run this again. Nothing was changed, and nobody was signed up.`) };
+    }
+    const code = withLine(file, withoutTheirs(text), folder);
+    const why = isSealed(text) ? `${file} is encoded, or has something behind its code, so nothing can be added to it` : `it is not certain where a line could be added to ${file}`;
+    return code === null ? { file, whyNot: new RunsOnPhp(false, `, and ${why}`, isSealed(text)) } : { file, code };
+}
+
+/** How the plugin comes to see what is asked for and is not there. Whether it does already, nobody can tell from the folder. */
+function forMissing({ seen, folder }: Php, isAlone: boolean): string {
+    const why = `If your web server answers by itself for addresses that are not there, send those to the plugin. ${isAlone ? "Attackers give themselves away by them" : "Without them your website cannot connect"}.`;
+    // Whoever put it in by hand may have it where no web server can ask for it. Then a page of the website's own hands them on.
+    const isHidden = path.posix.dirname(folder) !== path.posix.join(seen, ".");
+    const page = isHidden ? "/missing.php" : `/${path.posix.basename(folder)}/missing.php`;
+    const own = isHidden ? ` Make a new page for that, ${path.posix.join(seen, page)}, with this in it:\n       <?php http_response_code(404); @include __DIR__ . '/${path.posix.relative(path.posix.join(seen, "."), folder)}/missing.php';\n    ` : "";
+    return `${why}${own} On Apache, add these two lines at the end of ${path.posix.join(seen, ".htaccess")}:\n${linesForMissing(page).map((line) => `       ${line}`).join("\n")}\n     Look at your website right after: a few hosts do not allow that.\n     On nginx, put this into the server { } of your website, in the place of any other error_page for 404:\n       error_page 404 = ${page};`;
+}
+
+async function initPhp(options: Options, around: Surroundings, dir: string, php: Php, end: AtTheEnd): Promise<number> {
+    const changes = changesIn(dir, options.dryRun);
+    const tell = options.dryRun ? () => undefined : around.out;
+    const run = runOther(around, options);
+    const { folder, places, seen, system, isThere } = php;
+    tell(`This folder is a website ${system === "PHP" ? "in PHP" : `on ${system}`}: ${path.basename(dir)}`);
+    const composer = changes.read("composer.json");
+    // Where the web server answers for what is not there with a page of the website's own, that one takes the line in as well: so the plugin hears of it.
+    const isSeenAlready = copiesAt(dir) !== undefined || hearsOfMissing(dir, php);
+    const page = isSeenAlready ? undefined : pageForMissing(dir, seen);
+    const all = [...new Set([...places, ...(page === undefined ? [] : [page])])].map((file) => withIt(dir, file, folder));
+    const codes = all.flatMap((one) => ("code" in one ? [one] : []));
+    const odd = all.flatMap((one) => ("whyNot" in one && places.includes(one.file) ? [one.whyNot] : [])).at(0) ?? (places.length === 0 ? new RunsOnPhp(false, ", and there is no index.php here that everything goes through") : undefined);
+    /** Whether the plugin is loaded all the same: by a line of the owner's own, or by one that Composer puts into the first page once it has made that. */
+    const [isPutBack, isLoaded] = [odd !== undefined && isThere && composer !== null && putsItBack(composer), odd !== undefined && isThere && filesNaming(dir, [folder]).some((file) => (changes.read(file) ?? "").includes("standalone.php"))];
+    if (odd !== undefined && (!isThere || (places.length > 0 && !isLoaded))) {
+        throw odd;
+    }
+    const isInGit = findUp(dir, ".git") !== null;
+    const isLeftOut = (file: string) => {
+        const { isPart, isKeptOut } = inRepository(dir, file, around.git);
+        return isInGit && isKeptOut && !isPart;
+    };
+    /** The first pages that are no files of the website's own, but made where it runs, by Composer as a rule. Then Composer has to put the line into them each time. */
+    const made = composer === null ? [] : codes.map(({ file }) => file).filter((file) => path.posix.basename(file) === "index.php" && (writesFirstPage(composer) || isLeftOut(file)));
+    throwIfLocked(dir, [...codes.map(({ file }) => file), ...(made.length > 0 ? ["composer.json"] : []), `${folder}/standalone.php`, ...(isThere ? [] : [folder])]);
+    // Before anybody is signed up: without it there is nothing to put in.
+    const { number, key: itsKey, site: itsSite, isOwners, endpoint: itsService } = whoIn(dir, php);
+    const plugin = options.dryRun ? null : await pluginFrom(around.fetch, serviceFor(options.endpoint || itsService, number === "" ? undefined : mineIn(around, dir, number)), around.signedWith);
+    /** The plugin is here, and nothing says for which website: its key is set where that runs. So it is only brought up to date. */
+    const isUntold = isThere && number === "" && options.command === "update" && options.key === "" && (isOwners || mineIn(around, dir, "") === undefined);
+    const which = isUntold ? null : await whichWebsite(options, around, dir, { number, site: itsSite, setIn: isOwners ? `${folder}/config.php` : "", tell, run, helps: end.helps, isByHand: false });
+    const { its, key, endpoint, isAlone } = which ?? { its: number, key: "", endpoint: DEFAULT_ENDPOINT, isAlone: false };
+    const isHeard = isSeenAlready || codes.some(({ file }) => file === page);
+    const said = saidOfMissing(dir, seen);
+    changes.note(isThere ? `Bring ${folder}/ up to date: the plugin` : `New folder ${folder}/: the plugin`);
+    if (plugin !== null) {
+        const site = kept(around).find(({ siteKey }) => siteKey !== undefined && numberOf(siteKey) === its)?.site ?? "";
+        // A folder that says already which website it is goes on with that, and with the key where it has it.
+        const own = its === number ? [] : [["site-key.php", Buffer.from(siteKeyFile(its, site, endpoint === DEFAULT_ENDPOINT ? "" : endpoint))] as const];
+        const shut = isThere || !path.basename(folder).startsWith("cantic-maze-") ? [] : [[".htaccess", Buffer.from(SHUT)] as const];
+        const before = isHeard || said === undefined || exists(path.join(dir, folder, "not-found.php")) ? [] : [["not-found.php", Buffer.from(notFoundFile(said))] as const];
+        putFolder(dir, folder, new Map([...plugin.files, ...own, ...shut, ...before]));
+        tell(isThere ? `Brought the plugin in ${folder}/ up to date (version ${plugin.version}).` : `Put the plugin into ${folder}/ (version ${plugin.version}).`);
+    }
+    if (isUntold) {
+        tell(`Nothing in ${folder}/ says which website this is. So its key is set where it runs, and stays as it is.`);
+    }
+    /** Whether PHP itself can read a file, as far as there is one on this computer. */
+    const isRead = (file: string) => options.dryRun || around.run("php", ["-l", file], dir, false) !== false;
+    for (const { file, code } of codes) {
+        const before = changes.read(file);
+        if (before === code) {
+            continue;
+        }
+        const wasRead = before === null || isRead(file);
+        changes.put(file, code);
+        if (wasRead && !isRead(file)) {
+            changes.put(file, before ?? "<?php\n");
+            throw new Error(`PHP could not read ${file} with one more line in it, so that was taken out again. Add the line yourself, before everything else in that file:\n  ${theLineIn(code).line}`);
+        }
+        tell(before === null ? `Made ${file}, which ${system} loads first of all.` : withoutOurs(file, before) === before ? `Added one line to ${file}. It loads the plugin first.` : `Brought the line in ${file} up to date.`);
+    }
+    if (places.length === 0 && isPutBack) {
+        tell("There is no first page here yet. Composer makes it, and puts the line into it.");
+    }
+    const left: string[] = [];
+    if (places.length === 0 && !isPutBack && !isLoaded) {
+        left.push(`Nothing here loads the plugin yet. Put this line into the file that answers every request, ${PLACE_BY_HAND}, with the way from there to ${folder}/ in it:\n       ${LINE_BY_HAND}`);
+    }
+    const keeper = keptLoadedBy(dir);
+    if (keeper !== null) {
+        left.push(`${keeper.file} speaks of ${keeper.name}. That keeps your website loaded, and does not run ${places[0] ?? "index.php"} for each visitor. If your website runs with it, the plugin does nothing there. Have it stand in front instead:\n       ${run} ${EXAMPLE} --in-front`);
+    }
+    if (composer !== null && made.length > 0) {
+        const [pages, folders] = [made.join(" and "), made.map((file) => path.posix.dirname(file))];
+        const command = putsBack(folder, ...folders);
+        const anew = withAgain(composer, command);
+        if (anew === null) {
+            left.push(`${writesFirstPage(composer) ? `Composer writes ${pages} anew each time it installs, and the line in it is gone then` : `${pages} is not in your repository, so the line in it is only on this computer`}. Have Composer put it in: in your composer.json, under "scripts", add this at "post-install-cmd" and at "post-update-cmd":\n       ${JSON.stringify(command)}`);
+        } else if (anew !== composer) {
+            changes.put("composer.json", anew);
+            tell(`Changed composer.json: after each install, Composer puts that line into ${pages} again.`);
+        }
+        const [lacking] = made.flatMap((file) => installsWithoutLine(dir, folder, file, !isLeftOut(file)) ?? []);
+        if (lacking !== undefined) {
+            left.push(`Your ${lacking.file} has Composer install ${lacking.isTooEarly ? `before ${folder}/ is there` : "with --no-scripts"}, and then it does not put the line back. Right after your own code is there, add this:\n       RUN php ${folder}/again.php ${folders.join(" ")}`);
+        }
+    }
+    const [outside, committed] = [changes.touched().filter((file) => isLeftOut(file) && !made.includes(file)), changes.touched().filter((file) => !isLeftOut(file))];
+    if (["standalone.php", "lib/Maze.php", "rules.json"].some((name) => isLeftOut(`${folder}/${name}`))) {
+        left.push(`Your .gitignore keeps files of ${folder}/ out of the repository. Add them all the same:\n       git add -f ${folder}`);
+    }
+    const lines = outside.map((file) => ({ file, ...theLineIn(changes.read(file) ?? "") })).map(({ file, line, where }) => ({ file, where, line: line.replaceAll("\n", "\n       ") }));
+    if (lines.length === 1) {
+        left.push(`${outside[0]} is not in your repository, so the change is only on this computer. Where your website runs, add this line there as well, ${lines[0].where}:\n       ${lines[0].line}`);
+    } else if (lines.length > 1) {
+        left.push(`${outside.join(" and ")} are not in your repository, so the change is only on this computer. Where your website runs, add a line to each of them as well:${lines.map(({ file, where, line }) => `\n     ${file}, ${where}:\n       ${line}`).join("")}`);
+    }
+    const dockerfile = leftOutOf(dir, folder);
+    if (dockerfile !== undefined) {
+        left.push(`Your ${dockerfile} names what it takes along, and ${folder} is not in that. Add a line for it, beside the one for your own code:\n       COPY ${folder} <your code's folder in the container>/${folder}`);
+    }
+    // Whoever only brings it up to date has done the rest already.
+    const isUpdate = options.command === "update";
+    if (!isHeard && !isUpdate) {
+        left.push(forMissing(php, isAlone));
+    }
+    const host = copiesAt(dir);
+    if (host !== undefined && !isUpdate && !isAlone && itsKey === "") {
+        const setting = `${KEY_NAME}=${key || NO_KEY}${endpoint !== DEFAULT_ENDPOINT ? `\n       ${ENDPOINT_NAME}=${endpoint}` : ""}`;
+        left.push(`Many copies of your website run at ${host}, so there its key is set once, for all of them. Add this ${host === "Vercel" ? "under Environment Variables" : "to the environment of your function"}:\n       ${setting}${host === "Vercel" ? `\n     That is here: ${VERCEL_SETTINGS}` : ""}`);
+    }
+    if (isThere && number === "" && !isUntold && !isAlone && host === undefined) {
+        left.push(`If ${KEY_NAME} is set where your website runs, take it out there. A key that is set comes first.`);
+    }
+    const names = [`${folder}/`, ...committed];
+    const deploy = isInGit ? `Commit what changed (${names.join(", ")}), and deploy your website the way you always do.` : `Put your website live the way you always do, with ${names.join(" and ")}. If this folder is the one that it runs in, it is live already.`;
+    const isAll = left.length === 0 && isHeard && (host === undefined || itsKey !== "");
+    left.push(isAlone || isUntold ? deploy : `${deploy} ${isAll ? "That is all: there is no key to set. " : ""}Your private page says by itself once it is connected.`);
+    if (options.dryRun) {
+        return sayDry(around, changes, left);
+    }
+    if (isAlone) {
+        around.out(`\n${number === ALONE ? "It goes on guarding by itself, as before." : NOBODY_ELSE + NOT_SAID_IN_PHP + FRONT_IN_PHP}\n\nTo take it out again: ${run} remove\n`);
+        sayLeft(around, left);
+        end.isAloneNow = number !== ALONE;
+        return 0;
+    }
+    if (which !== null) {
+        await showPage(around, dir, which, run, itsKey === "");
+    }
+    around.out(`${which === null ? "\n" : ""}To take it out again: ${run} remove\n`);
+    sayLeft(around, left);
+    return 0;
+}
+
+/** Takes the plugin out of the folder of a website in PHP, also where the website itself had put it in. */
+function removePhp(options: Options, around: Surroundings, dir: string, php: Php): number {
+    const changes = changesIn(dir, options.dryRun);
+    const { number } = whoIn(dir, php);
+    const folders = [...new Set([...(php.isThere ? [php.folder] : []), ...pluginsIn(dir, php.seen)])];
+    const files = [...new Set([...everyPlace(php), ...filesNaming(dir, folders)])].flatMap((file) => {
+        const text = changes.read(file);
+        return text === null ? [] : [{ file, text, own: withoutOurs(file, text) }];
+    });
+    const named = files.flatMap(({ file, own }) => namedIn(file, own, folders));
+    const live = named.filter(({ isLive }) => isLive);
+    if (live.length > 0) {
+        // PHP goes on with an older one for so long as a rule.
+        const later = live.some(({ file }) => path.posix.basename(file) === ".user.ini") ? " wait five minutes, because PHP reads .user.ini only that often, and" : "";
+        throw new Error(`These lines are your own, and they name the plugin's folder. Take them out first, or your website stops there once the folder is gone:\n${live.map(({ file, line, said }) => `  ${file}, line ${line}: ${said}`).join("\n")}\nThen${later} run this again. Nothing was changed.`);
+    }
+    for (const { file, text, own } of files) {
+        // What is left of a file that was only made for this goes as well.
+        if (own !== text && (own === MADE || (own === "" && path.posix.basename(file) === ".htaccess"))) {
+            changes.drop(file);
+        } else {
+            changes.put(file, own);
+        }
+    }
+    for (const folder of folders) {
+        changes.note(`Delete ${folder}/`);
+        if (!options.dryRun) {
+            fs.rmSync(path.join(dir, folder), { recursive: true, force: true });
+        }
+    }
+    const left = [...new Set(named.map(({ file }) => file))].map((file) => {
+        const lines = named.filter((one) => one.file === file).map(({ said }) => `\n       ${said}`);
+        return `${file} names the plugin's folder as well. Take it out of ${lines.length === 1 ? "this line" : "these lines"}, or your next deployment may fail:${lines.join("")}`;
+    });
+    if (php.isThere && named.length === 0 && files.every(({ text, own }) => own === text)) {
+        left.push(`Nothing in this folder loaded the plugin. If auto_prepend_file does, in the settings of PHP or of your host, take it out there before you deploy. Your website stops at it otherwise.`);
+    }
+    if (changes.shown().length === 0 && left.length === 0) {
+        around.out("There is nothing of the plugin in this folder.");
+        return 0;
+    }
+    if (changes.shown().length > 0) {
+        around.out(`${options.dryRun ? "This is all that would change in this folder:" : "Taken out of this folder:"}\n\n${changes.shown().map((line) => `  ${line}`).join("\n")}\n`);
+    }
+    sayLeft(around, [...left, "Deploy your website, the way you always do."]);
+    around.out(`${number === ALONE ? "" : "\nWhat the service keeps of this website you delete on your private page, under Settings."}${options.dryRun ? "\nNothing was changed. Run it again without --dry-run to do it." : ""}`);
+    return 0;
+}
+
+// ---- A folder that nothing can be done in. There may be another way to the website all the same.
+
+/** What the private page does for a website, by what the service sees at its address. */
+const BY_PAGE: Record<string, string> = {
+    cloudflare: "But your website is behind Cloudflare, and there it goes in with one press.",
+    wordpress: "Your website is a WordPress, and there you upload the plugin like any other.",
+    prestashop: "Your website is a PrestaShop, and there you upload one file in its back office.",
+    php: "Your website runs on PHP, and there you upload one file. The rest goes by itself.",
+};
+
+/**
+ * Where nothing in a folder can take the plugin in, the website may have a way that needs nothing of its code: what the service sees at its address says so. Then it is
+ * signed up all the same, and its private page does the rest. Null where there is no such way.
+ */
+async function byPage(options: Options, around: Surroundings, dir: string, why: NoWayIn, helps: Helped[]): Promise<number | null> {
+    if (options.command === "check") {
+        return (mineIn(around, dir, "") ?? knownAs(around, options.site)) === undefined ? null : checkByNumber(options, around, dir, "");
+    }
+    if (options.command !== "init" || options.dryRun || options.isAlone || options.key !== "" || options.others.length > 0 || (options.site === "" && !around.isWatched)) {
+        return null;
+    }
+    if (options.site === "") {
+        around.out(`${why.short} There may be another way to your website.`);
+    }
+    const typed = await ownAddress(options.site || ((await around.ask("What is its address? ")) ?? ""), around);
+    if (typed.trim() === "") {
+        return null;
+    }
+    const mine = knownAs(around, typed);
+    const endpoint = serviceFor(options.endpoint, mine);
+    const asks = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ site: typed.trim() }) };
+    const { best = "" } = await call<{ best?: string }>(around.fetch, `${endpoint}/v1/lookup`, asks).catch(() => ({ best: "" }));
+    const isWordPress = why instanceof RunsOnPhp && why.wordpress;
+    const says = BY_PAGE[isWordPress ? "wordpress" : why instanceof RunsOnPhp && best !== "cloudflare" ? "php" : best];
+    // The file that is uploaded adds the same line, and to an encoded page nobody can.
+    if (says === undefined || (why instanceof RunsOnPhp && why.isSealed && best !== "cloudflare")) {
+        return null;
+    }
+    around.out(isWordPress || (why instanceof RunsOnPhp && best !== "cloudflare") || options.site === "" ? says : `${why.short} ${says}`);
+    const { key, ownerUrl, isKept } = mine !== undefined ? { key: mine.siteKey ?? "", ownerUrl: mine.ownerUrl, isKept: true } : await signUp({ around, dir, tell: around.out, helps, isByHand: true }, endpoint, typed);
+    around.out(mine !== undefined ? "It is signed up already." : "It is signed up now. No account needed.");
+    sayPageOf(around, { ownerUrl, isKept, key, run: runOther(around, options) });
+    if (around.isWatched) {
+        around.browse(ownerUrl);
+    }
+    around.out("");
+    const orHere = isWordPress ? `\n     Or where your website runs, with WordPress's command line:\n       wp plugin install ${endpoint}/cantic-maze.zip --activate\n       wp cantic-maze on --key=${key}` : "";
+    sayLeft(around, [`Go on on that page. It has the one thing to do, and says by itself once your website is connected.${orHere}`]);
     return 0;
 }
 
@@ -1315,6 +1956,18 @@ const isGone = async (around: Surroundings, endpoint: string, key: string): Prom
     );
 
 /**
+ * Why a key is not taken that somebody typed: one with a letter missing would take the place of the one that a website has, and guard nothing. "" where it is fine, or where nobody can say. "check" hears of it
+ * by itself.
+ */
+async function whyNotThisKey({ command, key, dryRun, endpoint }: Options, around: Surroundings): Promise<string> {
+    const at = (endpoint || DEFAULT_ENDPOINT).replace(/\/+$/, "");
+    const isNew = ["init", "update"].includes(command) && key !== "" && !dryRun;
+    return isNew && (/[^!-~]/.test(key) || (await isGone(around, at, key)))
+        ? `${at} does not know this key. Copy the whole line from your website's private page once more. If that page is gone, leave the key out, and your website is signed up anew. Nothing was changed`
+        : "";
+}
+
+/**
  * Signs up several websites that one Worker stands in front of, and says how it is given all their keys at once (keysOfMany). Each is a website of its own at the
  * service, with its own key and its own page. Nothing in the folder is edited: a Worker is put together by hand. Those from before keep their keys, whether they
  * are named again or not: the line has to have all of them, because it takes the place of the one from before.
@@ -1414,9 +2067,14 @@ async function initMany(options: Options, around: Surroundings, dir: string, pro
 }
 
 /** What somebody is told who asks how a website is that has no private page. */
-const GUARDS_BY_ITSELF = "This website guards by itself. Nothing is sent to us, so there is nothing to ask us either. Who was locked out, and why, stands in your website's own log.";
+const GUARDS_BY_ITSELF = "This website guards by itself. Nothing is sent to us, so there is nothing to ask us either.";
 /** The same, right after it was set up. */
-const NOBODY_ELSE = "Nobody was signed up, and your website never sends anything to us or to anybody else. So there is no made-up company, no private page and no alerts. Who was locked out, and why, stands in your website's own log.";
+const NOBODY_ELSE = "Nobody was signed up, and your website never sends anything to us or to anybody else. So there is no made-up company, no private page and no alerts.";
+/** What goes on after either of them: where its owner sees who was locked out. */
+const IN_ITS_LOG = " Who was locked out, and why, stands in your website's own log.";
+const NOT_SAID_IN_PHP = " The plugin for PHP does not say yet who was locked out.";
+/** The web server that runs PHP tells it who comes. Nobody is asked what stands in front of their website there: most would name that server, and then any visitor could write down who they are. */
+const FRONT_IN_PHP = " If something else stands in front of your web server, such as a load balancer, set CANTIC_TRUST_PROXY=1 where PHP runs. Without it nobody is locked out there.";
 /** Where many copies of a website run, each has to know whom another locked out. */
 /** The same word with a text behind it that nobody can guess, for a website of which many copies run. It is made here, so that nobody has to think of one. */
 const withText = (): string => `alone:${randomBytes(16).toString("hex")}`;
@@ -1426,7 +2084,7 @@ const SAY_IT_THERE = `Where your website runs, set this. Without it nothing chan
 const TAKE_THE_WORD_OUT = `If you set ${KEY_NAME}=alone where your website runs, take it out there. As long as it is set, it guards by itself.`;
 /** With the maze service that is found out from outside. Here nobody does, and without it all visitors look like one. */
 const saysWhatIsInFront = (isNext = false): string =>
-    `Say what stands in front of your website. Set this where it runs if it is nginx, Caddy, Traefik, a load balancer, or a host like Railway or Render (2 if there are two of them):\n       CANTIC_TRUST_PROXY=1\n     ${isNext ? "If nothing does, put one of them there: Next.js itself does not tell the plugin who comes." : "If nothing does, set it to 0."} As long as the plugin cannot tell your visitors apart it locks out nobody, and your log says so.`;
+    `Say what stands in front of your website. Set this where it runs if it is nginx, Caddy, Traefik, a load balancer, or a host like Railway or Render (2 if there are two of them):\n       CANTIC_TRUST_PROXY=1\n     ${isNext ? "If nothing does, put one of them there: Next.js itself does not tell the plugin who comes." : "If nothing does, set it to 0."} Not sure? Set it to 1. As long as the plugin cannot tell your visitors apart it locks out nobody, and your log says what to change.`;
 const BY_THAT_TEXT = "By that text they know each other. Keep it to yourself, like a password: whoever has it gets past the plugin. The lock is still weaker there than on one server. With our service every copy knows at once.";
 
 /** Puts the plugin into a website's code where it is to guard by itself (keys.ts). Nobody is signed up, and the maze service is asked nothing. */
@@ -1470,7 +2128,7 @@ async function initAlone(options: Options, around: Surroundings, dir: string, pr
     if (options.dryRun) {
         return sayDry(around, work.changes, left);
     }
-    around.out(`\n${isNew ? NOBODY_ELSE : "It goes on guarding by itself, as before."}\n\nTo take it all out again: ${runFrom(spec)} remove\n`);
+    around.out(`\n${isNew ? NOBODY_ELSE + IN_ITS_LOG : "It goes on guarding by itself, as before."}\n\nTo take it all out again: ${runFrom(spec)} remove\n`);
     sayLeft(around, left);
     end.isAloneNow = isNew;
     return 0;
@@ -1599,7 +2257,7 @@ async function putIn({ options, around, dir, project, changes, tell, left }: Wor
     around.out(
         (isMissing
             ? `\nStopped: ${project.manager} is not installed on this computer, and this website's packages are put in with it (${path.basename(project.lock)}). Your website's code was left as it was.\n`
-            : `\nStopped: the package could not be installed, so your website's code was left as it was. What ${project.manager} said is above.\nMany a company has its package manager wait some days before it takes a new version. Then it goes in once those are over.\n`) +
+            : `\nStopped: the package could not be installed, so your website's code was left as it was. What ${project.manager} said is above.\nDoes it say that this version is too new, or quarantined? Some package managers wait a day or longer with anything new. Then run this again tomorrow.\n`) +
             `This goes on from here${isMissing ? " once it is there" : ""}:\n  ${runFrom(spec)} update`,
     );
     return null;
@@ -2149,6 +2807,8 @@ if (isStarted(process.argv[1], import.meta.url) && isKeeping(process.argv.slice(
             spawn(command, args, { stdio: "ignore", detached: true }).on("error", () => undefined).unref();
         },
         node: process.versions.node,
+        machine: process.platform === "linux" ? (await import("./machine.js")).thisMachine() : undefined,
+        keyBeside: process.env.MAZE_KEY,
         isWatched: process.stdin.isTTY === true && process.stdout.isTTY === true && !process.env.CI,
         wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
         stay: async (onEnter) => {

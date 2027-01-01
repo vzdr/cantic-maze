@@ -315,6 +315,12 @@ foreach (['JSON', 'a form', 'a form in parts'] as $at => $how) {
 }
 $got = $ask('198.51.100.8', '/api/login', ['Content-Type' => 'application/json'], 'POST', '{"password":"right"}');
 $check('for anybody else it does', $got[0] === 200, $got);
+// "Sign in first" would tell whoever tries it that something is there.
+$triesAt = static function (string $from) use ($ask): array {
+    return array_slice($ask($from, '/no-such/login', ['Content-Type' => 'application/json'], 'POST', '{"email":"ana@mail.net","password":"guess"}'), 0, 2);
+};
+[$held, $anybody] = [$triesAt('203.0.113.10'), $triesAt('198.51.100.9')];
+$check('where the website has nowhere to sign in, it says so to somebody who is held as it does to anybody, if it can be asked', $anybody[0] === 404 && ($isAlone ? $held[0] === 401 : $held === $anybody), [$held, $anybody]);
 $got = $ask('198.51.100.7', '/robots.txt');
 $check('robots.txt stays as it is without the maze', $got[0] === 404 && $got[1] === 'nothing here', $got);
 $check('customers go on as before', $people($ask('198.51.100.7', '/api/customers', $customer)) && $ask('198.51.100.7', '/', $customer)[0] === 200);
@@ -404,7 +410,7 @@ foreach ([['Authorization' => 'Bearer right'], ['X-Api-Key' => 'right']] as $key
 $kept = static function (): \Cantic\Maze\Files {
     return new \Cantic\Maze\Files($GLOBALS['work'] . '/kept');
 };
-foreach (['Rules', 'Signs', 'Reading', 'Sent', 'Visitors', 'Whose', 'Leaks', 'Held', 'Store', 'Scales', 'View', 'Inert', 'Beside', 'Given', 'Logins', 'Marks', 'Signed', 'Maze', 'Input', 'Later', 'Look', 'Outgoing', 'Site'] as $part) {
+foreach (['Rules', 'Signs', 'Reading', 'Sent', 'Visitors', 'Whose', 'Leaks', 'Held', 'Store', 'Scales', 'View', 'Inert', 'Beside', 'Given', 'Logins', 'Hands', 'Tokens', 'House', 'Marks', 'Signed', 'Count', 'Maze', 'Input', 'Later', 'Look', 'Outgoing', 'Site'] as $part) {
     require_once "$root/cantic-maze/lib/$part.php";
 }
 // Which programs are the website's own is known by now: it takes a day.
@@ -519,22 +525,33 @@ $got = $ask('203.0.113.9', '/api/customers', ['X-Decoy-Inner' => str_repeat('0a'
 $check('whoever makes up the name of a question is no question', $got[0] === 401 && !$people($got), $got);
 // The website is asked something itself, on account of one that is held. On most servers the port a request came to is
 // read from the name that the visitor wrote: whoever is held must not have the plugin knock at another door.
-$knocks = static function (string $software): bool {
+$knocks = static function (string $software, string $name = 'shop.example.com'): string {
     $door = stream_socket_server('tcp://127.0.0.1:0');
     $port = (string) preg_replace('/^.*:/', '', (string) stream_socket_get_name($door, false));
+    // Another server, which is no business of the plugin's.
+    $another = stream_socket_server("tcp://127.0.0.2:$port");
     $_SERVER = ['SERVER_ADDR' => '127.0.0.1', 'SERVER_PORT' => $port, 'SERVER_SOFTWARE' => $software, 'REMOTE_ADDR' => '203.0.113.9'];
     $files = new \Cantic\Maze\Files(sys_get_temp_dir() . '/maze-ask-' . bin2hex(random_bytes(4)));
     $files->ready();
     $nothing = static function (): bool {
         return true;
     };
-    $heard = (new \Cantic\Maze\Beside($files, 'time'))->ask(['method' => 'GET', 'target' => '/', 'host' => "shop.example.com:$port", 'headers' => [], 'seconds' => 1], $nothing, $nothing);
+    $line = static function (array $how): void {
+        $line = curl_init();
+        curl_setopt_array($line, $how);
+        curl_exec($line);
+    };
+    $heard = (new \Cantic\Maze\Beside($files, 'time', $line))->ask(['method' => 'GET', 'target' => '/', 'host' => "$name:$port", 'headers' => [], 'seconds' => 1], $nothing, $nothing);
     $files->clear();
-    [$who, $none, $others] = [[$door], null, null];
-    return !$heard && stream_select($who, $none, $others, 0) === 1;
+    [$who, $none, $others] = [['here' => $door, 'at another server' => $another], null, null];
+    stream_select($who, $none, $others, 0);
+    return $heard ? 'heard' : implode(' and ', array_keys($who));
 };
-$check('beside nginx, which knows the port, the website is asked there', $knocks('nginx/1.27'));
-$check('and never at a port that only a visitor named', !$knocks('Apache/2.4') && !$knocks('LiteSpeed'));
+$check('beside nginx, which knows the port, the website is asked there', $knocks('nginx/1.27') === 'here');
+$check('and never at a port that only a visitor named', $knocks('Apache/2.4') === '' && $knocks('LiteSpeed') === '');
+foreach (['127.0.0.2', 'x@127.0.0.2', '127.0.0.2/x', '127.0.0.2#x', '127.0.0.2?x', '%31%32%37.0.0.2', "\xef\xbc\x91\xef\xbc\x92\xef\xbc\x97.0.0.2", '[::ffff:127.0.0.2]', 'a b', "caf\xe9.test", 'x\\y'] as $name) {
+    $check("a visitor who names the website " . preg_replace('/[^\x20-\x7e]/', '?', $name) . ' has nobody else asked', $knocks('nginx/1.27', $name) === 'here', $knocks('nginx/1.27', $name));
+}
 $log = (string) file_get_contents("$work/log");
 $check('PHP has nothing to complain about', preg_match('/(?:Warning|Notice|Deprecated|Fatal|Error)/', $log) !== 1, (string) (preg_grep('/Warning|Notice|Deprecated|Fatal|Error/', explode("\n", $log)) ? implode(' ', preg_grep('/Warning|Notice|Deprecated|Fatal|Error/', explode("\n", $log))) : ''));
 echo $failed === 0 ? "ALL OF IT WORKS.\n" : "$failed FAILED\n";

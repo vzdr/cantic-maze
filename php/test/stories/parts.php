@@ -758,6 +758,16 @@ foreach (['by itself' => [], 'with a maze' => ['connected' => true, 'send' => st
     $maze = new Maze($store, ['key' => 'cd_h', 'hunt' => 'watch'] + $options, $now);
     check("one that only watches, $how, lists whoever asks for the bait like anything else that it would shut out, and holds nobody", [$maze->handle(new Request('GET', '/.git/config', $program, '203.0.113.96')), array_column($maze->caught(), 'signs'), preg_grep('/^h-/', array_keys($store->kept))], [null, [['bait']], []]);
 }
+$store = new Memory($now);
+$maze = new Maze($store, ['key' => 'cd_h', 'hunt' => 'watch'], $now);
+$maze->handle(new Request('GET', '/.env', $program, '203.0.113.95'));
+foreach (array_merge(['/.git/config'], array_fill(0, 59, '/.env')) as $address) {
+    $maze->handle(new Request('GET', $address, $program, '203.0.113.96'));
+}
+$maze->handle(new Request('GET', '/.env', ['user-agent' => 'another/1'] + $program, '203.0.113.96'));
+check('whoever goes on and on is one line of the list, with how often it was and where it began, and pushes nobody else off it', array_map(static function (array $one): array {
+    return [$one['from'], $one['path'], $one['times'] ?? 1];
+}, $maze->caught()), [['203.0.113.96', '/.env', 1], ['203.0.113.96', '/.git/config', 60], ['203.0.113.95', '/.env', 1]]);
 check('and to the owner\'s own scanner', $atThe('that it is the owner\'s scanner', true, new Request('GET', '/.env', $program, '203.0.113.97')), null);
 
 // ---- asking the website beside a request

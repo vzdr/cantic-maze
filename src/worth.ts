@@ -23,6 +23,8 @@ export interface Passing {
     signsIn: boolean;
     /** After how many different records at this address its answer is seen in any case (Asked in weigh.ts). */
     mostGiven?: number;
+    /** Whether the first of its records are each seen: what a tool is told with one person's login is compared with what it is told with the next one's (hands.ts). */
+    isCompared?: boolean;
     /** The name its records are counted by, where that is not its visitor's: that of the sign-in it shows. */
     walker?: string;
     /** The name its visitor is counted by, that of everybody like it at its address, and its network. shared is whether the first is several people's. */
@@ -54,6 +56,8 @@ const CURIOUS = { signIns: 10, records: 10, rare: 8, unknown: 4 };
 const WINDOW_MS = 10 * 60_000;
 /** A program may read so many records at one address, where others are given theirs, before anybody looks. */
 const A_FEW_RECORDS = 3;
+/** So many of a tool's are compared. It goes on to read thousands at times, and each that is seen costs the website a second request. */
+const A_FEW_COMPARED = 30;
 /** What visitors from this many networks asked for is what the website is used for. */
 const USUAL_VISITORS = 3;
 /** What was given to somebody is taken to be there for a day, and so is what lies beside so many others that are. */
@@ -105,7 +109,8 @@ export function createWorth(now: () => number, unproven: (visitor: string) => bo
         const isKnown = isGiven(kind, shape);
         if (record !== "") {
             const walked = walks.add(`${nameOfWalker(one)} ${shape}`, record);
-            return walked >= (one.mostGiven ?? Number.POSITIVE_INFINITY) || (!(isKnown && walked <= A_FEW_RECORDS) && (unproven(name) || oneInSome()));
+            const isCompared = one.isCompared === true && walked <= A_FEW_COMPARED;
+            return isCompared || walked >= (one.mostGiven ?? Number.POSITIVE_INFINITY) || (!(isKnown && walked <= A_FEW_RECORDS) && (unproven(name) || oneInSome()));
         }
         if (isKnown) {
             return !isUsual && unproven(name);

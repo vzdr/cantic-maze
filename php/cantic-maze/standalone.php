@@ -2,9 +2,9 @@
 // Cantic Maze for any PHP website that is not WordPress. One line, before anything else, in the file
 // that answers every request (index.php as a rule):
 //
-//   require __DIR__ . '/cantic-maze/standalone.php';
+//   @include __DIR__ . '/cantic-maze/standalone.php';
 //
-// or for all files at once, in php.ini or .user.ini:
+// (with a require the website would stop there once the plugin's folder is gone), or for all files at once, in php.ini or .user.ini:
 //
 //   auto_prepend_file = /path/to/cantic-maze/standalone.php
 //
@@ -38,7 +38,8 @@ if (PHP_VERSION_ID < 70400) {
     }
 } elseif (is_file(__DIR__ . '/start.php')) {
     try {
-        require __DIR__ . '/start.php';
+        // It may be gone by now, or be shut: whoever brings the plugin up to date, or takes it out, does so while the website runs.
+        @include __DIR__ . '/start.php';
     } catch (Throwable $error) {
         // It was cut short on its way here.
         unset($error);

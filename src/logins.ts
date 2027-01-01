@@ -46,6 +46,8 @@ export interface SignIn {
     at: number;
     /** Whether somebody said their name for it. No other one is followed. */
     isNamed: boolean;
+    /** What stands for that name: two sign-ins with the same are one person's. */
+    whose: number;
     /** Whether it is certain that the website took it (tookSignIn in hunt.ts). */
     isSure: boolean;
     /** The names of its cookies. */
@@ -60,6 +62,8 @@ export interface Logins {
     signsIn(shown: Thing[], out: Thing[], name: string, isSure: boolean, also?: SignIn): SignIn | undefined;
     /** Notes what it handed out at any other time. */
     handsOut(shown: Thing[], out: Thing[]): void;
+    /** Notes that somebody made something of what came with a sign-in (tokens.ts): whoever shows it has that one as well. The first few are enough, because whoever makes many is held by then. */
+    isMadeOf(mark: number, own: number): void;
     /** Notes what was shown by somebody whom the website gave something that it gives no stranger. */
     takes(shown: Thing[]): void;
     /** Notes what was shown by somebody whom it turned away, or sent to where one signs in. whose is the plugin's own name for them. */
@@ -168,18 +172,26 @@ function parted(pair: string): [name: string, value: string] {
 
 const isNoSignIn = (name: string): boolean => A_FORMS_OWN.test(name) || !mayBeASignIn(name);
 
+/** Keys without the word before each that says of what kind it is. One with a name and a password in it is another sign-in every time, and left out. */
+const keysOf = (said: string[]): string[] =>
+    said
+        .map((key) => key.trim())
+        .filter((key) => key.length >= SHORTEST && !/^(?:basic|digest)\b/i.test(key))
+        .map((key) => key.replace(/^[\w-]{1,20}\s+/, "").trim());
+
+/** What stands in the headers of a request by which the website may know who somebody is: each value, and the name of its cookie. */
+export function valuesShown(headers: Headers): [value: string, called: string][] {
+    const cookies = (headers.get("cookie") ?? "").split(";", MOST_COOKIES).map(parted);
+    const keys = keysOf([headers.get("authorization") ?? "", ...rules().visitors.keyHeaders.map((name) => headers.get(name) ?? "")]);
+    return [...cookies.flatMap(([name, value]): [string, string][] => (value.length < SHORTEST || isNoSignIn(name) ? [] : [[value, name]])), ...keys.map((key): [string, string] => [key, ""])];
+}
+
 /** All that a request shows by which the website may know who somebody is. */
 export function thingsIn(headers: Headers, url: URL): Thing[] {
-    const { keyHeaders, keyFields } = rules().visitors;
-    const cookies = (headers.get("cookie") ?? "").split(";", MOST_COOKIES).map(parted);
+    const { keyFields } = rules().visitors;
     const fields = url.search === "" ? [] : queryOf(url).filter(([name]) => keyFields.test(name));
-    const keys = [headers.get("authorization") ?? "", ...keyHeaders.map((name) => headers.get(name) ?? ""), ...fields.map(([, value]) => value)].map((value) => value.trim());
-    const things = [
-        ...cookies.map(([name, value]) => (value.length < SHORTEST || isNoSignIn(name) ? null : thingOf(value, name))),
-        // With a name and a password in it, it is another sign-in every time.
-        ...keys.map((key) => (key.length < SHORTEST || /^(?:basic|digest)\b/i.test(key) ? null : thingOf(key.replace(/^[\w-]{1,20}\s+/, "").trim(), ""))),
-    ];
-    return [...new Map(things.filter((thing) => thing !== null).map((thing) => [thing.mark, thing])).values()];
+    const shown = [...valuesShown(headers), ...keysOf(fields.map(([, value]) => value)).map((key) => [key, ""])];
+    return [...new Map(shown.flatMap(([value, called]) => thingOf(value, called) ?? []).map((thing) => [thing.mark, thing])).values()];
 }
 
 /** What the lines of an answer hand out that set a cookie. What a script on a page can read may be anything, but for what somebody is given for signing in. */
@@ -298,6 +310,8 @@ interface Handed {
     latest: number[];
     /** Whether nobody saw it being handed out for signing in: only the owner's word says that it is a sign-in. */
     isBySaying?: boolean;
+    /** How many that somebody made of it are known. */
+    made?: number;
 }
 
 /** What is known of what the website hands out under a name. */
@@ -391,7 +405,7 @@ export function createLogins(now: () => number, loginCookies: string[] = []): Lo
             .map((thing) => {
                 const { mark, called } = thing;
                 // Nobody knows since when it is theirs. What stands for it is a number for it as well, and no other sign-in has such a long one.
-                const itself = { signIn: { id: mark, at: Number.NEGATIVE_INFINITY, isNamed: false, isSure: false, cookies: new Set([called]) }, called, since: now(), chain: mark, latest: [mark], isBySaying: true };
+                const itself = { signIn: { id: mark, at: Number.NEGATIVE_INFINITY, isNamed: false, whose: NOBODY, isSure: false, cookies: new Set([called]) }, called, since: now(), chain: mark, latest: [mark], isBySaying: true };
                 return { thing, its: handed.get(mark) ?? itself };
             });
 
@@ -418,7 +432,7 @@ export function createLogins(now: () => number, loginCookies: string[] = []): Lo
             if (brought.length === 0) {
                 return also;
             }
-            const signIn = also ?? { id: ++signIns, at, isNamed: name !== "", isSure, cookies: new Set<string>() };
+            const signIn = also ?? { id: ++signIns, at, isNamed: name !== "", whose: longMarkOf(name.toLowerCase()), isSure, cookies: new Set<string>() };
             signIn.isSure ||= isSure;
             // Whoever was known before is known still: a token lives for some minutes, and what it is changed for says nothing new of them.
             const since = Math.min(at, ...its.map((one) => one.since));
@@ -461,6 +475,13 @@ export function createLogins(now: () => number, loginCookies: string[] = []): Lo
             }
         },
         givesAnybody,
+        isMadeOf(mark, own) {
+            const its = handed.get(own);
+            if (its !== undefined && !handed.has(mark) && (its.made ?? 0) < MOST_OF_ONE) {
+                its.made = (its.made ?? 0) + 1;
+                remember(handed, mark, its, MOST_HANDED);
+            }
+        },
         turnsAway(shown, whose) {
             for (const { mark } of saidIn(shown).map(({ thing }) => thing)) {
                 if (!taken.has(mark) && turned.note(String(mark), whose)) {

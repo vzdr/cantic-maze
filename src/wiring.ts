@@ -31,7 +31,7 @@ export const renamed = (text: string): string =>
 
 /** Where the plugin's own file beside a layout goes from its earlier name. Null for any other file. */
 export const renamedFile = (file: string): string | null => {
-    const at = new RegExp(`(^|[\\\\/])${OLD_TUNNELS_FILE}(\\.[jt]sx)$`).exec(file);
+    const at = new RegExp(`(^|[\\\\/])${OLD_TUNNELS_FILE}(\\.(?:js|[jt]sx))$`).exec(file);
     return at === null ? null : `${file.slice(0, at.index)}${at[1]}${TUNNELS_FILE}${at[2]}`;
 };
 

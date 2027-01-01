@@ -23,7 +23,7 @@ final class Rules
     private const BUILT = __DIR__ . '/../rules.json';
     private const LONGEST = 200000;
     private const BARS = ['missing', 'missingPages', 'refusedBare', 'refused', 'rejected', 'signIns', 'records', 'together', 'timesServed'];
-    private const PARTS = ['signs', 'known', 'sent', 'addresses', 'visitors', 'leaks', 'enough', 'people', 'off'];
+    private const PARTS = ['signs', 'known', 'sent', 'addresses', 'visitors', 'leaks', 'enough', 'people', 'off', 'noted'];
 
     /** @var array<string, mixed> The rules as they are written. PHP reads them anew with every request, and an ordinary one takes few of them: so each part is made ready once somebody asks for it. */
     private $written;
@@ -45,6 +45,8 @@ final class Rules
     public $people;
     /** @var array<string, bool> Signs that are switched off. */
     public $off;
+    /** @var array<string, bool> Signs that are only noted: the owner is told, and nobody is locked out for it. */
+    public $noted;
 
     /** @var self|null */
     private static $current = null;
@@ -91,7 +93,7 @@ final class Rules
         }
         [$this->number, $this->written, $this->areTried] = [$written['number'], self::filledIn($written), $areTried];
         // What is not there is asked for in another way: __get.
-        unset($this->signs, $this->known, $this->sent, $this->addresses, $this->visitors, $this->leaks, $this->enough, $this->people, $this->off);
+        unset($this->signs, $this->known, $this->sent, $this->addresses, $this->visitors, $this->leaks, $this->enough, $this->people, $this->off, $this->noted);
     }
 
     /** Makes a part ready, the first time that it is asked for. */
@@ -115,7 +117,8 @@ final class Rules
             case 'people':
                 return $this->$part = self::counts($written, self::BARS);
             case 'off':
-                return $this->off = $written === [] ? [] : $this->set($written);
+            case 'noted':
+                return $this->$part = $written === [] ? [] : $this->set($written);
         }
         throw new \LogicException("rules have no $part"); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- caught here, and shown to nobody
     }
@@ -215,6 +218,7 @@ final class Rules
             return $built[$part] ?? [];
         };
         $written['known'] = $written['known'] ?? [];
+        $written['noted'] = $written['noted'] ?? $usual('noted');
         $written['signs']['plain'] = $written['signs']['plain'] ?? $usual('signs')['plain'] ?? null;
         $written['signs']['inBare'] = $written['signs']['inBare'] ?? [];
         $written['sent'] = $written['sent'] ?? $usual('sent');

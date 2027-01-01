@@ -6,4 +6,4 @@ dist/
 *.tgz
 php/cantic-maze/rules.json
 php/cantic-maze/known.json
-php/test/vectors.json
+php/test/vectors*.json

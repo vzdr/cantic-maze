@@ -22,7 +22,8 @@ import { isInCluster, shelfHere } from "./shelf.js";
 import { askedName, INNER_HEADER, isAskedBy, isWrittenAsTold, KNOCK_HEADER, outsideAnswer, ownStatus, readOwnRobots, sendThrough, sentAnswer, strangersHeaders, TRIED_HEADER, underName } from "./inner.js";
 import { isPage } from "./leaks.js";
 import { askSelf, asWritten, isNearby, nodesHere, writtenIn } from "./self.js";
-import { isNo, isOne, unquoted, withoutKey } from "./small.js";
+import { aside, isNo, isOne, sayer, unquoted, withoutKey } from "./small.js";
+import { createCount } from "./street.js";
 import { isFixed, madeAnew, originOf, type Stranger, type Website, WITH_EVERY_PAGE } from "./view.js";
 import { whereOf } from "./where.js";
 
@@ -91,9 +92,10 @@ const KNOCK_AGAIN_MS = 10 * 60_000;
 /**
  * Whose request this is, and whether the platform or the owner vouches for that. A header only
  * counts where the platform writes it itself: anywhere else it is whatever the sender wrote, or
- * what the maze service has to try out first (rule 11 in core.ts).
+ * what the maze service has to try out first (rule 11 in core.ts). counted is for a website that
+ * guards by itself, where nobody tries anything out (street.ts).
  */
-function visitorOf(request: Request, options: NextMazeOptions): Visitor {
+function visitorOf(request: Request, options: NextMazeOptions, counted: ReturnType<typeof createCount> | null): Visitor {
     const said = (name: string) => request.headers.get(name)?.trim() ?? "";
     // Vercel writes the address it was reached from into X-Real-IP, over anything the sender put there.
     if (env("VERCEL") !== undefined) {
@@ -101,7 +103,7 @@ function visitorOf(request: Request, options: NextMazeOptions): Visitor {
     }
     const proxies = proxiesInFront(options.trustProxy ?? env("CANTIC_TRUST_PROXY"));
     if (proxies > 0) {
-        return visitorBehind(reachedFrom(request.headers.get("x-forwarded-for"), proxies), request.headers);
+        return counted === null ? visitorBehind(reachedFrom(request.headers.get("x-forwarded-for"), proxies), request.headers) : counted(proxies, request.headers);
     }
     // Nothing vouches for an address here. One is noted for the owner's page; nobody is held by it.
     return { clientIp: said("cf-connecting-ip") || said("x-real-ip") || firstForwarded(request.headers.get("x-forwarded-for")), vouched: false };
@@ -252,15 +254,16 @@ function inItsWords(answer: Response, to: string | null = null): Response {
     return answer;
 }
 
-/** An answer that is made at one go, with its length where Next.js says it: of a file. */
+/** An answer that is made at one go, with its length where Next.js says it: of a file, and of whatever lies ready. */
 async function withItsLength(answer: Response): Promise<Response> {
-    if (originOf(answer) !== undefined || !answer.headers.has("accept-ranges") || answer.headers.has("content-length") || answer.body === null) {
+    const isSaid = answer.headers.has("accept-ranges") || writtenIn(answer).headers.some(([name]) => name.toLowerCase() === "content-length");
+    if (originOf(answer) !== undefined || !isSaid || answer.headers.has("content-length") || answer.body === null) {
         return answer;
     }
     const body = await answer.arrayBuffer();
     const headers = new Headers(answer.headers);
     headers.set("content-length", String(body.byteLength));
-    return new Response(body, { status: answer.status, headers });
+    return madeAnew(answer, body, { status: answer.status, headers });
 }
 
 /**
@@ -316,6 +319,7 @@ function mazeFrom(options: NextMazeOptions): { keys: () => Keys; make: () => Maz
             siteKey,
             isAlone,
             isByItself: keys().isByItself,
+            inFront: proxiesInFront(options.trustProxy ?? env("CANTIC_TRUST_PROXY")) || undefined,
             memory: isAlone ? undefined : memoryOn(shelfHere(), siteKey),
             ...settingsIn(env, options),
         });
@@ -368,7 +372,8 @@ function canChange(headers: Headers): boolean {
 function deciding(options: NextMazeOptions): (request: Request, event: NextEvent | undefined, isTheirs: boolean) => Promise<Decided> {
     const { keys, make } = mazeFrom(options);
     const sayWithoutKey = withoutKey(options.warn);
-    const say = options.warn ?? ((message: string) => console.warn(message));
+    const say = sayer(options.warn);
+    const counted = createCount();
     let warned = false;
     // A platform that is not Next.js's own server writes every answer down in its own way.
     const isHosted = PLATFORMS.some(([name]) => env(name) !== undefined);
@@ -446,11 +451,12 @@ function deciding(options: NextMazeOptions): (request: Request, event: NextEvent
             const isByName = isReached || named.gets;
             if (site !== null && request.method === "GET" && url.pathname === "/robots.txt" && (await plugin.hasRobotsEntrances())) {
                 // A proxy cannot change the pages Next.js renders, so every entrance goes here.
-                const original = await readOwnRobots(site, inner, request.headers, doFetch, isByName);
-                if (original === null) {
+                const robots = await readOwnRobots(site, inner, request.headers, doFetch, isByName);
+                if (robots === null) {
                     return GOES_ON;
                 }
-                return { answer: new Response(await plugin.robots(original, { everything: true }), { headers: { "content-type": "text/plain; charset=utf-8" } }) };
+                const answer = await plugin.robotsAnswer(robots, { everything: true });
+                return { answer: isHosted ? answer : inItsWords(await withItsLength(answer)) };
             }
             const own = site === null ? undefined : (pathname: string, search?: string) => ownStatus(site, pathname, inner, request.headers, doFetch, search);
             // And so is what an outsider is shown there.
@@ -468,10 +474,10 @@ function deciding(options: NextMazeOptions): (request: Request, event: NextEvent
             // A live connection cannot be sent on through here: what came back would be an ordinary answer, and its visitor would wait for ever.
             const isLive = request.headers.has("upgrade");
             const through = watching && site !== null && isByName && !isLive ? () => sendThrough(request, site, inner, doFetch) : undefined;
-            const context: MazeContext = { ...visitorOf(request, options), waitUntil, own, through, isGivenWhole: true, answers: heard !== undefined, hasProxy: isTheirs, ...website };
+            const context: MazeContext = { ...visitorOf(request, options, keys().isByItself ? counted : null), waitUntil, own, through, isGivenWhole: true, answers: heard !== undefined, hasProxy: isTheirs, ...website };
             const answer = await plugin.handle(request, context);
             if (answer === null && heard !== undefined) {
-                heard.then = (status, cookies, isChallenge, type, to) => void plugin.answered(request, context, status, cookies, isChallenge, type, to);
+                heard.then = (...said) => aside(() => plugin.answered(request, context, ...said));
             }
             if (answer === null || answer === itself) {
                 return answer === null ? GOES_ON : { answer, goesOn: "as a stranger's" };
@@ -594,7 +600,7 @@ export function inFrontOf(site: object, options: NextMazeOptions = {}, asked?: {
     const written = (matcher: unknown) => [matcher ?? "/:path*"].flat().map((one) => JSON.stringify(one));
     const others = asked === undefined ? [] : written((config as { matcher?: unknown } | undefined)?.matcher).filter((one) => !written(asked.matcher).includes(one));
     if (others.length > 0) {
-        (options.warn ?? ((message: string) => console.warn(message)))(
+        sayer(options.warn)(
             `Cantic Maze: your own middleware runs for ${others.join(", ")} by now, and the file in front of it does not name that. Whoever asks for a live connection there goes by both of them. Bring it up to date: npx @cantic/maze@latest update`,
         );
     }

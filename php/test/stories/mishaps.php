@@ -372,7 +372,7 @@ $reads = static function (array $targets, string $from = '198.51.100.7') use (&$
 };
 check('what anybody would try is none of many, wherever it stands', $reads(['/blog/prices', '/blog/archive', '/blog/order-items', '/blog/users-2']), 0);
 check('three things with names of their own make a shelf, and from then on nothing is written for it', [$reads(['/blog/oak-a', '/blog/oak-a', '/blog/oak-b']), $reads(['/blog/oak-c']), $reads(['/blog/oak-d', '/blog/oak-e', '/blog/oak-a'])], [2, 1, 0]);
-check('what is written of it is a few letters for the folder, and until when. Of whoever read it there is nothing', [preg_match('/^\{"[0-9a-f]{10}":\[\d{10}\]\}$/D', (string) json_encode($site->store->get('shelves'))), array_keys($site->store->kept)], [1, ['shelves']]);
+check('what is written of it is a few letters for the folder, and until when. Of whoever read it there is nothing', [preg_match('/^\{"[0-9a-f]{10}":\[\d{10}\]\}$/D', (string) json_encode($site->store->get('shelves'))), array_values(preg_grep('/^house-/', array_keys($site->store->kept), PREG_GREP_INVERT))], [1, ['shelves']]);
 $reads(['/', '/oak-a', '/oak-b', '/oak-c', '/api/oak-a', '/api/oak-b', '/api/oak-c']);
 foreach (['oak-a', 'oak-b', 'oak-c'] as $name) {
     $site->ask('198.51.100.7', "/account/$name", $ana);

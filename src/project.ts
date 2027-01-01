@@ -6,6 +6,7 @@ import * as path from "node:path";
 import { codeOf, isUsed, loadsIn, skeletonOf, type Style, styleOf, valueAt } from "./code.js";
 import { DEFAULT_ENDPOINT } from "./core.js";
 import { binOf, exists, findUp, foldersUp, isIgnored, looksLikeNext, type PackageFile, packageFolder, packageOf, read, websitesIn } from "./folders.js";
+import { isWordPress, LINE_BY_HAND, phpBelow, phpIn, PLACE_BY_HAND } from "./php.js";
 import { FIRST, filesStarted, HOSTS_GO_BY, NEEDS_THE_PACKAGE, pluginFirst, TOOLS } from "./scripts.js";
 import { appIn, forAWorker, isAsNow, isFrontFile, isOurNextFile, lines, matchersFor, namedByTheirs, PACKAGE, settingOf, siteFile, sizeIn, START_LINE, whyNotInFront } from "./wiring.js";
 
@@ -57,29 +58,52 @@ export interface Project {
     byHand?: string;
 }
 
-/** A website that runs on PHP has a plugin of its own, which this installer cannot put in. It says how that is done. */
-export class RunsOnPhp extends Error {
-    constructor(readonly wordpress: boolean) {
-        super(wordpress ? "This is a WordPress website." : "This website runs on PHP.");
+/** Nothing in a folder can take the plugin in. There may be another way to the website all the same, which needs nothing of its code. short is why, and no more. */
+export class NoWayIn extends Error {
+    constructor(
+        readonly short: string,
+        message = short,
+    ) {
+        super(message);
+    }
+}
+
+/** Why there is none, and what else there is. Nothing was changed by then. */
+const noWay = (why: string, how = ""): NoWayIn => new NoWayIn(`${why}.`, `${why}, so nothing was changed.${how === "" ? "" : ` ${how}`}`);
+
+/** A website that runs on PHP, into whose folder this installer cannot put the plugin. It says how that is done. */
+export class RunsOnPhp extends NoWayIn {
+    /** isSealed is whether nothing can be added to its first page, by whomever: neither by its owner, nor by the file that is uploaded. */
+    constructor(
+        readonly wordpress: boolean,
+        why = "",
+        readonly isSealed = false,
+    ) {
+        super(wordpress ? "This is a WordPress website." : `This website runs on PHP${why}.`);
     }
 
     /** What to do instead. key is the website's own, when there is one already. */
     how(endpoint: string, key: string): string {
         const zip = `${endpoint}/cantic-maze.zip`;
         const theirs = key === "" ? "" : ` --key=${key}`;
+        if (this.isSealed) {
+            return `${this.message} Nothing was changed, and nobody was signed up.\nThe plugin can stand in front of your website instead, and needs nothing of its code:\n  ${RUN} yourwebsite.com --in-front`;
+        }
         return this.wordpress
             ? `${this.message} It has a plugin of its own. With WordPress's command line:\n\n  wp plugin install ${zip} --activate\n  wp cantic-maze on${theirs}\n\nWithout it, get the plugin as a file at ${endpoint}, upload it under Plugins, Add New, and press Activate.`
-            : `${this.message} It has a plugin of its own:\n\n  1. Unpack ${zip} beside your website's files, outside the public folder.\n  2. Put your website's key into CANTIC_SITE_KEY where PHP runs.\n  3. In the file that answers every request, usually index.php, before anything else:\n\n     require __DIR__ . '/cantic-maze/standalone.php';\n\nAt ${endpoint} you get the same file with your website's key already in it.`;
+            : `${this.message} It has a plugin of its own:\n\n  1. Unpack ${zip} beside your website's files, outside the public folder.\n  2. Put your website's key into CANTIC_SITE_KEY where PHP runs.\n  3. In the file that answers every request, usually index.php, ${PLACE_BY_HAND}, with the way from there to that folder in it:\n\n     ${LINE_BY_HAND}\n\nAt ${endpoint} you get the same file with your website's key already in it.`;
     }
 }
 
-const WORDPRESS_FILES = ["wp-config.php", "wp-load.php", "wp-content"];
-const PHP_FILES = ["composer.json", "artisan", "index.php", "public/index.php"];
-
 function throwIfPhp(dir: string) {
-    const has = (files: string[]) => files.some((file) => exists(path.join(dir, file)));
-    if (has(WORDPRESS_FILES) || has(PHP_FILES)) {
-        throw new RunsOnPhp(has(WORDPRESS_FILES));
+    const wordpress = isWordPress(dir);
+    const php = wordpress ? null : phpIn(dir);
+    // A composer.json at the top may be there for tools, or for several websites below it.
+    if (php !== null && php.places.length === 0 && !php.isThere && phpBelow(dir).length > 0) {
+        throw new HoldsWebsites(websitesBelow(dir));
+    }
+    if (wordpress || php !== null) {
+        throw new RunsOnPhp(wordpress);
     }
 }
 
@@ -92,11 +116,27 @@ const LOCKS: [file: string, manager: Manager][] = [
     ["package-lock.json", "npm"],
 ];
 
+/** The folder is no website itself. The ones that it holds lie in these folders of it. */
+export class HoldsWebsites extends Error {
+    constructor(readonly folders: string[]) {
+        super(`This folder holds several packages. Go to the one of your website, and run this again there:\n${folders.map((one) => `  cd ${one}`).join("\n")}`);
+    }
+
+    /** The one that is meant, where there is no other. What only shows or tells something about a website is a website as well, and mostly another one. */
+    get only(): string | null {
+        const [first, ...others] = this.folders;
+        return others.length === 0 && !/(?:^|[/_-])(?:docs?|documentation|storybook|styleguide|examples?|samples?|demos?|playground|sandbox|tests?|e2e)$/i.test(first) ? first : null;
+    }
+}
+
+/** The websites below a folder that is none itself, by their folders in it: those in Node.js, and those in PHP. */
+export const websitesBelow = (dir: string): string[] => [...new Set([...websitesIn(dir, true), ...phpBelow(dir)])].sort();
+
 /** Stops where a folder only holds several packages, and says where the websites among them are. isNoWebsite is whether it is certain that it is none itself. */
 function throwIfAbove(dir: string, isNoWebsite = false) {
-    const inside = websitesIn(dir, isNoWebsite);
+    const inside = isNoWebsite ? websitesBelow(dir) : websitesIn(dir);
     if (inside.length > 0) {
-        throw new Error(`This folder holds several packages. Go to the one of your website, and run this again there:\n${inside.map((one) => `  cd ${one}`).join("\n")}`);
+        throw new HoldsWebsites(inside);
     }
 }
 
@@ -320,13 +360,13 @@ function throwIfNeverAsked(dir: string, version: number, isInstalled: boolean, i
     const settings = settingsOf(dir);
     const nothing = "so nothing was changed.";
     if (version > 0 && (version < 1300 || (version < OLDEST_NEXT && isInstalled))) {
-        throw new Error(`This website runs on Next.js ${Math.floor(version / 100)}.${version % 100}. The plugin needs version 13.1 or newer, and is tried out with 14, 15 and 16, ${nothing}`);
+        throw noWay(`This website runs on Next.js ${Math.floor(version / 100)}.${version % 100}. The plugin needs version 13.1 or newer, and is tried out with 14, 15 and 16`);
     }
     // However it is written: by a condition, or by way of a name.
     const putOut = settings.find(({ code }) => /["'`]export["'`]/.test(code) && /\boutput\b/.test(code));
     const isAlways = putOut !== undefined && settingOf(putOut.source, "output") === "export";
     if (putOut !== undefined && (isAlways || !isMeant)) {
-        throw new Error(`This website ${isAlways ? "is" : "can be"} put out as plain files (output: "export" in ${putOut.file}), and there is no server then that the plugin could run in, ${nothing} ${IN_FRONT}${isAlways ? "" : NEVERTHELESS}`);
+        throw noWay(`This website ${isAlways ? "is" : "can be"} put out as plain files (output: "export" in ${putOut.file}), and there is no server then that the plugin could run in`, `${IN_FRONT}${isAlways ? "" : NEVERTHELESS}`);
     }
     // Next.js asks its proxy for nothing outside of that path, and the maze service knocks at the top.
     const alone = "The plugin only works on a website that has its address to itself";
@@ -341,8 +381,9 @@ function throwIfNeverAsked(dir: string, version: number, isInstalled: boolean, i
     }
     const http2 = serverOverHttp2(dir);
     if (http2 !== undefined && !isMeant) {
-        throw new Error(
-            `This website runs behind a server of its own that speaks HTTP/2 (${inCode(http2)}). Next.js answers every request there with an error as soon as a website has a proxy file, and the plugin is one, ${nothing} ${IN_FRONT}\nIs that another server, and Next.js answers over HTTP/1.1? Install ${PACKAGE} there first, and run this again.`,
+        throw noWay(
+            `This website runs behind a server of its own that speaks HTTP/2 (${inCode(http2)}). Next.js answers every request there with an error as soon as a website has a proxy file, and the plugin is one`,
+            `${IN_FRONT}\nIs that another server, and Next.js answers over HTTP/1.1? Install ${PACKAGE} there first, and run this again.`,
         );
     }
 }
@@ -477,32 +518,31 @@ const PUTS_ON_NODE = /^(?:@sveltejs\/adapter-node|@astrojs\/node|@react-router\/
 function throwIfNoServer(dir: string, deps: Record<string, string>, scripts: Record<string, string>) {
     const code = codeFiles(dir).filter((file) => !ONLY_TRIES.test(file)).map((file) => codeOf(read(path.join(dir, file)) ?? ""));
     const isServed = Object.keys(deps).some((name) => SERVES.test(name) && !isPutOut(dir, name)) || Object.entries(scripts).some(([name, script]) => /^(?:start|serve|server|prod)/.test(name) && RUNS_A_SERVER.test(script));
-    const nothing = "so nothing was changed.";
     if (PACKAGE in deps) {
         return;
     }
     if (code.some((one) => /\bBun\s*\.\s*serve\s*\(/.test(one))) {
-        throw new Error(`This website runs on Bun's own server (Bun.serve), and the plugin runs in Node.js, ${nothing} ${IN_FRONT}${NEVERTHELESS}`);
+        throw noWay("This website runs on Bun's own server (Bun.serve), and the plugin runs in Node.js", `${IN_FRONT}${NEVERTHELESS}`);
     }
     const hosts = Object.keys(deps).flatMap((name) => PUTS_ELSEWHERE.exec(name)?.slice(1).filter(Boolean) ?? []);
     if (hosts.length > 0 && !Object.keys(deps).some((name) => PUTS_ON_NODE.test(name))) {
         const host = `${hosts[0][0].toUpperCase()}${hosts[0].slice(1)}`;
-        throw new Error(`This website is put on ${host}, which starts no server for it that the plugin could stand in front of, ${nothing} On ${host} it works with Next.js only. ${IN_FRONT}${NEVERTHELESS}`);
+        throw noWay(`This website is put on ${host}, which starts no server for it that the plugin could stand in front of`, `On ${host} it works with Next.js only. ${IN_FRONT}${NEVERTHELESS}`);
     }
     if (isServed) {
         return;
     }
     const made = MAKES_FILES.find(([name]) => name in deps);
     if (made !== undefined) {
-        throw new Error(`This website is made into plain files by ${made[1]}, and there is no server here that the plugin could run in, ${nothing} ${IN_FRONT}${NEVERTHELESS}`);
+        throw noWay(`This website is made into plain files by ${made[1]}, and there is no server here that the plugin could run in`, `${IN_FRONT}${NEVERTHELESS}`);
     }
     const app = MAKES_APPS.find(([name]) => name in deps);
     if (app !== undefined) {
-        throw new Error(`This is an app made with ${app[1]}, and no website, ${nothing} Run this in the folder of the website or the API that it talks to.${NEVERTHELESS}`);
+        throw noWay(`This is an app made with ${app[1]}, and no website`, `Run this in the folder of the website or the API that it talks to.${NEVERTHELESS}`);
     }
     if (!code.some((one) => LISTENS.test(one))) {
         throwIfAbove(dir, true);
-        throw new Error(`Nothing in this folder starts a server in Node.js that the plugin could run in, ${nothing} ${IF_BEHIND}${IF_STARTED}${NEVERTHELESS}`);
+        throw noWay("Nothing in this folder starts a server in Node.js that the plugin could run in", `${IF_BEHIND}${IF_STARTED}${NEVERTHELESS}`);
     }
 }
 
@@ -649,10 +689,12 @@ export function detect(dir: string, isStaying = true): Project {
     if (packageDir === null) {
         throwIfPhp(dir);
         throwIfAbove(dir, true);
-        throw new Error(
-            `There is no website in ${dir} that is known here. Run it in the folder with your website's code, whatever language that is in.\n` +
+        const short = `There is no website in ${dir} that is known here.`;
+        throw new NoWayIn(
+            short,
+            `${short} Run it in the folder with your website's code, whatever language that is in.\n` +
                 `To see it at work on this computer first, with nothing to set up:\n  ${RUN} demo\n` +
-                `WordPress and PHP have a plugin of their own: ${DEFAULT_ENDPOINT}\nIf your website's code is somewhere else, this says how to put the plugin in front of it:\n  ${RUN} yourwebsite.com --in-front`,
+                `If you have no code here, as with a WordPress or a shop, add your website on this page. It finds the way that fits:\n  ${DEFAULT_ENDPOINT}\nIf your website's code is somewhere else, this says how to put the plugin in front of it:\n  ${RUN} yourwebsite.com --in-front`,
         );
     }
     let pkg: PackageFile;

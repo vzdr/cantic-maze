@@ -141,7 +141,13 @@ final class Look
         $this->squeezed .= $this->isSqueezed ? $said : '';
         $this->ended = true;
         $isFirst = !$this->begun;
-        $said = $this->say();
+        try {
+            $said = $this->say();
+        } catch (\Throwable $error) {
+            // As in take: what could not be looked through does not go out.
+            $this->standBack();
+            $said = '';
+        }
         // Where the website says how long its answer is, or that it is a picture, PHP does not compress it any more.
         $squeezes = $this->asItIs ? (string) ini_get('zlib.output_compression') : $this->squeezes;
         if ($isFirst && !in_array($squeezes, ['', '0'], true) && !headers_sent()) {
@@ -280,17 +286,21 @@ final class Look
         if ($this->begun) {
             return;
         }
-        if ($this->inPlace) {
-            // The website sends them ahead, and has said nothing yet: what it says is still looked through.
-            ($this->ahead)();
-            return;
-        }
-        if (self::isCalledBy(['flush'])) {
-            // The website has closed every buffer and sends on what it said, as many a framework does with every page. What
-            // it said is here, and is looked through now, while something can still be said about it in the headers.
-            $this->ready = $this->read();
-            $this->again();
-            return;
+        try {
+            if ($this->inPlace) {
+                // The website sends them ahead, and has said nothing yet: what it says is still looked through.
+                ($this->ahead)();
+                return;
+            }
+            if (self::isCalledBy(['flush'])) {
+                // The website has closed every buffer and sends on what it said, as many a framework does with every page. What
+                // it said is here, and is looked through now, while something can still be said about it in the headers.
+                $this->ready = $this->read();
+                $this->again();
+                return;
+            }
+        } catch (\Throwable $error) {
+            // What could not be looked through does not go out: it is as if the website had said it past this buffer.
         }
         // The website closed this buffer and says something past it, which nobody has read. The visitor is
         // told that there is nothing here, and the website ends with that.
@@ -298,7 +308,11 @@ final class Look
         while (ob_get_level() > 0 && @ob_end_clean()) {
             // Nor does anything go out that lies in other buffers.
         }
-        $page = (string) ($this->begin)(null, true)[1];
+        try {
+            $page = (string) ($this->begin)(null, true)[1];
+        } catch (\Throwable $error) {
+            $page = '';
+        }
         header_remove('Content-Encoding');
         if (PHP_VERSION_ID < 80000 || function_exists('fastcgi_finish_request') || function_exists('litespeed_finish_request')) {
             if (ob_get_level() === 0) {
@@ -306,7 +320,11 @@ final class Look
                 header('Content-Length: ' . strlen($page));
             }
             echo $page; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- the website's own "not found" page
-            ($this->letGo)();
+            try {
+                ($this->letGo)();
+            } catch (\Throwable $error) {
+                // The visitor waits a little longer then.
+            }
         } else {
             // Here PHP still sends what it was about to, whatever is done about it. After an answer that
             // has nothing in it by its status, the web server lets nothing more out.

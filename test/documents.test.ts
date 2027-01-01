@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { withMaze } from "../src/cloudflare.js";
 import { createMaze, type MazeContext } from "../src/core.js";
-import { ENDPOINT, fakeMaze, OTHER_TRICKS, pack, SITE_KEY, visit } from "./helpers.js";
+import { answer, ENDPOINT, fakeMaze, OTHER_TRICKS, pack, SITE_KEY, visit } from "./helpers.js";
 
 type Worker = ReturnType<typeof withMaze>;
 const CHROME = { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36", "sec-fetch-site": "same-origin", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" };
@@ -133,11 +133,17 @@ it("cloudflare.md, what a Worker written by hand has to tell and to pass on", as
     const page = fs.readFileSync(new URL("../docs/cloudflare.md", import.meta.url), "utf8");
     const line = /await maze\.answered\(.*\);/.exec(page)?.[0] ?? "";
     expect(line).toContain("location");
+    expect(line).toContain("[...answer.headers]");
     const AsyncFunction = Object.getPrototypeOf(async () => undefined).constructor as new (...names: string[]) => (...given: unknown[]) => Promise<void>;
     for (const [tells, isNoticed] of [[new AsyncFunction("maze", "copy", "context", "answer", line), true], [new AsyncFunction("maze", "copy", "context", "answer", "await maze.answered(copy, context, answer.status);"), false]] as const) {
         const service = fakeMaze(pack({ doors: { knows: true }, logins: [], takes: ["shown", "certain", "also"] }));
         service.mazeResponse = () => Response.json({ pass: true });
-        const website = shopFor(service);
+        const shop = shopFor(service);
+        const website: typeof shop = async (...asked) => {
+            const its = await shop(...asked);
+            its.headers.set("x-made-with", "our own shop");
+            return its;
+        };
         const maze = createMaze({ siteKey: SITE_KEY, endpoint: ENDPOINT, fetch: service.fetch, kind: "cloudflare", warn: vi.fn() });
         const ask = async (from: string, path: string, headers: Record<string, string>, body?: string) => {
             const later: Promise<unknown>[] = [];
@@ -155,9 +161,17 @@ it("cloudflare.md, what a Worker written by hand has to tell and to pass on", as
                 await tells(maze, copy, context, answer);
             }
             await Promise.all(later);
-            return { by: shown === null ? "website" : "plugin", cookies: answer.headers.getSetCookie() };
+            return { by: shown === null ? "website" : "plugin", cookies: answer.headers.getSetCookie(), madeWith: answer.headers.get("x-made-with") };
         };
         await ask(HOME, "/", SAFARI);
+        // What is made up says the same as the website's own pages, once some strangers were given those.
+        for (const [at, path] of ["/", "/pricing", "/login", "/about"].entries()) {
+            await ask(`192.0.2.${80 + at}`, path, SAFARI);
+        }
+        service.mazeResponse = () => answer("SECRET=fake_123", 200, [["content-type", "text/plain"]]);
+        const { by: whose, madeWith } = await ask("192.0.2.90", "/.env", { "user-agent": "python-requests/2.32" });
+        expect([whose, madeWith], line).toEqual(["plugin", isNoticed ? "our own shop" : null]);
+        service.mazeResponse = () => Response.json({ pass: true });
         const script = { "user-agent": "python-requests/2.32", "content-type": "application/x-www-form-urlencoded" };
         const by: string[] = [];
         for (let time = 0; time < 40; time++) {

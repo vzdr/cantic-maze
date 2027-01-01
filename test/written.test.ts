@@ -49,8 +49,17 @@ const SITE: Record<string, { status?: number; heads: [string, string | string[]]
     "/ready": { heads: [["Cache-Control", "s-maxage=31536000"], ["Vary", ROUTER], ["x-nextjs-cache", "HIT"], ["x-nextjs-prerender", ["1", "1"]], ["X-Powered-By", "Next.js"], ["ETag", '"abc"'], ["Content-Type", "text/html; charset=utf-8"], ["Content-Length", "38"]], body: "<html><h1>Made before</h1></html>12345" },
     "/no-such-page": { status: 404, heads: [["Cache-Control", PAGE], ["Vary", ROUTER], ["X-Powered-By", "Next.js"], ["Content-Type", "text/html; charset=utf-8"]], body: "<html><h1>Not found</h1></html>" },
     "/api/orders": { status: 401, heads: [["vary", ROUTER], ["content-type", "application/json"]], body: '{"error":"Sign in first."}' },
+    "/api/orders/7": { status: 404, heads: [["vary", `${ROUTER}, Accept-Encoding`], ["content-type", "application/json"]], body: '{"error":"Not found."}' },
     "/account": { status: 307, heads: [["Vary", ROUTER], ["location", "/login"], ["X-Powered-By", "Next.js"], ["Cache-Control", PAGE], ["Content-Type", "text/html; charset=utf-8"]], body: "<html>This page sends you on.</html>" },
 };
+
+const NOT_ASKED: (typeof SITE)[string] = { status: 400, heads: [["vary", ROUTER]], body: "" };
+
+/** Its robots.txt as Next.js and Express hand out a file, and what of it is so of that very text alone. */
+const ROBOTS = "User-agent: *\nDisallow: /cart\n";
+const AS_A_FILE: [string, string][] = [["X-Powered-By", "Express"], ["x-shop", "yes"], ["Accept-Ranges", "bytes"], ["Cache-Control", "public, max-age=0"], ["Last-Modified", "Tue, 01 Dec 2026 10:00:00 GMT"], ["ETag", 'W/"1e-1a1cbc61313"'], ["Content-Type", "text/plain; charset=UTF-8"]];
+SITE["/robots.txt"] = { heads: [...AS_A_FILE, ["Content-Length", String(ROBOTS.length)]], body: ROBOTS };
+const isOfThatText = (line: string) => /^(?:accept-ranges|last-modified|etag):/i.test(line);
 
 let server: http.Server | null = null;
 afterEach(async () => {
@@ -76,11 +85,14 @@ async function nextWith({ goesBy = "entries", inNode = true, maze = fakeMaze() }
     const run = mazeProxy({ siteKey: SITE_KEY, endpoint: ENDPOINT, trustProxy: 1, ...(inNode ? {} : { fetch: fetchBoth }), ...quiet });
     const questions: string[] = [];
     let isDown = false;
-    const itself = (path: string, res: http.ServerResponse) => {
-        const { status = 200, heads, body } = SITE[path] ?? SITE["/no-such-page"];
+    const itself = (path: string, res: http.ServerResponse, method = "GET") => {
+        // The website's own code under an API is asked for the usual methods alone. To any other Next.js says this itself.
+        const { status = 200, heads, body } = method === "PROPFIND" && SITE[path]?.heads.some(([, said]) => said === "application/json") ? NOT_ASKED : (SITE[path] ?? SITE["/no-such-page"]);
         res.statusCode = status;
         heads.forEach(([name, value]) => res.setHeader(name, value));
-        res.write(body.slice(0, 5));
+        if (body !== "") {
+            res.write(body.slice(0, 5));
+        }
         res.end(body.slice(5));
     };
     server = http.createServer(async (req, res) => {
@@ -93,11 +105,11 @@ async function nextWith({ goesBy = "entries", inNode = true, maze = fakeMaze() }
             }
         }
         if (req.headers["x-bare"] !== undefined) {
-            return itself(path, res);
+            return itself(path, res, req.method);
         }
         const said = await run(new Request(`http://${req.headers.host}${req.url}`, { method: req.method, headers: req.headers as Record<string, string> }));
         if (said === undefined) {
-            return itself(path, res);
+            return itself(path, res, req.method);
         }
         // From here on it is what Next.js does (resolve-routes.js and router-server.js).
         const heads: Record<string, string | string[]> = {};
@@ -126,13 +138,15 @@ async function nextWith({ goesBy = "entries", inNode = true, maze = fakeMaze() }
     const { port } = server.address() as AddressInfo;
     vi.stubEnv("__NEXT_PRIVATE_ORIGIN", `http://localhost:${port}`);
     /** One request and its answer to the letter. What time it is differs; where that is said does not. */
-    const ask = (path: string, from: string, more: Record<string, string> = {}) =>
+    const ask = (path: string, from: string, more: Record<string, string> = {}, method = "GET") =>
         new Promise<{ status?: number; lines: string[]; body: string }>((resolve, reject) => {
-            http.get({ host: "127.0.0.1", port, path, agent: false, headers: { "user-agent": "agent/1.0", "x-forwarded-for": from, host: "shop.acme-store.com", ...more } }, (got) => {
+            http.request({ host: "127.0.0.1", port, method, path, agent: false, headers: { "user-agent": "agent/1.0", "x-forwarded-for": from, host: "shop.acme-store.com", ...more } }, (got) => {
                 let body = "";
                 got.setEncoding("utf8").on("data", (piece) => (body += piece));
                 got.on("end", () => resolve({ status: got.statusCode, lines: got.rawHeaders.flatMap((one, at, all) => (at % 2 === 0 ? [`${one}: ${/^date$/i.test(one) ? "#" : all[at + 1]}`] : [])), body }));
-            }).on("error", reject);
+            })
+                .on("error", reject)
+                .end();
         });
     await ask("/", "198.51.100.200");
     await ask("/?ref=..%2F..%2F..%2Fetc%2Fpasswd", HELD);
@@ -151,12 +165,33 @@ describe("on a Next.js server of the owner's own", () => {
         }
     });
 
+    it("says nothing at all to a method that no code under an API is asked for there, and shows its page where there is no such code", async () => {
+        const { ask } = await nextWith();
+        for (const [path, status] of [["/api/orders", 400], ["/api/orders/7", 400], ["/api/nothing-here", 404]] as const) {
+            const bare = await ask(path, "198.51.100.1", BARE, "PROPFIND");
+            expect(bare.status, path).toBe(status);
+            expect(await ask(path, HELD, {}, "PROPFIND"), path).toEqual(bare);
+        }
+        // Any other is answered as it was.
+        expect((await ask("/api/orders", HELD, {}, "PATCH")).body).toBe('{"error":"Sign in first."}');
+    });
+
     it("says how long an answer is where the website does, and says twice what the website says twice", async () => {
         const { ask } = await nextWith();
         const bare = await ask("/ready", "198.51.100.1", BARE);
         expect(bare.lines).toContain("Content-Length: 38");
         expect(bare.lines.filter((line) => line === "x-nextjs-prerender: 1")).toHaveLength(2);
         expect(await ask("/ready", HELD)).toEqual(bare);
+    });
+
+    it("says of a robots.txt with one more address in it what the website says of its own, but not that it is that very text", async () => {
+        const { ask } = await nextWith();
+        const bare = await ask("/robots.txt", "198.51.100.1", BARE);
+        const more = await ask("/robots.txt", "198.51.100.2");
+        expect(bare.body).toBe(ROBOTS);
+        expect(more.body).toMatch(/^User-agent: \*\nDisallow: \/cart\n(?:Disallow: \/\S+\n)+$/);
+        expect(bare.lines.filter(isOfThatText)).toHaveLength(3);
+        expect(more.lines).toEqual(bare.lines.filter((line) => !isOfThatText(line)).map((line) => line.replace(/^(Content-Length: ).*/, `$1${more.body.length}`)));
     });
 
     it("sends somebody on with the website's own words, once it has seen that they arrive", async () => {
@@ -226,6 +261,67 @@ describe("on a Next.js server of the owner's own", () => {
         const said = await run(new Request("https://shop.acme-store.com/.env", { headers: { "x-real-ip": "198.51.100.5" } }));
         expect(await said?.text()).toBe("SECRET=fake_123");
         expect(Object.hasOwn(said?.headers ?? {}, "entries")).toBe(false);
+    });
+});
+
+describe("the robots.txt of a website in Node", () => {
+    /** A website that says something of its robots.txt, or has none. */
+    async function websiteWith(robots: { status?: number; heads: [string, string][]; body: string }) {
+        const [real, maze] = [globalThis.fetch, fakeMaze()];
+        vi.stubGlobal("fetch", ((input: RequestInfo | URL, init?: RequestInit) => (String(input).startsWith(ENDPOINT) ? maze.fetch(input, init) : real(input, init))) as typeof fetch);
+        const plugin = mazeNode({ siteKey: SITE_KEY, endpoint: ENDPOINT, trustProxy: 1, ...quiet });
+        const page = { heads: [["X-Powered-By", "Express"], ["x-shop", "yes"], ["Content-Type", "text/html"]] as [string, string][], body: "<h1>Shop</h1>" };
+        const itself = (req: http.IncomingMessage, res: http.ServerResponse) => {
+            const { status = 200, heads, body }: typeof robots = req.url === "/robots.txt" ? robots : page;
+            res.statusCode = status;
+            heads.forEach(([name, value]) => res.setHeader(name, value));
+            res.end(body);
+        };
+        server = http.createServer((req, res) => void (req.headers["x-bare"] === undefined ? plugin(req, res, () => itself(req, res)) : itself(req, res)));
+        await new Promise<void>((resolve) => server?.listen(0, "127.0.0.1", resolve));
+        const { port } = server.address() as AddressInfo;
+        const ask = (from: string, path = "/robots.txt", more: Record<string, string> = {}) =>
+            new Promise<{ status?: number; lines: string[]; body: string }>((resolve, reject) => {
+                http.get({ host: "127.0.0.1", port, path, agent: false, headers: { "user-agent": "agent/1.0", "x-forwarded-for": from, ...more } }, (got) => {
+                    let body = "";
+                    got.setEncoding("utf8").on("data", (piece) => (body += piece));
+                    got.on("end", () => resolve({ status: got.statusCode, lines: got.rawHeaders.flatMap((one, at, all) => (at % 2 === 0 ? [`${one}: ${/^date$/i.test(one) ? "#" : all[at + 1]}`] : [])), body }));
+                }).on("error", reject);
+            });
+        await ask("198.51.100.200", "/");
+        return ask;
+    }
+
+    it("says with one more address in it what it said before, but not that it is that very text", async () => {
+        const ask = await websiteWith({ heads: AS_A_FILE, body: ROBOTS });
+        const [bare, more] = [await ask("198.51.100.1", "/robots.txt", BARE), await ask("198.51.100.2")];
+        expect(more.body).toMatch(/^User-agent: \*\nDisallow: \/cart\n(?:Disallow: \/\S+\n)+$/);
+        expect(more.lines).toEqual(bare.lines.filter((line) => !isOfThatText(line)).map((line) => line.replace(/^(Content-Length: ).*/, `$1${more.body.length}`)));
+        // Whoever has the website's own already gets the whole of it, and not that nothing has changed.
+        expect(await ask("198.51.100.3", "/robots.txt", { "if-none-match": 'W/"1e-1a1cbc61313"' })).toEqual(more);
+    });
+
+    it("is kept by others for a day at most, and nothing is said of it that the website does not say", async () => {
+        const says = async (heads: [string, string][]) => {
+            const ask = await websiteWith({ heads, body: ROBOTS });
+            const { lines } = await ask("198.51.100.2");
+            await new Promise<void>((resolve) => (server?.closeAllConnections(), server?.close(() => resolve())));
+            return lines.filter((line) => /^(?:cache-control|content-type|expires|set-cookie)/i.test(line));
+        };
+        expect(await says([["Cache-Control", "public, max-age=3600, s-maxage=86400"]])).toEqual(["Cache-Control: public, max-age=3600, s-maxage=86400"]);
+        for (const long of ["public, max-age=31536000", "s-maxage=604800", "public, max-age=60, immutable"]) {
+            expect(await says([["Cache-Control", long], ["Expires", "Tue, 01 Dec 2037 10:00:00 GMT"], ["Set-Cookie", "a=b"]]), long).toEqual([]);
+        }
+    });
+
+    it("is one as the website says things, where it has none", async () => {
+        const ask = await websiteWith({ status: 404, heads: [["X-Only-Here", "1"], ["Content-Type", "text/html"]], body: "<h1>Nothing here</h1>" });
+        for (const number of [1, 2, 3]) {
+            await ask(`198.51.100.${number}`, `/page-${number}`);
+        }
+        const { status, lines, body } = await ask("198.51.100.4");
+        expect([status, body]).toEqual([200, expect.stringMatching(/^User-agent: \*\n(?:Disallow: \/\S+\n)+$/)]);
+        expect(lines).toEqual(["X-Powered-By: Express", "x-shop: yes", "Content-Type: text/plain; charset=utf-8", "Date: #", "Connection: close", `Content-Length: ${body.length}`]);
     });
 });
 

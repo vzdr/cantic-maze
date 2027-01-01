@@ -304,7 +304,15 @@ describe("a website in another language that is to guard by itself", () => {
         await main(["shop.acme-store.com"], around(dir));
         const it = around(dir);
         expect(await main(["alone"], it)).toBe(0);
-        expect(it.text()).toContain("cs_alone");
+        const text = it.text();
+        expect(text).toContain("       curl -fsSL https://maze.cantic.ai/linux.sh | sh -s -- alone shop.acme-store.com\n");
+        // The server knows by itself what stands in front of it there.
+        expect(text).not.toContain("CANTIC_TRUST_PROXY");
+        expect(it.calls).toEqual([]);
+        // Where nobody has said which website it is, the line says what belongs there.
+        const nameless = around(folder({ "manage.py": "" }));
+        expect(await main(["alone"], nameless)).toBe(0);
+        expect(nameless.text()).toContain("| sh -s -- alone yourwebsite.com\n");
     });
 
     it("is told the lines for its Compose file with the word in them", async () => {
@@ -407,33 +415,28 @@ describe("a website in another language where the installer changes nothing", ()
         return text.slice(text.search(/(?:ONE STEP|\d STEPS) LEFT:/));
     };
 
-    it("is told what to start beside it, and which line of its web server to change", async () => {
-        const nginx = "server {\n    listen 80;\n    location / {\n        proxy_pass http://127.0.0.1:8000;\n    }\n}\n";
-        const text = await steps({ "manage.py": "", "deploy/nginx.conf": nginx });
-        expect(text).toContain("3 STEPS LEFT:\n  1. Where your website runs, start this beside it. It listens at port 8080 for this machine alone, and passes every visitor on to your website at port 8000.\n");
-        // Whoever could not reach the website past its web server until now cannot do so by this either.
-        expect(text).toContain(`       docker run -d --name cantic-maze --restart unless-stopped --network host ${IMAGE} ${NUMBER} 8000 --port 8080 --host 127.0.0.1\n     Without Docker, with Node.js 20 or newer:\n       sudo npm install -g @cantic/maze@${VERSION}\n       printf "[Service]\\nExecStart=$(command -v cantic-maze) ${NUMBER} 8000 --port 8080 --host 127.0.0.1\\nRestart=always\\nDynamicUser=yes\\n\\n[Install]\\nWantedBy=multi-user.target\\n" | sudo tee /etc/systemd/system/cantic-maze.service\n       sudo systemctl enable --now cantic-maze`);
-        expect(text).toContain("  2. See that your website answers there, before anybody is sent there:\n       curl -I http://127.0.0.1:8080\n");
-        expect(text).toContain("  3. In deploy/nginx.conf, have your web server hand its visitors to that:\n       line 4: proxy_pass http://127.0.0.1:8080;\n               (now: proxy_pass http://127.0.0.1:8000;)\n     and under each of them, so that your website hears the name that it has heard until now:\n       proxy_set_header Host 127.0.0.1:8000;\n     Then: sudo nginx -t && sudo systemctl reload nginx");
+    it("is told the one line for its server, where nothing in its folder says how it is run", async () => {
+        const line = `curl -fsSL https://maze.cantic.ai/linux.sh | MAZE_KEY=${KEY} sh -s -- shop.acme-store.com`;
+        const all = `ONE STEP LEFT:
+  1. Run this on the Linux server that your website runs on, behind nginx, Caddy or Apache. It does the rest, and takes itself out again if your website answers otherwise than before:
+       ${line}
+     With another web server, or none, it is done by hand:
+       https://github.com/vzdr/cantic-maze/blob/main/docs/any-language.md#on-a-server-without-docker`;
+        expect(await steps({ "manage.py": "", "deploy/nginx.conf": "server {\n    location / {\n        proxy_pass http://127.0.0.1:8000;\n    }\n}\n" })).toBe(all);
+        expect(await steps({ "go.mod": "module shop", Caddyfile: "shop.example.com {\n  reverse_proxy localhost:8080\n}\n" })).toBe(all);
+        expect(await steps({ "requirements.txt": "flask" })).toBe(all);
 
-        const paths = await steps({ "manage.py": "", "nginx.conf": "server {\n  location /api/ { proxy_pass http://127.0.0.1:9000/v1/; }\n  location /static { proxy_pass http://127.0.0.1:3000/files; }\n  location / {\n    proxy_set_header Host $host;\n    proxy_pass http://127.0.0.1:3000;\n  }\n}\n" });
-        expect(paths).toContain("       line 3: location /static { proxy_pass http://127.0.0.1:8080/files; }\n");
-        expect(paths).toContain("       line 6: proxy_pass http://127.0.0.1:8080;\n");
-        expect(paths).toContain("Lines there that name 127.0.0.1:9000 stay as they are, and what they lead to is not guarded by this.");
-        expect(paths).not.toContain("proxy_set_header Host 127");
-
-        const socket = await steps({ "manage.py": "", "nginx.conf": "location / {\n  include proxy_params;\n  proxy_pass http://unix:/run/shop.sock;\n}\n" });
-        expect(socket).toContain(`${NUMBER} unix:/run/shop.sock --port 8080 --host 127.0.0.1\\nRestart=always\\nUser=www-data`);
-        expect(socket).toContain("       line 3: proxy_pass http://127.0.0.1:8080;\n               (now: proxy_pass http://unix:/run/shop.sock;)\n");
-        expect(socket).not.toContain("docker run");
-
-        const caddy = await steps({ "go.mod": "module shop", Caddyfile: "shop.example.com {\n  reverse_proxy localhost:8080\n}\n" });
-        // Two cannot listen at one port.
-        expect(caddy).toContain(`${NUMBER} 8080 --port 8081 --host 127.0.0.1\n`);
-        expect(caddy).toContain("In Caddyfile, have your web server hand its visitors to that:\n       line 2: reverse_proxy 127.0.0.1:8081\n               (now: reverse_proxy localhost:8080)\n     Then: sudo systemctl reload caddy");
-        const nobody = await steps({ "requirements.txt": "flask" });
-        expect(nobody).toContain("5000 stands for the port that your website listens at: put yours there.");
-        expect(nobody).toContain("In nginx it is the line that names your website now:\n       proxy_pass http://127.0.0.1:8080;");
+        // With a service of one's own it is that one's line, and it brings along which service that is.
+        const own = around(folder({ "manage.py": "" }));
+        expect(await main(["shop.acme-store.com", "--endpoint", "https://maze.example.org"], own)).toBe(0);
+        const text = own.text();
+        expect(text).toContain(`       curl -fsSL https://maze.example.org/linux.sh | MAZE_KEY=${KEY} sh -s -- shop.acme-store.com\n`);
+        expect(text).not.toContain("Add these settings");
+        // And nothing is made up where nobody was signed up.
+        const dry = around(folder({ "manage.py": "" }));
+        expect(await main(["shop.acme-store.com", "--dry-run"], dry)).toBe(0);
+        expect(dry.text()).toContain("| MAZE_KEY=<your website's key> sh -s -- shop.acme-store.com\n");
+        expect(dry.calls).toEqual([]);
     });
 
     it("is told what to add to its file of Docker Compose", async () => {
@@ -499,17 +502,20 @@ describe("a website in another language where the installer changes nothing", ()
         for (const words of [["update"], ["shop.acme-store.com"]]) {
             expect(await main(words, it)).toBe(0);
             const text = it.text();
-            expect(text).toContain(`Where you start it, put ${VERSION} in the place of the version that is there, and start it again:`);
+            expect(text).toContain("1. If one line put it on your website's server, run this there:\n       /opt/cantic-maze/cantic-maze update\n");
+            expect(text).toContain(`     If you start it yourself, put ${VERSION} in the place of the version that is there, and start it again:`);
             // Its own port is not taken for the website's.
             expect(text).not.toContain(`${NUMBER} 8080`);
         }
         expect(await main(["remove"], it)).toBe(0);
         // Whoever stops it first has a website that nobody can reach.
-        expect(it.text()).toMatch(/1\. Have your web server[^\n]* go to your website itself again, as before\.\n {2}2\. Only then stop it where you started it:\n {7}docker rm -f cantic-maze/);
+        const text = it.text();
+        expect(text).toContain("  1. If one line put it on your website's server, run this there, and that is all:\n       /opt/cantic-maze/cantic-maze remove\n");
+        expect(text).toMatch(/2\. If you start it yourself, have your web server[^\n]* go to your website itself again first, as before\. Only then stop it:\n {7}docker rm -f cantic-maze/);
     });
 
     it("is anything at all where its owner says so", async () => {
-        expect(await steps({ "notes.txt": "" }, "--in-front")).toContain(`docker run -d --name cantic-maze`);
+        expect(await steps({ "notes.txt": "" }, "--in-front")).toContain("sh -s -- shop.acme-store.com\n");
         const it = around(folder({ "notes.txt": "" }));
         expect(await main(["shop.acme-store.com"], it)).toBe(1);
         expect(it.text()).toContain(`${RUN} yourwebsite.com --in-front`);

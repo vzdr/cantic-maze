@@ -24,7 +24,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { caughtAfter, FIRST, HUNTERS, NAME, pause, play, sentFrom, VISITORS, visitor } from "./scenes.mjs";
+import { aPageTakes, caughtAfter, FIRST, HUNTERS, NAME, pause, play, sentFrom, VISITORS, visitor } from "./scenes.mjs";
 
 const out = process.argv[2] ?? "";
 const [nextFolder, workerFolder] = [process.argv[3], process.argv[4]].map((folder) => (folder === undefined || folder === "" ? "" : path.resolve(folder)));
@@ -156,7 +156,7 @@ for (const { name, ports, start, isFirstDay = false } of KINDS) {
     }
     await until("the maze", async () => /^[A-Z0-9_]+=/m.test((await visitor(ports.with, "192.0.2.1", { "user-agent": "warm-up" }).ask("/.env")).text));
     // The shop without the plugin is the same on any day.
-    played.push({ name, isFirstDay, title: isFirstDay ? "With it, on its first day" : `With it, on ${name}`, without: isFirstDay ? played[0].without : await play(ports.without, owner), withIt: await play(ports.with, owner) });
+    played.push({ name, isFirstDay, title: isFirstDay ? "With it, on its first day" : `With it, on ${name}`, without: isFirstDay ? played[0].without : await play(ports.without, owner), withIt: await play(ports.with, owner), takes: isFirstDay ? [] : await aPageTakes([ports.without, ports.with]) });
 }
 
 const count = (list) => list.filter(({ got }) => got).length;
@@ -224,7 +224,7 @@ ${fs.readFileSync(new URL("beside.md", import.meta.url), "utf8").trim()}
 
 ## What it costs
 
-${grown.map(({ name, without, withIt }) => `On ${name} the shop answers a page in ${without.ms.toFixed(2)} milliseconds without the plugin, and in ${withIt.ms.toFixed(2)} with it.`).join(" ")} That is the middle one of three thousand. An ordinary visitor waits for nothing else.
+${grown.map(({ name, takes: [without, withIt] }) => `On ${name} the shop answers a page in ${without.toFixed(2)} milliseconds without the plugin, and in ${withIt.toFixed(2)} with it.`).join(" ")} That is the middle one of three thousand. An ordinary visitor waits for nothing else.
 
 ## What this does not show
 

@@ -149,30 +149,63 @@ const OF_ROBOTS = /^[ \t]*(?:user-agent|disallow|allow|sitemap)[ \t]*:/im;
 /** What keeps every search engine away from a whole website. */
 const KEEPS_ALL_AWAY = /^[ \t]*disallow[ \t]*:[ \t]*\/[ \t]*\r?$/im;
 
+/** What stands in a website's robots.txt, and the answer it came in. A website that has none has nothing in it, and no such answer. */
+export interface OwnRobots {
+    text: string;
+    its: Response | null;
+}
+
+/** Whether what a website answers at /robots.txt tells that it has one, or that it has none. */
+export const tellsOfRobots = (answer: Response) => (answer.ok || answer.status === 404 || answer.status === 410) && !isBetween(answer);
+
+/** What an answer says, or nothing as soon as it begins like a page: nobody needs the rest of one. */
+async function saidUnlessPage(answer: Response): Promise<string> {
+    const reader = answer.body?.getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    for (let piece = await reader?.read(); piece?.done === false; piece = await reader?.read()) {
+        text += decoder.decode(piece.value, { stream: true });
+        if (text.trimStart().startsWith("<")) {
+            void reader?.cancel().catch(() => undefined);
+            return "";
+        }
+    }
+    return text + decoder.decode();
+}
+
+/** Reads it, where it does. */
+export async function robotsIn(answer: Response): Promise<OwnRobots> {
+    const none: OwnRobots = { text: "", its: null };
+    const type = answer.headers.get("content-type") ?? "";
+    if (!answer.ok) {
+        dropped(answer.body);
+        return none;
+    }
+    if (type.startsWith("text/plain")) {
+        return { text: await answer.text(), its: answer };
+    }
+    // A site that answers every address with its home page has no robots.txt either, and nor has an API that says something of its own at each. But many a website has one and calls it a page.
+    const text = await saidUnlessPage(answer);
+    return OF_ROBOTS.test(text) ? { text, its: answer } : none;
+}
+
 /**
- * Fetches the site's own robots.txt. Returns "" when the site has none, and null when it could
- * not be asked, in which case robots.txt is best left alone. byName is whether it is asked under
- * the name its visitors use: under another one it may say what it says for a test copy.
+ * Fetches the site's own robots.txt. Returns null when the site could not be asked, in which case
+ * robots.txt is best left alone. byName is whether it is asked under the name its visitors use:
+ * under another one it may say what it says for a test copy.
  */
-export function readOwnRobots(site: URL, innerToken: string, from: Headers, doFetch: typeof fetch, byName = true): Promise<string | null> {
-    return askOwn<string | null>(
+export function readOwnRobots(site: URL, innerToken: string, from: Headers, doFetch: typeof fetch, byName = true): Promise<OwnRobots | null> {
+    return askOwn<OwnRobots | null>(
         ownAddress(site, "/robots.txt"),
         innerToken,
         doFetch,
         async (response) => {
-            const isGone = response.status === 404 || response.status === 410;
-            // A site that answers every address with its home page has no robots.txt either, and nor has an API that says something of its own at each.
-            const type = response.headers.get("content-type") ?? "";
-            const isPage = type.includes("text/html");
-            if (isGone || isPage || !response.ok || isBetween(response)) {
+            if (!tellsOfRobots(response)) {
                 dropped(response.body);
-                return isGone || (isPage && response.ok && !isBetween(response)) ? "" : null;
+                return null;
             }
-            const text = await response.text();
-            if (!type.startsWith("text/plain") && !OF_ROBOTS.test(text)) {
-                return "";
-            }
-            return !byName && (KEEPS_ALL_AWAY.test(text) || text.includes(site.host)) ? null : text;
+            const own = await robotsIn(response);
+            return !byName && (KEEPS_ALL_AWAY.test(own.text) || own.text.includes(site.host)) ? null : own;
         },
         { headers: onNobodysAccount(from), host: askedName(from) },
     );

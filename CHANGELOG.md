@@ -1,5 +1,55 @@
 # Changes
 
+## 0.16.0
+
+This one is about getting the plugin into a site. That was too much work, and now there's a short way for each kind of site. If yours has the plugin already and runs well, there's no hurry.
+
+**New**
+
+- **Behind Cloudflare: one button.** Add your website on [maze.cantic.ai](https://maze.cantic.ai) and press **Connect Cloudflare**. We put the Worker in front of your site, whatever it's made with. If your site doesn't answer as before, we take it out again at once. [What you allow us, and what we change](docs/cloudflare.md#set-it-up)
+- **Cloudflare takes us for a bot? One button.** If its bot protection is on, our server can't see your site, and there's no maze. Until now you needed a kind of rule that Cloudflare's dashboard hides from most people. Now **Let our server in** adds it for you. [How it works](docs/cloudflare.md#if-you-have-firewall-rules)
+- **PHP without touching code.** For Joomla, Drupal, OpenCart and other PHP you upload one file, and your private page does the rest. Some sites on nginx need one line more, and the page gives you that. A PrestaShop takes the plugin as a module. [How it works](docs/php.md)
+- **PHP in Git.** The same command as everywhere works there now: `npx @cantic/maze@latest yourwebsite.com`. It adds a folder and one line. If something is left to do, such as a setting on Vercel or two lines for your web server, it says so at its end. [More](docs/php.md#if-you-deploy-from-git)
+- **A Linux server without Docker: one line.** Run it on the server. It works for a website in any language behind nginx, Caddy or Apache. You don't change your code, and there's nothing to deploy. It compares your pages before and after, and takes itself out if something is different. If a new version of your website listens at another port, it goes along. Until now this took three commands and an edit in nginx. [How it works](docs/any-language.md#on-a-server-without-docker)
+- **No key to carry in PHP.** Your website gets it by itself once it's live, like on Node.
+- **Your private page shows one way.** We look at your website first. Then you see the way that fits, with one button. The others are one press away.
+- **The command finds your website.** Run it at the top of a repository, and it goes to the folder with your website by itself. If it can't put anything in there, it asks for your address and opens the page with another way.
+- **Your address was a different one?** If your website sends its visitors on, such as from `yoursite.com` to `www.yoursite.com`, one press on your page puts that right. Your key and your page stay.
+- **Seven more attack tools are known by name.** ARTEX, HexStrike and CyberStrikeAI are among them. If one says who it is, it's locked out at its first request. Most don't say it, and those are caught by what they do, as before. This comes to your site by itself, also with an older version.
+- **The folders of AI coding tools.** A program that asks your site for `/.claude`, `/.cursor`, `/.vscode` or `/.mcp.json` is looking for keys. If your site has nothing there, that program is locked out at its first request.
+- **One person with several accounts.** Someone makes two accounts, and asks with one for what belongs to the other. If they do that with curl, Python or a tool like that, you see it on your private page after three tries. Nobody is locked out for it, because a customer may have a program with several accounts. Browsers and apps are never judged by this.
+- **Logins that your site never made.** Some sites log people in with a token that says who they are. Attackers change a word in theirs, or take off its signature, and hope that nobody checks. Such a request doesn't reach your site any more. A tool such as curl is locked out at the first one, and a browser at the third. [If your own tests do that](docs/limits.md#who-it-can-hit-by-mistake), name their address first.
+- **Fakes that look like your own files.** Every site sends a few headers with each answer, such as what it's made with. Our fakes didn't have all of yours, and that gave them away. Now they say the same as your own pages, in the same order. So does your `robots.txt`.
+
+**Fixed**
+
+- **PHP: your own people are never locked out.** Whoever edits a shop puts scripts into pages, and that can look like an attack. In WordPress the plugin always knew who works there. Now it knows it in PrestaShop, Joomla, Drupal, OpenCart and Moodle, too. [How](docs/php.md#good-to-know)
+- **Taking it out is safe in PHP.** `npx @cantic/maze@latest remove` also takes out the line you put in by hand, and our lines in `.htaccess`. If another file of yours still needs the plugin's folder, it changes nothing and shows you the line. It also shows what to take out of your Dockerfile.
+- **The line for putting it in by hand does nothing once the folder is gone.** It was a `require` until now, and a site stopped if its folder was deleted first. If you have that one, run the command once, or put in [the new line](docs/php.md#by-hand).
+- **PHP on Apache: the maze is there within seconds.** A new site could be connected, but its maze wasn't made yet. If you had closed your private page by then, that took a minute or longer. Now it takes a few seconds. You don't have to update for that.
+- **Caught while our server restarts.** After each update of our server it takes some seconds until your maze is back. Somebody caught in that time was locked out, but you never heard of it. Now they're on your page, and you get the message. You don't have to update for that.
+- **Your private links stay where they are.** The command keeps the links to your private pages on your computer. If several of them ran at the same time, as in a script, or your disk was full, some of those links could get lost. Now they can't. Did you run it with `sudo` once, and it hasn't known your sites since then? Now it gives you the line that puts that right.
+- **Without our server, in PHP: what stands in front.** Our guide said to set `CANTIC_TRUST_PROXY=1` if that's nginx. In PHP that's wrong for the nginx that runs PHP, because visitors could then pretend to be somebody else. Did you set it? [Take it out](docs/alone.md#say-what-stands-in-front), unless something else stands in front of your web server.
+- **Without our server: one server more in front than you said.** Some load balancers write down their own address too, such as Google Cloud's. If you counted one too few, all your visitors looked like one. Then one attacker could get other people locked out. Now nobody is locked out until the number is right, and your log says which one it is. If your nginx doesn't pass on who comes, your log gives you the line for that. In WordPress your settings page says what to change. [What to set](docs/alone.md#say-what-stands-in-front)
+- **`off` means off in your code, too.** `CANTIC_HUNT=off` always worked. But `hunt: "off"` in your code, or `'hunt' => 'off'` in PHP's `config.php`, still locked people out. Only `false` worked there. Now a word counts there as it does in the setting.
+- **Coming from `@cantic/decoy`.** That was our first name. On a Next.js site in plain JavaScript, `update` forgot to give one file its new name, and your next build stopped. Now it doesn't.
+- **HTTPS that came later.** Did you set the plugin up while your website had no HTTPS yet? Then your page said "not connected" as soon as it had some. The plugin itself went on. Now we notice by ourselves, and nothing is left for you to do.
+- **A website without HTTPS.** Type its name, and it's found. Until now you had to put `http://` in front of it, or nothing answered. And if we can't get through because of your certificate, we now say what's wrong with it.
+- **Containers that get another address.** This is about sites where the plugin runs inside the container, in front of another language. If the container moved to another network while it ran, nobody from outside got through until it was started again. Now it notices by itself.
+- **A site started by hand.** Start a Node.js site in a terminal, close the terminal, and Node ends your site at the second line that anything prints. The plugin's lines can no longer be the ones that do it.
+- **A log that nobody reads.** This is about sites where the plugin runs in front, in a container or by hand. If the program that reads its log went away, your site carried on, but the plugin kept one processor core busy for good. Now it just goes on.
+- **A form sent at the wrong moment.** This is also about sites where the plugin runs in front. Whoever sent something at the very moment the plugin was stopped or updated could lose it. Now everyone who's already there gets an answer first.
+- **If something in the plugin itself fails.** Your site goes on, and your visitor gets the page. That was always the idea, but there were gaps. On Cloudflare a visitor could have seen an error page, in PHP an empty one, and a Node.js site could have stopped. In WordPress, a mistake in our check for updates could have kept your other plugins from updating. Nobody has told us that it happened to them. Now we make the plugin's functions fail on purpose before each version, one at a time, and look at what your visitors get.
+- **WordPress: a notice for the wrong people.** If some of the plugin's files were missing, everyone with an account could read that in the admin area, customers included. Now only those who can switch plugins on see it.
+- **WordPress: one line for each attacker.** Someone who's stuck in the maze asks for hundreds of things. Each one was a line of its own under **Caught recently**, and pushed everybody else off the list. Now it's one line that says how often.
+- **WordPress: plain words.** The settings page, the notices and the text for your privacy page say the same as before, but you can follow them now. On your private page, **Hold what is caught hunting** is called **Hold attackers**.
+- **Next to a VPN.** On a computer with a VPN, the same plugin could keep visitors waiting for eight seconds after a start.
+- **Your home page in `robots.txt`.** Some sites have no `robots.txt` and show their home page there. On Cloudflare, our lines ended up in the middle of that page.
+- **PHP: our question stays on your server.** When someone's locked out, the plugin asks your website what a stranger would see there. If that visitor had written your website's name in an odd way, the question could go to another server. They got nothing back from that, but it shouldn't happen at all. Now only your own server is ever asked.
+- **PHP: a login where there is none.** If someone who's locked out tried to log in at a page that doesn't exist, they were told "Sign in first". Everyone else got "not found". Now they get that, too.
+
+**Did you write your own Worker around `createMaze`?** There's [one more thing it can tell the plugin](docs/cloudflare.md#if-your-own-worker-takes-things-off-a-request-first), and it's half a line. Without it the fakes still lack your headers.
+
 ## 0.15.2
 
 Nothing changes for your visitors. If 0.15.1 runs well on your site, there's no hurry.

@@ -9,9 +9,9 @@
 import { createMaze, DEFAULT_ENDPOINT, type Maze, type MazeContext, type MazeOptions, type Follow, KEPT_BACK_MS, settingsIn } from "./core.js";
 import { aloneWith, createKeys, isOff, keyOfItsOwn, keysOfMany, keysSetIn, type Memory, numberOf, SAY_SO_IN_COPIES } from "./keys.js";
 import { leadsTo } from "./hunt.js";
-import { INNER_HEADER, ownAddress, sentAnswer, strangersHeaders } from "./inner.js";
+import { INNER_HEADER, ownAddress, robotsIn, sentAnswer, strangersHeaders, tellsOfRobots } from "./inner.js";
 import { lookedAt } from "./leaks.js";
-import { cookiesIn, isNo, piecesFrom, unquoted, withoutKey } from "./small.js";
+import { cookiesIn, isNo, orElse, piecesFrom, sayer, unquoted, withoutKey } from "./small.js";
 import { dropped } from "./view.js";
 
 export interface WorkerEnv {
@@ -132,6 +132,52 @@ function followedBy(request: Request, { known, look }: Follow): { request: Reque
     return { request: new Request(request, { body: readable, signal, duplex: "half" } as RequestInit), wasEnded: () => isEnded };
 }
 
+const asksForRobots = (request: Request): boolean => request.method === "GET" && new URL(request.url).pathname === "/robots.txt";
+
+/** What a website is asked for a request that goes on to it, and whether follow has ended that since. */
+function askedOf(request: Request, follow: Follow | null): ReturnType<typeof followedBy> {
+    if (asksForRobots(request)) {
+        // "It is as it was when you last asked" is said of the website's own file, and not of what is added to it.
+        const plain = new Headers(request.headers);
+        ["if-none-match", "if-modified-since", "range"].forEach((name) => plain.delete(name));
+        return { request: new Request(request, { headers: plain }), wasEnded: () => false };
+    }
+    return follow === null || request.body === null ? { request, wasEnded: () => false } : followedBy(request, follow);
+}
+
+/** What goes out in the place of a website's answer that is there, and has not gone out yet. Null for that answer itself. */
+async function inPlaceOf(response: Response, maze: Maze, request: Request, context: MazeContext): Promise<Response | null> {
+    // It may be the maze's to answer after all.
+    const cookies = cookiesIn(response.headers);
+    const to = leadsTo((name) => response.headers.get(name));
+    const instead = await maze.instead(request, context, response.status, cookies, to);
+    if (instead !== null) {
+        dropped(response.body);
+        return instead;
+    }
+    const look = maze.lookAt(context);
+    const looked = look === null ? null : lookedAt(response, look).catch(() => null);
+    if (looked !== null && look?.isSample === true) {
+        // It is only to be known what it says: nobody waits for that.
+        context.waitUntil?.(looked);
+    }
+    const other = look?.isSample === true ? null : await looked;
+    if (other !== null) {
+        dropped(response.body);
+        return other;
+    }
+    // How the website answered is told to the plugin, which counts it for a program.
+    const told = maze.answered(request, context, response.status, cookies, response.headers.has("www-authenticate"), response.headers.get("content-type") ?? "", to, () => [...response.headers]);
+    context.waitUntil?.(told);
+    // A site without a robots.txt still gets one that points into the maze. Whatever else the website says of it, that it moved or that it cannot be had, is said as it is.
+    if (!asksForRobots(request) || !tellsOfRobots(response) || !(await maze.hasRobotsEntrances({ everything: false }))) {
+        return null;
+    }
+    const pointing = await maze.robotsAnswer(await robotsIn(response.clone()));
+    dropped(response.body);
+    return pointing;
+}
+
 /** What a Worker is given to keep something in, where it runs. */
 interface Caches {
     open(name: string): Promise<{ match(address: string): Promise<Response | undefined>; put(address: string, answer: Response): Promise<void> }>;
@@ -179,7 +225,7 @@ export function withMaze(options: WorkerMazeOptions = {}) {
         const siteKey = keys.get(hostname.toLowerCase());
         if (siteKey === undefined && !said.has(hostname) && said.size < SAID_OF) {
             said.add(hostname);
-            (options.warn ?? console.warn)(`Cantic Maze does nothing for ${hostname}: CANTIC_SITE_KEY has keys for ${[...keys.keys()].join(", ")}, and none for this one.`);
+            sayer(options.warn)(`Cantic Maze does nothing for ${hostname}: CANTIC_SITE_KEY has keys for ${[...keys.keys()].join(", ")}, and none for this one.`);
         }
         if (siteKey !== undefined && !each.has(hostname)) {
             each.set(hostname, inFrontOf({ ...options, siteKey }));
@@ -189,7 +235,7 @@ export function withMaze(options: WorkerMazeOptions = {}) {
 
     return {
         async fetch(request: Request, env: WorkerEnv = {}, ctx?: WorkerContext): Promise<Response> {
-            return inFront(request, env).fetch(request, env, ctx);
+            return orElse(() => inFront(request, env), leftAlone).fetch(request, env, ctx);
         },
         /**
          * Whether whoever sent a request is locked out right now, for addresses that your own code keeps away from the plugin, such as a sign-in by SAML:
@@ -241,7 +287,7 @@ function inFrontOf(options: WorkerMazeOptions) {
         if (text !== null && ownKey === "") {
             ownKey = keyOfItsOwn(text);
             if (text === "") {
-                (options.warn ?? console.warn)(SAY_SO_IN_COPIES);
+                sayer(options.warn)(SAY_SO_IN_COPIES);
             }
         }
         plugin ??= createMaze({
@@ -261,7 +307,7 @@ function inFrontOf(options: WorkerMazeOptions) {
         const waitUntil = typeof ctx?.waitUntil === "function" ? (task: Promise<unknown>) => ctx.waitUntil?.(task) : undefined;
         if (waitUntil === undefined && !isToldOfCtx) {
             isToldOfCtx = true;
-            (options.warn ?? console.warn)(withoutCtx(called));
+            sayer(options.warn)(withoutCtx(called));
         }
         return { clientIp, vouched: clientIp !== "", waitUntil };
     }
@@ -325,15 +371,9 @@ function inFrontOf(options: WorkerMazeOptions) {
                 return mazeResponse;
             }
 
-            const url = new URL(request.url);
-            const isRobots = request.method === "GET" && url.pathname === "/robots.txt";
-            // "It is as it was when you last asked" is said of the website's own file, and not of what is added to it.
-            const plain = new Headers(request.headers);
-            ["if-none-match", "if-modified-since", "range"].forEach((name) => plain.delete(name));
-            const follow = (options.follow ?? !isNo(env.CANTIC_FOLLOW)) ? maze.follow(context) : null;
-            const followed = follow === null || request.body === null ? null : followedBy(request, follow);
-            const response = await origin(isRobots ? new Request(request, { headers: plain }) : (followed?.request ?? request)).catch(async (error: unknown) => {
-                if (followed?.wasEnded() === true) {
+            const asked = orElse(() => askedOf(request, (options.follow ?? !isNo(env.CANTIC_FOLLOW)) ? (maze?.follow(context) ?? null) : null), { request, wasEnded: () => false });
+            const response = await origin(asked.request).catch(async (error: unknown) => {
+                if (asked.wasEnded()) {
                     return new Response(null, { status: 400 });
                 }
                 // Whoever is only being tried is answered as a stranger is, also where the website breaks off.
@@ -343,43 +383,8 @@ function inFrontOf(options: WorkerMazeOptions) {
                 }
                 return instead;
             });
-            // It has not gone out yet: where it is the maze's to answer after all, it does.
-            const cookies = cookiesIn(response.headers);
-            const to = leadsTo((name) => response.headers.get(name));
-            const instead = await maze.instead(request, context, response.status, cookies, to);
-            if (instead !== null) {
-                dropped(response.body);
-                return instead;
-            }
-            const look = maze.lookAt(context);
-            const looked = look === null ? null : lookedAt(response, look).catch(() => null);
-            if (looked !== null && look?.isSample === true) {
-                // It is only to be known what it says: nobody waits for that.
-                context.waitUntil?.(looked);
-            }
-            const other = look?.isSample === true ? null : await looked;
-            if (other !== null) {
-                dropped(response.body);
-                return other;
-            }
-            // How the website answered is told to the plugin, which counts it for a program.
-            const told = maze.answered(request, context, response.status, cookies, response.headers.has("www-authenticate"), response.headers.get("content-type") ?? "", to);
-            ctx?.waitUntil?.(told);
-            // Whatever else the website says of it, that it moved or that it cannot be had, is said as it is.
-            if (isRobots && (response.status === 200 || response.status === 404 || response.status === 410)) {
-                // A site without a robots.txt still gets one that points into the maze.
-                const original = response.ok ? await response.text() : "";
-                const merged = await maze.robots(original);
-                if (merged === original) {
-                    return response.ok ? new Response(original, response) : response;
-                }
-                if (!response.ok) {
-                    dropped(response.body);
-                }
-                return new Response(merged, { status: 200, headers: { "content-type": "text/plain; charset=utf-8" } });
-            }
-
-            return response;
+            // The website has answered, and that is what its visitor came for: whatever goes wrong from here on, they are given it.
+            return (await inPlaceOf(response, maze, request, context).catch(() => null)) ?? response;
         },
     };
 }

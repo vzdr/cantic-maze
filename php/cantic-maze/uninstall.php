@@ -11,12 +11,15 @@ if (class_exists('Cantic\Maze\Maze', false) && strncmp((string) (new ReflectionC
     return;
 }
 
-require_once __DIR__ . '/lib/Store.php';
-
 $cantic_maze_take_out = static function (): void {
     $settings = get_option('cantic_maze');
-    if (preg_match('/^cache-[0-9a-f]{24}$/D', (string) ($settings['folder'] ?? '')) === 1) {
-        (new \Cantic\Maze\Files(\Cantic\Maze\Files::inWordPress($settings['folder'])))->clear();
+    try {
+        if (preg_match('/^cache-[0-9a-f]{24}$/D', (string) ($settings['folder'] ?? '')) === 1 && is_file(__DIR__ . '/lib/Store.php')) {
+            require_once __DIR__ . '/lib/Store.php';
+            (new \Cantic\Maze\Files(\Cantic\Maze\Files::inWordPress($settings['folder'])))->clear();
+        }
+    } catch (\Throwable $error) {
+        // Somebody may be deleting it because some of its files are missing, or were cut short. All the rest goes all the same.
     }
     delete_option('cantic_maze');
     delete_transient('cantic_maze_not_found');

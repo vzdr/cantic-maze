@@ -4,7 +4,7 @@ For a site where locking out one customer would be one too many. You try it on y
 
 ## 1. Only watch
 
-On your private page, open **Settings** and switch off **Hold what is caught hunting**. Or set `CANTIC_HUNT=watch` where your site runs.
+On your private page, open **Settings** and switch off **Hold attackers**. Or set `CANTIC_HUNT=watch` where your site runs.
 
 From then on nobody is locked out. Your page lists who would have been.
 
@@ -32,7 +32,7 @@ Then press **Lock attackers out** on that site's page.
 
 ## 5. If you change your mind
 
-Switch **Hold what is caught hunting** off again. Every copy of your site hears of that within a minute, or with its next visitor, and lets everyone go. It stays off until you switch it on, whatever you deploy.
+Switch **Hold attackers** off again. Every copy of your site hears of that within a minute, or with its next visitor, and lets everyone go. It stays off until you switch it on, whatever you deploy.
 
 To switch off the whole plugin, set `CANTIC_SITE_KEY=off`.
 
@@ -44,7 +44,7 @@ Do you have to tell a customer or an auditor before you change something? Start 
 |---|---|
 | **What changes** | Our website recognises automated attackers by what they do. Whoever is caught sees our website as somebody who isn't logged in sees it, for an hour or a day |
 | **For everyone else** | Nothing changes |
-| **Where it runs** | Inside our own website, or in our own Cloudflare Worker |
+| **Where it runs** | Inside our own website, on our own server, or in our own Cloudflare Worker |
 | **What leaves our systems** | What those who were caught asked for, their network address, and the name of their browser or program. [The whole list](privacy.md) |
 | **Where that goes** | To Cantic's service, on Microsoft Azure in the United States, behind Cloudflare. It answers those who were caught with a made-up company, and nobody else |
 | **If that service is down** | Our website carries on, and so does the lock |

@@ -142,6 +142,36 @@ foreach (['nothing' => [], 'a word that nobody knows' => ['CANTIC_HUNT' => 'obse
     $check("nobody is shut out while the service cannot be asked, and $what is set", !$isHeld($ask) && $isPage($ask('203.0.113.9', '/')), $ask('203.0.113.9', '/'));
     $check('its log says that of a word it does not know, once', substr_count((string) file_get_contents("$at/log"), 'CANTIC_HUNT is set to "observe", which it does not know') === count($set));
 }
+// A word in config.php counts as it does in the setting, also in what the service is told of it: once without a key, and once with one while the service cannot be asked.
+foreach (["'off'" => 'off', 'false' => 'off', '0' => 'off', "' Watch '" => 'watch', "'observe'" => 'watch', "['on']" => 'watch', "'on'" => '', 'true' => '', '1' => '', "'Lock'" => ''] as $word => $means) {
+    foreach (['', "'key' => 'cd_nobody', 'endpoint' => 'http://127.0.0.1:9', "] as $key) {
+        $name = 'word-' . bin2hex((string) $word) . strlen($key);
+        [$ask, $at] = $website($name, static function (string $at) use ($word, $key): array {
+            file_put_contents("$at/cantic-maze/config.php", "<?php return [$key'hunt' => $word, 'log' => true];");
+            return [];
+        }, ['CANTIC_FOLDER' => "$work/kept-$name", 'CANTIC_HUNT' => $means === '' ? 'off' : 'on']);
+        $isLocked = $isHeld($ask);
+        $log = (string) file_get_contents("$at/log");
+        preg_match_all('/x-decoy-set: (\w+)/', $log, $told);
+        $check("'hunt' => $word in config.php " . ($means === '' ? 'locks out' : "means $means") . ($key === '' ? '' : ', with a key'), [$isLocked, array_values(array_unique($told[1]))] === [$means === '', $key !== '' && $means === 'watch' ? ['watch'] : []], [$isLocked, $told[1]]);
+        $complains = preg_match_all('/\'hunt\' in config\.php is set to "\w+", which it does not know/', $log);
+        $check('and its log says so once where nobody knows that word', $complains === (in_array($word, ["'observe'", "['on']"], true) ? 1 : 0) && preg_match('/Warning|Notice|Deprecated|Fatal/', $log) !== 1, $log);
+    }
+}
+// So does a list that stands there as one text.
+[$ask, $at] = $website('texts', static function (string $at): array {
+    file_put_contents("$at/cantic-maze/config.php", "<?php return ['never' => '/api/', 'scanners' => '203.0.113.5, 198.51.100.0/24', 'tripwires' => '/old-admin/,/export.csv', 'sessionCookies' => 'skip', 'proxies' => 'true'];");
+    return [];
+}, ['CANTIC_TRUST_PROXY' => '', 'CANTIC_FOLDER' => "$work/kept-texts"]);
+$seen = static function (string $from, string $cookie) use ($ask): array {
+    return array_keys(json_decode($ask($from, '/seen', "Cookie: $cookie=1\r\n")[1], true)['cookie'] ?? []);
+};
+$ask('203.0.113.9', '/old-admin/users');
+$ask('203.0.113.5', '/export.csv');
+$got = ['caught at a trap' => $seen('203.0.113.9', 'session'), 'left alone by its cookie' => $seen('203.0.113.9', 'skip'), 'their own scanner' => $seen('203.0.113.5', 'session'), 'somebody else' => $seen('192.0.2.7', 'session')];
+$check('a list may stand in config.php as one text', $got === ['caught at a trap' => [], 'left alone by its cookie' => ['skip'], 'their own scanner' => ['session'], 'somebody else' => ['session']], $got);
+$check('so may the addresses that are left alone', $ask('203.0.113.9', '/api/customers')[0] === 200, $ask('203.0.113.9', '/api/customers'));
+$check('and its log does not complain', preg_match('/Warning|Notice|Deprecated|Fatal/', (string) file_get_contents("$at/log")) !== 1, (string) file_get_contents("$at/log"));
 // One copy of the plugin for two websites of a server, with a key each: each has a folder of its own. And a list may have each entry in quotation marks.
 $folders = [];
 foreach (['cd_first', 'cd_second'] as $key) {
@@ -210,6 +240,55 @@ $check('nothing in PHP\'s log is of the plugin\'s doing', $ours === [], $ours);
 $got = $ask('198.51.100.7', '/whole', $inParts, $photo('ana@mail.net'));
 $check('a host that has PHP leave what was sent alone: the website finds all of it', (json_decode($got[1], true)['input'] ?? null) === [strlen($photo('ana@mail.net')), md5($photo('ana@mail.net'))], $got);
 $check('and a trick in it is seen all the same', $ask('203.0.113.9', '/whole', $inParts, $photo("x' or '1'='1"))[0] === 403);
+
+// A web server that says no by itself, and was told to go to the plugin's page for that. It says what the website said there before (cantic-maze/missing.php).
+[$ask, $at] = $website('missing', static function (string $at): array {
+    mkdir("$at/errors");
+    $pages = [
+        'index.php' => "\$path = strtok(\$_SERVER['REQUEST_URI'], '?');\nif (\$path === '/') { require 'cantic-maze/standalone.php'; echo 'The shop'; return; }\n"
+            . "\$_SERVER['REDIRECT_REQUEST_METHOD'] = \$_SERVER['REQUEST_METHOD'];\n\$_SERVER['REQUEST_METHOD'] = 'GET';\n"
+            . "\$_SERVER['SCRIPT_NAME'] = \$_SERVER['PHP_SELF'] = '/cantic-maze/missing.php';\nrequire \$path === '/by-hand' ? 'missing.php' : 'cantic-maze/missing.php';\n",
+        'missing.php' => "require __DIR__ . '/cantic-maze/missing.php';\n",
+        'errors/menu.php' => "\$menu = 'the menu';\nfunction menu() { global \$menu; return \$menu; }\n",
+        'errors/none.php' => "include 'menu.php';\necho 'None, says ', menu(), ' at ', \$_SERVER['SCRIPT_NAME'], ' of ', \$_SERVER['REQUEST_URI'], ' by ', \$_SERVER['REQUEST_METHOD'];\n",
+    ];
+    foreach ($pages as $name => $code) {
+        file_put_contents("$at/$name", "<?php\n$code");
+    }
+    file_put_contents("$at/errors/none.html", '<b>Sorry</b>');
+    file_put_contents("$at/errors/none.txt", 'Sorry');
+    return ['auto_prepend_file' => '', 'expose_php' => '1'];
+});
+$usual = "<p>The requested URL was not found on this server.</p>";
+/** Which status, type and page come for what is not there, where the website says this. */
+$says = static function (?string $said, ?array $page = null, string $target = '/none?a=1') use ($ask, $at): array {
+    file_put_contents("$at/cantic-maze/not-found.php", '<?php return ' . var_export(['said' => $said, 'page' => $page], true) . ';');
+    [$status, $text, $head] = $ask('198.51.100.7', $target);
+    preg_match('~^Content-Type: *([^\r\n]+)~im', $head, $type);
+    return [$status, $type[1] ?? '', $text, stripos($head, 'X-Powered-By') !== false];
+};
+foreach ([
+    'nothing of its own' => [null, [404, 'text/html; charset=iso-8859-1', false]],
+    'words of its own, which only that web server can say' => ['"Nothing here"', [404, 'text/html; charset=iso-8859-1', false]],
+    'a page that is gone' => ['/errors/gone.php', [404, 'text/html; charset=iso-8859-1', false]],
+    'a page outside of the website' => ['/../missing/errors/none.html', [404, 'text/html; charset=iso-8859-1', false]],
+    'a page that calls this one' => ['/missing.php', [404, 'text/html; charset=iso-8859-1', false], '/by-hand'],
+] as $what => $case) {
+    $got = $says($case[0], null, $case[2] ?? '/none?a=1');
+    $check("what is not there: $what", [$got[0], $got[1], $got[3]] === $case[1] && substr_count($got[2], $usual) === 1, $got);
+}
+$check('what is not there: a page as it came before', $says(null, ['text' => 'No {address}.', 'type' => 'text/plain'], '/no%3Cne') === [404, 'text/plain', 'No /no%3Cne.', false], $says(null, ['text' => 'No {address}.', 'type' => 'text/plain'], '/no%3Cne'));
+$check('what is not there: a page of its own', $says('/errors/none.html') === [404, 'text/html', '<b>Sorry</b>', false] && $says('/errors/none.txt?from=server') === [404, 'text/plain', 'Sorry', false], $says('/errors/none.html'));
+$check('what is not there: another website', $says('https://shop.example.com/none')[0] === 302, $says('https://shop.example.com/none'));
+$got = $says('/errors/none.php');
+$check('what is not there: a page of its own in PHP is run as if it had been asked for', $got === [404, 'text/html; charset=UTF-8', 'None, says the menu at /errors/none.php of /none?a=1 by GET', true], $got);
+$sent = static function (string $from, string $email) use ($ask): array {
+    return array_slice($ask($from, '/none', "Content-Type: application/json\r\n", (string) json_encode(['email' => $email])), 0, 2);
+};
+$check('also where something was sent, as that web server has it', $sent('198.51.100.7', 'ana@mail.net') === [404, 'None, says the menu at /errors/none.php of /none by GET'], $sent('198.51.100.7', 'ana@mail.net'));
+$check('and the plugin sees what is sent there', $sent('203.0.113.9', "x' or '1'='1")[0] === 403);
+$log = preg_grep('/Warning|Notice|Deprecated|Fatal/', explode("\n", (string) file_get_contents("$at/log"))) ?: [];
+$check('nothing of it is in PHP\'s log', $log === [], $log);
 
 // One line in php.ini, for everything on the server.
 [$ask, $at] = $website('server', static function (string $at): array {

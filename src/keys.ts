@@ -8,7 +8,7 @@
 // Until the key is there the plugin guards by itself, as it does when the maze service cannot be reached: there is no maze, and what hunts is shut out all the same. A key
 // that is set where the website runs comes first.
 
-import { isNo, sha256Hex, unquoted } from "./small.js";
+import { isNo, sayer, sha256Hex, unquoted } from "./small.js";
 
 /** The start of every address at which the service asks whether the plugin is there. */
 export const CHECK_PREFIX = "/.well-known/cantic-decoy-check-";
@@ -210,8 +210,9 @@ function handed(): Map<string, string> {
 /** The key of the only website in this program, where whoever asks does not know which one it is. */
 export const onlyKey = (): string => (handed().size === 1 ? ([...handed().values()][0] ?? "") : "");
 
-export function createKeys({ siteKey, site = "", endpoint, fetch: doFetch, shelf, log = false, warn = console.warn, isAtHome = false, isInCluster = false, isInCopies = false, now = Date.now }: KeysOptions): Keys {
+export function createKeys({ siteKey, site = "", endpoint, fetch: doFetch, shelf, log = false, warn: theirs, isAtHome = false, isInCluster = false, isInCopies = false, now = Date.now }: KeysOptions): Keys {
     const number = NUMBER.test(site) ? site : "";
+    const warn = sayer(theirs);
     let [rings, nextRing, tried] = [0, 0, 0];
     let looked: Promise<void> | undefined;
     let isUnknown = false;

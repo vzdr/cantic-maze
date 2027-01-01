@@ -13,7 +13,7 @@ npx @cantic/maze@latest yourwebsite.com
 It adds one line to your Dockerfile and changes another:
 
 ```dockerfile
-COPY --from=ghcr.io/vzdr/cantic-maze:0.15.2 /maze /maze
+COPY --from=ghcr.io/vzdr/cantic-maze:0.16.0 /maze /maze
 CMD ["/maze/cantic-maze", "cs_<your website's number>", "--", "gunicorn", "-b", "0.0.0.0:8000", "shop:app"]
 ```
 
@@ -29,7 +29,7 @@ If it can't go inside your container, it can run next to it. The installer print
 
 ```yaml
 maze:
-  image: ghcr.io/vzdr/cantic-maze:0.15.2
+  image: ghcr.io/vzdr/cantic-maze:0.16.0
   command: cs_<your website's number> web:8000
   ports:
     - "80:8080"
@@ -39,7 +39,85 @@ In front of an app you didn't write, and [without our server](alone.md), use `cs
 
 ## On a server without Docker
 
-The installer prints three commands that start it as a service, and the line to change in nginx, Caddy or Traefik. It also shows you how to check that your site answers through it, before you send anyone there.
+Does your website run on a Linux server, behind nginx, Caddy or Apache? Then run this there, with your own address at the end:
+
+```sh
+curl -fsSL https://maze.cantic.ai/linux.sh | sh -s -- yourwebsite.com
+```
+
+It needs root. If you're signed in as somebody else, `sudo` asks for your password. You don't change your code, and you don't deploy anything. It goes like this:
+
+1. It finds your website in the settings of your web server, and looks at how it answers.
+2. It starts the plugin next to your website, as a service of its own.
+3. It has your web server send that website's visitors through the plugin.
+4. It looks at your website again. If a page answers differently, it puts everything back.
+
+At the end you get the link to your private page. If the plugin ever stops, your web server sends visitors straight to your website.
+
+- **Look first:** add `--dry-run` at the end. It shows each line it would change, and changes nothing.
+- **Several websites on one server:** put all their addresses at the end.
+- **Without our server:** put `alone` in front of your address. [What that means](alone.md)
+
+Later you need one command:
+
+```sh
+/opt/cantic-maze/cantic-maze check      # is it working?
+/opt/cantic-maze/cantic-maze update     # get the newest version
+/opt/cantic-maze/cantic-maze remove     # take it out
+```
+
+`remove` puts your web server's settings back as they were, and takes the plugin away. Only the link to your private page stays on the server. On that page you can delete what we keep of your website.
+
+An update and a removal give everything that's under way eight more seconds. A longer download stops then. So does a live connection, such as a chat.
+
+**Do you deploy new versions at another port?** The plugin sees that in your web server's settings, and goes along by itself. Your visitors notice nothing. Does your deployment also write those settings? Then the plugin's lines may be gone from them. Put this at the end of it:
+
+```sh
+/opt/cantic-maze/cantic-maze update yourwebsite.com || true
+```
+
+It puts them back, and it needs root for that. With `|| true` your deployment goes on, whatever comes of it.
+
+[Your own settings](settings.md) go into `/etc/cantic-maze/yourwebsite.com.env`, one on each line, such as `CANTIC_HUNT=watch`. Run `update` after you change them.
+
+**What it needs**
+
+- Ubuntu 20.04, Debian 10, Red Hat 8, or anything newer that starts its services with systemd
+- An Intel, AMD or ARM processor with 64 bits
+- 200 MB of free memory and 130 MB on the disk
+- A web server that hands your website over by plain HTTP: with `proxy_pass` in nginx, `reverse_proxy` in Caddy 2.6 or newer, or `ProxyPass` in Apache
+
+It brings its own copy of Node.js, which nothing else on your server uses. SELinux can stay on.
+
+**What it leaves alone**
+
+- PHP and WordPress. [They have a shorter way](php.md)
+- A website that's only files. [Cloudflare can do it for you there](cloudflare.md)
+- A website that your web server hands to several servers, or by FastCGI or uWSGI
+- Apache, if it has a rule on who may open the app itself, such as `<Proxy "http://127.0.0.1:3000/">`. With the plugin in between, that rule might not count any more
+- nginx, if the same lines also lead somewhere else, such as to a service that shows your pages to search engines
+- A web server that runs in Docker itself. [Put it into your Compose file](#with-docker-compose-or-kubernetes)
+
+It tells you if it meets one of these, and changes nothing.
+
+**With Caddy,** one visitor may have to load a page again. Whenever Caddy reads new settings, it closes live connections, such as a chat. It can also drop one that was opened at that very moment. It reads them once when you put the plugin in, and once when you take it out.
+
+### By hand
+
+You have another web server, or another system? You need Node.js 20 or newer.
+
+1. Get the plugin: `sudo npm install -g @cantic/maze`
+2. Start it next to your website. This one is for a website that listens at port 3000:
+
+   ```sh
+   CANTIC_SITE_KEY=<your key> cantic-maze front 3000 --port 8080 --host 127.0.0.1
+   ```
+
+   Your key is on your private page, in the line to copy. It begins with `cd_`. Use whatever keeps your website running to keep this running too.
+3. See that your website answers through it: `curl -I http://127.0.0.1:8080`
+4. Only then change your web server's settings, so that it sends visitors to port 8080.
+
+If you do it by hand, nothing goes around the plugin when it stops. To take it out, change your web server back first, and stop the plugin after that.
 
 ## On Heroku
 

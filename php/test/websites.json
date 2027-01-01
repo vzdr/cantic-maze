@@ -1,0 +1,235 @@
+{
+  "beginnings": [
+    {
+      "what": "a plain file",
+      "code": "<?php\necho 'page';\n",
+      "becomes": "<?php\n@include __DIR__ . '/cantic-maze-1a2b/standalone.php'; /* Cantic Maze. To take it out, delete its folder: then this line does nothing. */\necho 'page';\n",
+      "says": "[plugin]page"
+    },
+    {
+      "what": "code in the same line as the tag",
+      "code": "<?php echo 'page';\n",
+      "becomes": "<?php @include __DIR__ . '/cantic-maze-1a2b/standalone.php'; /* Cantic Maze. To take it out, delete its folder: then this line does nothing. */ echo 'page';\n",
+      "says": "[plugin]page"
+    },
+    {
+      "what": "nothing behind the tag",
+      "code": "<?php\n",
+      "becomes": "<?php\n@include __DIR__ . '/cantic-maze-1a2b/standalone.php'; /* Cantic Maze. To take it out, delete its folder: then this line does nothing. */\n",
+      "says": "[plugin]"
+    },
+    {
+      "what": "strict types",
+      "code": "<?php\n\ndeclare(strict_types=1);\n\necho 'page';\n",
+      "becomes": "<?php\n\ndeclare(strict_types=1);\n@include __DIR__ . '/cantic-maze-1a2b/standalone.php'; /* Cantic Maze. To take it out, delete its folder: then this line does nothing. */\n\necho 'page';\n",
+      "says": "[plugin]page"
+    },
+    {
+      "what": "strict types in the first line",
+      "code": "<?php declare(strict_types=1);\necho 'page';",
+      "becomes": "<?php declare(strict_types=1);\n@include __DIR__ . '/cantic-maze-1a2b/standalone.php'; /* Cantic Maze. To take it out, delete its folder: then this line does nothing. */\necho 'page';",
+      "says": "[plugin]page"
+    },
+    {
+      "what": "strict types with code behind them",
+      "code": "<?php declare(strict_types=1); echo 'page';",
+      "becomes": "<?php declare(strict_types=1);@include __DIR__ . '/cantic-maze-1a2b/standalone.php'; /* Cantic Maze. To take it out, delete its folder: then this line does nothing. */  echo 'page';",
+      "says": "[plugin]page"
+    },
+    {
+      "what": "a comment, strict types and a namespace",
+      "code": "<?php\n/**\n * Front.\n */\ndeclare(strict_types=1);\n\nnamespace App\\Front;\n\nuse DateTime;\n\necho DateTime::class;\n",
+      "becomes": "<?php\n/**\n * Front.\n */\ndeclare(strict_types=1);\n\nnamespace App\\Front;\n@include __DIR__ . '/cantic-maze-1a2b/standalone.php'; /* Cantic Maze. To take it out, delete its folder: then this line does nothing. */\n\nuse DateTime;\n\necho DateTime::class;\n",
+      "says": "[plugin]DateTime"
+    },
+    {
+      "what": "a namespace in brackets",
+      "code": "<?php\nnamespace App {\n    echo 'page';\n}\n",
+      "becomes": "<?php\nnamespace App {\n@include __DIR__ . '/cantic-maze-1a2b/standalone.php'; /* Cantic Maze. To take it out, delete its folder: then this line does nothing. */\n    echo 'page';\n}\n",
+      "says": "[plugin]page"
+    },
+    {
+      "what": "ticks for a block of code",
+      "code": "<?php\ndeclare(ticks=1) {\n    echo 'page';\n}\n",
+      "becomes": "<?php\n@include __DIR__ . '/cantic-maze-1a2b/standalone.php'; /* Cantic Maze. To take it out, delete its folder: then this line does nothing. */\ndeclare(ticks=1) {\n    echo 'page';\n}\n",
+      "says": "[plugin]page"
+    },
+    {
+      "what": "use before anything else",
+      "code": "<?php\n\nuse DateTime as D;\n\ndefine('START', 1);\necho D::class;\n",
+      "becomes": "<?php\n\n@include __DIR__ . '/cantic-maze-1a2b/standalone.php'; /* Cantic Maze. To take it out, delete its folder: then this line does nothing. */\nuse DateTime as D;\n\ndefine('START', 1);\necho D::class;\n",
+      "says": "[plugin]DateTime"
+    },
+    {
+      "what": "ends of lines as Windows has them",
+      "code": "<?php\r\n// Front\r\ndeclare(strict_types=1);\r\necho 'page';\r\n",
+      "becomes": "<?php\r\n// Front\r\ndeclare(strict_types=1);\r\n@include __DIR__ . '/cantic-maze-1a2b/standalone.php'; /* Cantic Maze. To take it out, delete its folder: then this line does nothing. */\r\necho 'page';\r\n",
+      "says": "[plugin]page"
+    },
+    {
+      "what": "a page that begins without PHP",
+      "code": "<!DOCTYPE html>\n<html><?php echo 'page'; ?></html>\n",
+      "becomes": "<?php\n@include __DIR__ . '/cantic-maze-1a2b/standalone.php'; /* Cantic Maze. To take it out, delete its folder: then these three lines do nothing. */\n?>\n<!DOCTYPE html>\n<html><?php echo 'page'; ?></html>\n",
+      "says": "[plugin]<!DOCTYPE html>\n<html>page</html>\n"
+    },
+    {
+      "what": "a page without any PHP",
+      "code": "<html>page</html>",
+      "becomes": "<?php\n@include __DIR__ . '/cantic-maze-1a2b/standalone.php'; /* Cantic Maze. To take it out, delete its folder: then these three lines do nothing. */\n?>\n<html>page</html>",
+      "says": "[plugin]<html>page</html>"
+    },
+    {
+      "what": "an invisible mark before the tag",
+      "code": "\ufeff<?php echo 'page';",
+      "becomes": "<?php\n@include __DIR__ . '/cantic-maze-1a2b/standalone.php'; /* Cantic Maze. To take it out, delete its folder: then these three lines do nothing. */\n?>\n\ufeff<?php echo 'page';",
+      "says": "[plugin]\ufeffpage"
+    },
+    {
+      "what": "tags that close and open",
+      "code": "<?php\n?>\n<html><?php echo 'page'; ?>\n</html>",
+      "becomes": "<?php\n@include __DIR__ . '/cantic-maze-1a2b/standalone.php'; /* Cantic Maze. To take it out, delete its folder: then this line does nothing. */\n?>\n<html><?php echo 'page'; ?>\n</html>",
+      "says": "[plugin]<html>page</html>"
+    },
+    {
+      "what": "a tag that says something at once",
+      "code": "<?= 'page' ?>\n",
+      "becomes": "<?php\n@include __DIR__ . '/cantic-maze-1a2b/standalone.php'; /* Cantic Maze. To take it out, delete its folder: then these three lines do nothing. */\n?>\n<?= 'page' ?>\n",
+      "says": "[plugin]page"
+    },
+    {
+      "what": "an empty file",
+      "code": "",
+      "becomes": "<?php\n@include __DIR__ . '/cantic-maze-1a2b/standalone.php'; /* Cantic Maze. To take it out, delete its folder: then these three lines do nothing. */\n?>\n",
+      "says": "[plugin]"
+    }
+  ],
+  "systems": [
+    {
+      "system": "PrestaShop",
+      "files": {
+        "index.php": "<?php\nrequire dirname(__FILE__).'/config/config.inc.php';\necho 'shop';\n",
+        "config/config.inc.php": "<?php\nif (is_file(__DIR__ . '/defines_custom.inc.php')) {\n    include_once __DIR__ . '/defines_custom.inc.php';\n}\n",
+        "admin12ab/index.php": "<?php\nrequire __DIR__.'/../config/config.inc.php';\necho 'office';\n"
+      },
+      "places": [
+        "config/defines_custom.inc.php"
+      ],
+      "says": {
+        "index.php": "[plugin]shop",
+        "admin12ab/index.php": "[plugin]office"
+      }
+    },
+    {
+      "system": "Joomla",
+      "files": {
+        "index.php": "<?php\nif (file_exists(__DIR__ . '/defines.php')) {\n    include_once __DIR__ . '/defines.php';\n}\necho 'site';\n",
+        "includes/framework.php": "<?php",
+        "administrator/index.php": "<?php\nif (file_exists(__DIR__ . '/defines.php')) {\n    include_once __DIR__ . '/defines.php';\n}\necho 'office';\n",
+        "api/index.php": "<?php\nif (file_exists(__DIR__ . '/defines.php')) {\n    include_once __DIR__ . '/defines.php';\n}\necho 'api';\n"
+      },
+      "places": [
+        "defines.php",
+        "administrator/defines.php",
+        "api/defines.php"
+      ],
+      "says": {
+        "index.php": "[plugin]site",
+        "administrator/index.php": "[plugin]office",
+        "api/index.php": "[plugin]api"
+      }
+    },
+    {
+      "system": "OpenCart",
+      "files": {
+        "index.php": "<?php\nif (is_file('config.php')) {\n\trequire_once('config.php');\n}\necho DIR_APPLICATION;\n",
+        "config.php": "<?php\n// HTTP\ndefine('DIR_APPLICATION', 'shop');\n",
+        "catalog/controller/home.php": "<?php",
+        "system/startup.php": "<?php",
+        "my-office/config.php": "<?php\n// HTTP\ndefine('HTTP_CATALOG', 'https://shop.example/');\ndefine('DIR_APPLICATION', 'office');\n",
+        "my-office/index.php": "<?php\nrequire_once('config.php');\necho DIR_APPLICATION;\n",
+        "other/config.php": "<?php\n// somebody else's\n"
+      },
+      "places": [
+        "config.php",
+        "my-office/config.php"
+      ],
+      "says": {
+        "index.php": "[plugin]shop",
+        "my-office/index.php": "[plugin]office"
+      }
+    },
+    {
+      "system": "Moodle",
+      "files": {
+        "index.php": "<?php\nrequire_once('config.php');\necho 'course';\n",
+        "config.php": "<?php  // Moodle configuration file\n\nunset($CFG);\nglobal $CFG;\n$CFG = new stdClass();\n",
+        "lib/moodlelib.php": "<?php",
+        "login/index.php": "<?php\nrequire('../config.php');\necho 'login';\n"
+      },
+      "places": [
+        "config.php"
+      ],
+      "says": {
+        "index.php": "[plugin]course",
+        "login/index.php": "[plugin]login"
+      }
+    },
+    {
+      "system": "phpBB",
+      "files": {
+        "index.php": "<?php\nfunction all() { require 'config.php'; return get_defined_vars(); }\necho json_encode(all());\n",
+        "config.php": "<?php\n$dbhost = 'localhost';\n",
+        "common.php": "<?php",
+        "viewtopic.php": "<?php"
+      },
+      "places": [
+        "config.php"
+      ],
+      "says": {
+        "index.php": "[plugin]{\"dbhost\":\"localhost\"}"
+      }
+    },
+    {
+      "system": "MediaWiki",
+      "files": {
+        "index.php": "<?php\nrequire 'LocalSettings.php';\necho $wgSitename;\n",
+        "LocalSettings.php": "<?php\n# This file was automatically generated by the MediaWiki installer.\n$wgSitename = 'wiki';\n",
+        "load.php": "<?php"
+      },
+      "places": [
+        "LocalSettings.php"
+      ],
+      "says": {
+        "index.php": "[plugin]wiki"
+      }
+    },
+    {
+      "system": "Drupal 7",
+      "files": {
+        "index.php": "<?php\nrequire 'sites/default/settings.php';\necho 'seven';\n",
+        "includes/bootstrap.inc": "<?php",
+        "sites/default/settings.php": "<?php\n\n/**\n * @file\n */\n$databases = array();\n"
+      },
+      "places": [
+        "sites/default/settings.php"
+      ],
+      "says": {
+        "index.php": "[plugin]seven"
+      }
+    },
+    {
+      "system": "Drupal",
+      "files": {
+        "index.php": "<?php\n\n/**\n * @file\n */\n\nuse Drupal\\Core\\DrupalKernel;\n\necho 'eleven';\n",
+        "core/lib/Drupal.php": "<?php",
+        "autoload.php": "<?php"
+      },
+      "places": [
+        "index.php"
+      ],
+      "says": {
+        "index.php": "[plugin]eleven"
+      }
+    }
+  ]
+}

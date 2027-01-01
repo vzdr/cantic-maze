@@ -18,6 +18,7 @@
 import { harmlessPart, linksIn, newCookies, nextsAddress, type Place, placeOf, refusalLike, saidByLink, saidOf, type Words, type Wrong, writtenOut, wrongSignIn } from "./held.js";
 import { carriesSignIn, isApi, isSignIn, shapeOf } from "./hunt.js";
 import { givesAway, isPage, isPeoples, isStream, isText, LOOKED_THROUGH, lootIn } from "./leaks.js";
+import { writtenIn, writtenLike } from "./self.js";
 import { type Beginning, cookiesIn, IN_PART, joined, readBody, remember, saidOnce, sha256Hex } from "./small.js";
 
 /** The scripts and the styles of a page. */
@@ -117,21 +118,24 @@ const NEXTS_NEWER = /self\.__next_f/;
 const NEXTS_OLDER = /<script id="__NEXT_DATA__"/;
 /** What a page of the older one says of itself where it was made before anybody asked for it. */
 const MADE_BEFORE = /"(?:gsp|autoExport|nextExport)":(?:true|1)\b/;
+/** What the newer router says with everything that it answers, its pages and what the website's own code answers under an API. That code is asked for these methods alone. */
+const OF_THE_NEWER = /\bnext-router-state-tree\b/i;
+const NEXTS_METHODS = new Set(["GET", "HEAD", "OPTIONS", "POST", "PUT", "DELETE", "PATCH"]);
 /** What Next.js takes for a form. */
 const A_FORM = /^(?:multipart\/form-data|application\/x-www-form-urlencoded$)/;
 /** What an answer says that nobody between the website and the visitor may keep, in the words of what the website is built with, and what else it could say to them. */
 const KEPT_BY_NOBODY: Record<string, string> = { next: "private, no-cache, no-store, max-age=0, must-revalidate" };
 const NOT_KEPT = "no-store";
-const KEEPING = ["cdn-cache-control", "vercel-cdn-cache-control", "cloudflare-cdn-cache-control", "cf-edge-cache", "surrogate-control", "surrogate-key", "cache-tag", "edge-cache-tag", "x-accel-expires", "expires", "age"];
+export const KEEPING = ["cdn-cache-control", "vercel-cdn-cache-control", "cloudflare-cdn-cache-control", "cf-edge-cache", "surrogate-control", "surrogate-key", "cache-tag", "edge-cache-tag", "x-accel-expires", "expires", "age"];
 /** What tells a server in front to hand out a file in the place of an answer, and what of that is no more than shown. */
 const HANDS_OUT = ["x-accel-redirect", "x-sendfile"];
 const SHOWN_ONLY = /^(?:(?:image|video|audio|font)\/|text\/css|(?:text|application)\/javascript)/i;
 /** What an answer says of itself alone. Everything else a website says with every answer: who made it, and what a browser may do with it. */
-const OF_THIS_ONE = /^(?:content-(?!security-policy).*|set-cookie|(?:.+-)?cache-control|cache-tag|edge-cache-tag|cf-edge-cache|surrogate-.*|etag|last-modified|expires|age|location|allow|accept-ranges|link|retry-after|www-authenticate|x-accel-.*|x-sendfile|x-next.*|x-matched-path|transfer-encoding|connection|keep-alive)$/;
+export const OF_THIS_ONE = /^(?:content-(?!security-policy).*|set-cookie|(?:.+-)?cache-control|cache-tag|edge-cache-tag|cf-edge-cache|surrogate-.*|etag|last-modified|expires|age|location|allow|accept-ranges|link|retry-after|www-authenticate|x-accel-.*|x-sendfile|x-next.*|x-matched-path|transfer-encoding|connection|keep-alive)$/;
 /** What of it is certain to be said with every answer of Next.js's too. */
 export const WITH_EVERY_PAGE = /^(?:vary|content-security-policy.*|strict-transport-security|x-frame-options|x-content-type-options|x-xss-protection|x-dns-prefetch-control|x-permitted-cross-domain-policies|x-download-options|referrer-policy|permissions-policy|origin-agent-cluster|cross-origin-.*)$/;
 /** What only says how an answer travelled: it travels anew from here. */
-const TRAVELLED = ["content-encoding", "content-length", "transfer-encoding", "connection", "keep-alive"];
+export const TRAVELLED = ["content-encoding", "content-length", "transfer-encoding", "connection", "keep-alive"];
 
 const isJson = (type: string) => /^application\/(?:json|[a-z0-9.+-]*\+json)\b/i.test(type.trim());
 const isRead = (method: string) => method === "GET" || method === "HEAD" || method === "OPTIONS";
@@ -171,9 +175,9 @@ export function isTheWebsites(answer: Response, shown: Response): Response {
     origins.set(answer, { shown });
     return answer;
 }
-/** The same answer with something about it changed: it still comes from where the other one did. */
+/** The same answer with something about it changed: it still comes from where the other one did, and is written down as that one is. */
 export function madeAnew(answer: Response, body: BodyInit | null, init: ResponseInit): Response {
-    const anew = new Response(body, init);
+    const anew = writtenLike(new Response(body, init), writtenIn(answer));
     const origin = origins.get(answer);
     if (origin !== undefined) {
         origins.set(anew, origin);
@@ -612,6 +616,12 @@ export function createView(options: ViewOptions): View {
         const isThere = shown.status === 404 && (said === 0 ? ONLY_TAKES.test(plain) : said < 400 && isApi(plain));
         if (!isThere && text !== undefined && isPage(typeOf(shown)) && (shown.status < 400 || shown.status === 404) && (said < 400 || said === shown.status)) {
             return aPageAgain(asking, place, shown, text);
+        }
+        const goesBy = shown.headers.get("vary") ?? "";
+        if (options.kind === "next" && !NEXTS_METHODS.has(method) && !isPage(typeOf(shown)) && OF_THE_NEWER.test(goesBy)) {
+            // Next.js answers in the place of that code, and says nothing at all. So there is nothing to press either.
+            dropped(seen.body);
+            return plainly(asking, shown, 400, null, { vary: goesBy.replace(/,\s*accept-encoding\b/i, "") });
         }
         if ([404, 405, 501].includes(said) || (shown.status !== 404 && !(await mayBe(asking, plain, shown)))) {
             return noSuchMethod(asking, place, seen, said);

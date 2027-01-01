@@ -114,6 +114,8 @@ These messages have IP addresses in them. Whoever can read your logs can read th
 | `traversal`, `injection`, `script`, `template`, `command`, `cloud-keys`, `header-split`, `pollution`, `exploit` | Sent a trick |
 | `tool` | Used a program that's made for breaking in |
 | `walked`, `refused`, `rejected`, `census`, `harvest` | Went through addresses or records one by one, or kept trying after your website said no |
+| `accounts` | Had several people's logins, and tried to reach one person's things with another's. For that alone you get no message: it's only shown on your private page |
+| `forged` | Showed a login that it had made up or changed |
 | `sign-in` | Tried one wrong password after another |
 | `stolen` | Used a key from the maze |
 | `marked`, `followed` | Was caught before, and came back as somebody else |

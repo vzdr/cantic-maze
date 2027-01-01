@@ -30,6 +30,16 @@ $said = $maze->handle(new Request('GET', '/api/webhooks/pay', ['host' => 'shop.e
 check('and that the owner had one left out', array_column($said->headers ?? [], 1, 0)['X-Decoy-Door'] ?? '', 'left-out');
 check('nobody else is told', $asks($maze, '/login', ['x-decoy-door' => 'a guess'], '203.0.113.10'), 'website');
 
+// ---- the service's own look
+
+$check = hash('sha256', 'cantic-decoy-check:cd_doors');
+$looks = static function (array $headers) use ($start, $check): array {
+    $said = $start()->handle(new Request('GET', '/.well-known/cantic-decoy-check-' . substr($check, 0, 16), $headers + ['host' => 'shop.example.com'], '198.51.100.7'));
+    return [$said->status ?? 0, $said->body ?? '', array_column($said->headers ?? [], 1, 0)['X-Decoy-Client'] ?? ''];
+};
+check('the service is told which version is here, and in what', $looks(['x-decoy-front' => '203.0.113.9 192.0.2.1', 'x-decoy-ask' => $token]), [200, $check, Maze::VERSION . ' php']);
+check('nobody else is', [$looks([]), $looks(['x-decoy-front' => '203.0.113.9 192.0.2.1']), $looks(['x-decoy-front' => '203.0.113.9 192.0.2.1', 'x-decoy-ask' => 'a guess'])], array_fill(0, 3, [200, $check, '']));
+
 // ---- whoever asks for a number
 
 foreach (['203.0.113.80', '203.0.113.80:8443', '[2a00:1450:4001:81b::200e]', '[2a00:1450:4001:81b::200e]:443'] as $host) {

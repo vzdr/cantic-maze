@@ -6,7 +6,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ASK_HEADER, type MazeContext, FRONT_HEADER, frontFrom, frontSeen, type Pack, visitorConnected } from "../src/core.js";
+import { ASK_HEADER, CLIENT_HEADER, type MazeContext, FRONT_HEADER, frontFrom, frontSeen, type Pack, VERSION, visitorConnected } from "../src/core.js";
 import { mazeProxy } from "../src/next.js";
 import { mazeNode } from "../src/node.js";
 import { checkAddress, ENDPOINT, fakeMaze, mazeCalls, NAME, pack, quiet, sha256, SITE_KEY, visit } from "./helpers.js";
@@ -129,7 +129,10 @@ describe("telling visitors apart behind a website's own servers", () => {
             const answer = await run(visit(path, headers));
             expect(await answer?.text()).toBe(text);
             expect(answer?.headers.get(FRONT_HEADER)).toBeNull();
+            expect(answer?.headers.get(CLIENT_HEADER)).toBeNull();
         }
+        const own = await run(visit(path, { ...question, [ASK_HEADER]: await sha256(`cantic-decoy-ask:${SITE_KEY}`) }));
+        expect(own?.headers.get(CLIENT_HEADER), "an update is in place once the new version says so").toBe(`${VERSION} next`);
         const elsewhere = await run(visit("/pricing", { ...question, [ASK_HEADER]: await sha256(`cantic-decoy-ask:${SITE_KEY}`) }));
         expect(elsewhere).toBeUndefined();
     });

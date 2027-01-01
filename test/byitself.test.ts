@@ -14,6 +14,7 @@ import { lookedAt } from "../src/leaks.js";
 import { mazeProxy } from "../src/next.js";
 import { mazeNode } from "../src/node.js";
 import { settled, visit } from "./helpers.js";
+import { anywhere, shop as shopWithSignIns } from "./sessions.js";
 
 const TRICK = "/api/orders?id=1%27+OR+%271%27%3D%271";
 const [CAUGHT, OTHER] = ["203.0.113.9", "198.51.100.7"];
@@ -257,6 +258,30 @@ describe("a website where the plugin guards by itself", () => {
         expect(log).toHaveLength(2);
     });
 
+    it("names somebody as well who is locked out by nothing but their sign-in: once for each place that they do something from", async () => {
+        const site = shopWithSignIns({ options: { isByItself: true } });
+        const [here, there] = [anywhere(), anywhere()];
+        await site.opened();
+        const ben = { ...PYTHON, ...(await site.signsIn(here, "ben", PYTHON)) };
+        // Somebody who is given people's details for it may be the website's own server, which passes on what its visitors write. So one attack says nothing yet.
+        expect(await site.isIn(here, ben)).toBe(true);
+        const tricks = ["id=1%27+OR+%271%27%3D%271", "file=..%2F..%2F..%2Fetc%2Fpasswd", "page=%3Cscript%3Ealert(1)%3C%2Fscript%3E"];
+        for (const [nth, trick] of tricks.entries()) {
+            expect([await site.isIn(here, ben), site.warnings.length], trick).toEqual([true, 0]);
+            await site.ask(here, `/api/orders?${trick}`, ben);
+            expect(await site.isIn(here, ben), trick).toBe(nth < 2);
+        }
+        expect(await site.isIn(there, ben)).toBe(false);
+        expect(site.warnings).toHaveLength(1);
+        for (const from of [here, there, here, there]) {
+            await site.ask(from, `/api/orders?${tricks[0]}`, ben);
+        }
+        expect(site.warnings.map((line) => line.replace(/\. It isn't told.*/, ""))).toEqual([
+            `Cantic Maze locked out ${here} (python-requests/2.32) for 24 hours, because it sent a script that is meant for somebody else's browser`,
+            `Cantic Maze locked out ${there} (python-requests/2.32) for 24 hours, because it sent a database command.`,
+        ]);
+    });
+
     it("says another way to let everybody go where its owner gave it a text, because a restart does not", async () => {
         const { ask, log } = shop({ siteKey: "alone:a text" });
         await ask(CAUGHT, TRICK);
@@ -376,13 +401,122 @@ describe("everywhere it runs", () => {
             server.close();
             return { shown, log };
         };
-        const hint = expect.stringMatching(/^Cantic Maze locks out nobody yet: .+ set CANTIC_TRUST_PROXY=1 where your site runs/);
+        const hint = expect.stringMatching(/^Cantic Maze locks out nobody yet: .+ set CANTIC_TRUST_PROXY=1 where it runs/);
         for (const sent of [(from: string) => ({ "x-forwarded-for": from }), (from: string) => ({ "x-real-ip": from }), (from: string) => ({ forwarded: `for=${from}` })] as ((from: string) => Record<string, string>)[]) {
             expect(await passes({}, sent)).toEqual({ shown: ["hers", "public", "hers", "hers"], log: [hint] });
         }
         const { shown, log } = await passes({ trustProxy: 1 }, (from) => ({ "x-forwarded-for": from }));
         expect(shown).toEqual(["hers", "public", "public", "hers"]);
         expect(log).toEqual([expect.stringContaining("locked out 203.0.113.9")]);
+    });
+
+    /** Behind Google Cloud's load balancer and others like it: that one writes down the visitor, and then itself. */
+    const BALANCER = "192.0.2.10";
+    const byTwo = (from: string) => ({ "x-forwarded-for": `${from}, ${BALANCER}` });
+    const byOne = (from: string) => ({ "x-forwarded-for": from });
+    const THREE_TRICKS = [TRICK, "/?page=../../../../etc/passwd", "/?q=%3Cscript%3Ealert(1)%3C/script%3E", "/?x=;cat+/etc/passwd"];
+    /** What becomes of everybody after somebody in a browser and somebody's program have tried something, and what the log says once more people have come. */
+    async function everybody(ask: (from: string, address: string, headers?: Record<string, string>) => Promise<string>, log: string[]) {
+        for (const trick of THREE_TRICKS) {
+            await ask(CAUGHT, trick);
+        }
+        await ask(CAUGHT, TRICK, PYTHON);
+        const shown = { caught: await ask(CAUGHT, "/account"), "the program": await ask(CAUGHT, "/account", PYTHON), "another with the same browser": await ask(OTHER, "/account"), "another program": await ask(OTHER, "/account", PYTHON) };
+        for (let number = 0; number < 20; number++) {
+            await ask(`198.51.${number}.7`, "/account");
+        }
+        return { shown, log: log.filter((line) => line.startsWith("Cantic Maze locks out nobody")) };
+    }
+    const ALL_OF_THEM = { caught: "hers", "the program": "hers", "another with the same browser": "hers", "another program": "hers" };
+    const ONLY_WHO_TRIED_IT = { ...ALL_OF_THEM, caught: "public", "the program": "public" };
+    const NOBODY_YET = "Cantic Maze locks out nobody yet: it can't tell your visitors apart";
+    const TOO_LOW = `${NOBODY_YET}. CANTIC_TRUST_PROXY is set to 1, but 2 addresses come with each request. Set it to 2 where your site runs.`;
+    const TOO_HIGH = `${NOBODY_YET}. CANTIC_TRUST_PROXY is set to 2, but 1 address comes with each request. Set it to 1 where your site runs.`;
+    const PASSES_ON = "has to pass on who comes, in X-Forwarded-For. In nginx that's one line: proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;";
+    const IF_NOTHING = { node: "If nothing does, set CANTIC_TRUST_PROXY=0.", next: "If nothing does, put nginx or Caddy there: Next.js itself does not say who comes." };
+    const KEPT_BACK = `${NOBODY_YET}. What stands in front of your site ${PASSES_ON} ${IF_NOTHING.node}`;
+    const COUNTED: [what: string, trustProxy: number | string, sent: (from: string) => Record<string, string>, shown: typeof ALL_OF_THEM, log: string[]][] = [
+        ["locks out nobody where its owner counted one server too few: all visitors would be that one", 1, byTwo, ALL_OF_THEM, [TOO_LOW]],
+        ["locks out whoever tried it and nobody else where both are counted", "2", byTwo, ONLY_WHO_TRIED_IT, []],
+        ["locks out whoever tried it and nobody else where there is one", 1, byOne, ONLY_WHO_TRIED_IT, []],
+        ["locks out nobody where its owner counted one too many", 2, byOne, ALL_OF_THEM, [TOO_HIGH]],
+        // Many an nginx is set up by a few lines that somebody copied, without the one for that. No number helps there.
+        ["locks out nobody where the server in front keeps to itself who comes, and says which line is missing there", 1, () => ({}), ALL_OF_THEM, [KEPT_BACK]],
+        ["says the same where that one names them in a way of its own", 1, (from) => ({ "x-real-ip": from }), ALL_OF_THEM, [KEPT_BACK]],
+        ["and where only addresses from inside come along", 1, () => ({ "x-forwarded-for": "127.0.0.1" }), ALL_OF_THEM, [KEPT_BACK]],
+    ];
+
+    it.each(COUNTED)("in a server in Node %s", async (_what, trustProxy, sent, shown, said) => {
+        const log: string[] = [];
+        const plugin = mazeNode({ site: ALONE, trustProxy, warn: (line: string) => void log.push(line) } as never);
+        server = createServer((req, res) => void plugin(req, res, () => res.end((req.headers.cookie ?? "").includes("session=") ? "hers" : "public")));
+        await new Promise<void>((resolve) => server?.listen(0, "127.0.0.1", resolve));
+        const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+        const ask = async (from: string, address: string, who: Record<string, string> = PERSON) => (await globalThis.fetch(at + address, { headers: { ...who, cookie: `session=of-${from}`, ...sent(from) } })).text();
+        expect(await everybody(ask, log)).toEqual({ shown, log: said });
+    });
+
+    it.each(COUNTED)("in Next.js %s", async (_what, trustProxy, sent, shown, said) => {
+        const log: string[] = [];
+        vi.stubEnv("NODE_ENV", "production");
+        const proxy = mazeProxy({ site: ALONE, fetch: nobody(), warn: (line: string) => void log.push(line), siteUrl: "http://127.0.0.1:1", trustProxy } as never);
+        // Whoever is held has their cookies taken off on the way in. What is answered by the plugin itself is no page of theirs either.
+        const ask = async (from: string, address: string, who: Record<string, string> = PERSON) => {
+            const answer = await proxy(visit(address, { ...who, cookie: `session=of-${from}`, ...sent(from) }));
+            return answer === undefined ? "hers" : "public";
+        };
+        expect(await everybody(ask, log)).toEqual({ shown, log: said.map((line) => line.replace(IF_NOTHING.node, IF_NOTHING.next)) });
+    });
+
+    /** What the log says after each of so many visits to a server in Node that is reached from an address. */
+    async function visits(options: object, from: string, many: number, sent: (visit: number) => Record<string, string>, who: Record<string, string> = PERSON) {
+        const log: string[] = [];
+        const plugin = mazeNode({ site: ALONE, warn: (line: string) => void log.push(line), ...options } as never);
+        server = createServer((req, res) => {
+            Object.defineProperty(req.socket, "remoteAddress", { value: from, configurable: true });
+            void plugin(req, res, () => res.end("public"));
+        });
+        await new Promise<void>((resolve) => server?.listen(0, "127.0.0.1", resolve));
+        const lines: number[] = [];
+        for (let visit = 0; visit < many; visit++) {
+            await globalThis.fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/pricing`, { headers: { ...who, ...sent(visit) } });
+            lines.push(log.length);
+        }
+        server.close();
+        return { log, after: lines.indexOf(1) + 1 };
+    }
+    const fromMany = (visit: number) => `198.51.${visit}.7`;
+    const IF_ANYTHING = "If something stands in front of your site, such as nginx, Caddy, Traefik or a load balancer, set";
+
+    it.each<[what: string, from: string, sent: (visit: number) => Record<string, string>, line: string]>([
+        ["and which line is missing in front", "127.0.0.1", () => ({}), `${NOBODY_YET}, because all of them reach your site from 127.0.0.1. ${IF_ANYTHING} CANTIC_TRUST_PROXY=1 where it runs (2 if there are two of them). It also ${PASSES_ON} ${IF_NOTHING.node}`],
+        ["one behind one server", BALANCER, (visit) => byOne(fromMany(visit)), `${NOBODY_YET}, because all of them reach your site from ${BALANCER}. ${IF_ANYTHING} CANTIC_TRUST_PROXY=1 where it runs. ${IF_NOTHING.node}`],
+        ["two behind a load balancer that writes down itself as well", "192.0.2.77", (visit) => byTwo(fromMany(visit)), `${NOBODY_YET}, because all of them reach your site from 192.0.2.77. ${IF_ANYTHING} CANTIC_TRUST_PROXY=2 where it runs, because 2 addresses come with each request. ${IF_NOTHING.node}`],
+        ["what most of them show, whatever a few have written into that", BALANCER, (visit) => byOne(visit % 3 === 0 ? `10.0.0.5, 66.249.66.1, ${fromMany(visit)}` : fromMany(visit)), `${NOBODY_YET}, because all of them reach your site from ${BALANCER}. ${IF_ANYTHING} CANTIC_TRUST_PROXY=1 where it runs. ${IF_NOTHING.node}`],
+    ])("tells an owner who has said nothing of what stands in front which number to set after twenty visits: %s", async (_what, from, sent, line) => {
+        expect(await visits({}, from, 25, sent)).toEqual({ log: [line], after: 20 });
+    });
+
+    it("tells them the whole of it with the first visitor where a server inside says who comes", async () => {
+        expect(await visits({}, "10.0.0.2", 3, (visit) => byTwo(fromMany(visit)))).toEqual({ log: [`${NOBODY_YET}, because all of them reach your site from 10.0.0.2. ${IF_ANYTHING} CANTIC_TRUST_PROXY=2 where it runs, because 2 addresses come with each request. ${IF_NOTHING.node}`], after: 1 });
+        const log: string[] = [];
+        vi.stubEnv("NODE_ENV", "production");
+        const proxy = mazeProxy({ site: ALONE, fetch: nobody(), warn: (line: string) => void log.push(line), siteUrl: "http://127.0.0.1:1" } as never);
+        await proxy(visit("/pricing", { ...PERSON, ...byOne(OTHER) }));
+        expect(log).toEqual([`${NOBODY_YET}. ${IF_ANYTHING} CANTIC_TRUST_PROXY=1 where it runs. ${IF_NOTHING.next}`]);
+    });
+
+    it("leaves an owner alone who said that nothing stands in front, unless something shows that it does", async () => {
+        expect(await visits({ trustProxy: 0 }, "192.168.1.20", 25, () => ({}))).toEqual({ log: [], after: 0 });
+        expect(await visits({ trustProxy: 0 }, "127.0.0.1", 25, (visit) => byOne(fromMany(visit)))).toEqual({ log: [`${NOBODY_YET}. CANTIC_TRUST_PROXY is set to 0, but 1 address comes with each request. Set it to 1 where your site runs.`], after: 20 });
+    });
+
+    it("says nothing of it because something looks all day whether the website is well", async () => {
+        for (const options of [{}, { trustProxy: 1 }, { trustProxy: 0 }]) {
+            expect(await visits(options, "10.0.0.5", 600, () => ({}), { "user-agent": "kube-probe/1.33" })).toEqual({ log: [], after: 0 });
+        }
+        // An app that signs in is as good as somebody in a browser.
+        expect((await visits({ trustProxy: 1 }, "10.0.0.5", 25, () => ({}), { "user-agent": "okhttp/4.12", authorization: "Bearer of-somebody" })).log).toEqual([KEPT_BACK]);
     });
 
     it("in Next.js, by the word in its proxy file", async () => {

@@ -25,6 +25,8 @@ const BECAUSE: Record<Sign, string> = {
     tool: "says itself that it is a program for breaking in",
     loot: "asked for people's details without signing in. HERE would have handed them out, and the plugin kept them back",
     harvest: "read one person's record after another",
+    accounts: "tried to reach one person's things with another person's login",
+    forged: "showed a login that it had made up or changed",
     walked: "kept asking for addresses that don't exist",
     refused: "kept asking for what it is refused",
     rejected: "kept sending what HERE rejects",

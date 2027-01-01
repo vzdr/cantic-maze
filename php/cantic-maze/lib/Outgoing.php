@@ -77,7 +77,7 @@ final class Outgoing
     public function take(string $piece, int $phase)
     {
         $isLast = ($phase & PHP_OUTPUT_HANDLER_FINAL) !== 0;
-        $this->inPlace = !$isLast;
+        [$this->inPlace, $isKept] = [!$isLast, false];
         try {
             if ($this->through || $this->over) {
                 return $this->through ? false : $this->letGo();
@@ -98,6 +98,7 @@ final class Outgoing
                 $this->opens = Look::opener($piece)[1];
             }
             $this->waiting .= $piece;
+            $isKept = true;
             $this->said .= $piece === '' ? '' : (string) ($this->opens)($piece);
             $isLong = strlen($this->said) >= Leaks::LOOKED_THROUGH;
             if (!$isLast && !$isLong && ($phase & PHP_OUTPUT_HANDLER_FLUSH) === 0) {
@@ -110,8 +111,9 @@ final class Outgoing
             $this->through = !$this->over && $isLong;
             return $this->letGo();
         } catch (\Throwable $error) {
-            // Whatever goes wrong here, the website must keep working.
+            // Whatever goes wrong here, the website must keep working: all that it said goes out, and this piece with it.
             $this->through = true;
+            $this->waiting .= $isKept ? '' : $piece;
             return $this->letGo();
         }
     }
@@ -167,26 +169,28 @@ final class Outgoing
     /** PHP is about to send the headers. Where the website sends them ahead of what it has said, that is looked at now: after this they cannot be changed any more. */
     public function beforeHeaders(): void
     {
+        $endsHere = false;
         try {
             $here = $this->said . ($this->inPlace ? ob_get_contents() : '');
             if (!$this->isSample && !$this->begun && !$this->through && !$this->over && $here !== '' && ($this->opens !== null || ($this->isData)($here))) {
                 $this->lookAt($here);
             }
+            // The website has sent on the beginning of an answer that was kept back, and closes every buffer there is: the rest of it
+            // would go out past us. It ends here, unless it is about to anyway.
+            $endsHere = $this->over && !$this->inPlace && !$this->ended && Look::isCalledBy(Look::CLOSES) && !Later::isNow();
         } catch (\Throwable $error) {
             $this->through = true;
         }
         $this->begun = true;
-        if ($this->inPlace || $this->through || $this->ended) {
-            return;
-        }
-        if ($this->over && Look::isCalledBy(Look::CLOSES) && !Later::isNow()) {
-            // The website has sent on the beginning of an answer that was kept back, and closes every buffer there is: the rest of it
-            // would go out past us. It ends here, unless it is about to anyway. PHP 7 does not send any more then what it was about to.
+        if ($endsHere) {
+            // PHP 7 does not send any more then what it was about to.
             $this->unsaid = PHP_VERSION_ID < 80000 ? $this->instead : '';
             exit;
         }
-        // The website has closed it before it said anything. What it says first goes out past us, and what it says after that does not.
-        $this->putIn(ob_get_status());
+        if (!$this->inPlace && !$this->through && !$this->ended) {
+            // The website has closed it before it said anything. What it says first goes out past us, and what it says after that does not.
+            $this->putIn(ob_get_status());
+        }
     }
 
     /** The end of the request: whatever the website left open is closed from the top, each into the next, until this one was. */

@@ -102,6 +102,9 @@ function writtenIn(dir: string, names: string[]): string | null {
     return null;
 }
 
+/** Whether a folder holds something in another language than JavaScript and PHP. Whether visitors see that is another matter. */
+export const isInAnotherLanguage = (dir: string): boolean => writtenIn(dir, namesIn(dir)) !== null;
+
 /** Code, and what frameworks read their settings from. What is written for whoever runs the website says nothing of how it reads its port. */
 const CODE = /\.(?:py|rb|go|java|kt|scala|cs|fs|vb|ex|exs|rs|clj|cr|swift|hs|ml)$|^application[\w-]*\.(?:properties|ya?ml)$|^appsettings[\w.]*\.json$/i;
 const NO_CODE = /^(?:node_modules|vendor|venv|env|target|build|dist|bin|obj|tests?|specs?|docs?|examples?)$/i;
@@ -355,6 +358,9 @@ export const alsoAt = ({ elsewhere }: Other, number: string): string[] =>
 /** Where a website listens where nobody has said anything, by what it is built with. */
 const USUALLY: [kind: RegExp, port: number][] = [[/Django|FastAPI/, 8000], [/Flask/, 5000], [/Streamlit/, 8501], [/Java|Go\b/, 8080], [/\.NET/, 5000], [/Sinatra/, 4567], [/Phoenix/, 4000]];
 
+/** Whether nothing in the folder says how the website is run. Then it is a server that runs it, and there the plugin goes in without the folder (server.ts). */
+export const isRunElsewhere = ({ first, file, procfile, compose, kubernetes }: Other): boolean => first === "" && file === "" && procfile === "" && compose === null && kubernetes === null;
+
 /** What its owner does where the installer cannot: one step after the other, in the words of what is in the folder. */
 export function stepsFor(other: Other, number: string, version: string): string[] {
     const { whyNot, first, better, file, port, compose, kubernetes, procfile, handsOver } = other;
@@ -407,22 +413,9 @@ export function stepsFor(other: Other, number: string, version: string): string[
             `In the Service that leads to your website, let "targetPort:" be ${kubernetes.port === 8080 ? 8081 : 8080}. From then on every visitor comes by it.`,
         ];
     }
-    if (file !== "") {
-        // It is made into a container, and nothing here says how that one is run.
-        return [
-            `${why}Start it as a container of its own, in the network of your website's container, and give it the port that that one has for the outside now. Your website's own goes without from then on.${isGuess}\n` +
-                `       docker run -d --name cantic-maze --restart unless-stopped --network <that network> -p 80:8080 ${image} ${number} <your website's container>:${listens}`,
-        ];
-    }
-    const own = listens === 8080 ? 8081 : 8080;
-    const socket = handsOver?.at.startsWith("unix:") === true ? handsOver.at : "";
-    const how = `${number} ${socket || listens} --port ${own} --host 127.0.0.1`;
-    const unit = ["[Service]", `ExecStart=$(command -v cantic-maze) ${how}`, "Restart=always", socket === "" ? "DynamicUser=yes" : "User=www-data", "", "[Install]", "WantedBy=multi-user.target"].join("\\n");
-    const docker = `       docker run -d --name cantic-maze --restart unless-stopped --network host ${image} ${how}\n     Without Docker, with Node.js 20 or newer:\n`;
+    // It is made into a container, and nothing here says how that one is run.
     return [
-        `${why}Where your website runs, start this beside it. It listens at port ${own} for this machine alone, and passes every visitor on to your website at ${socket || `port ${listens}`}.${socket === "" ? isGuess : ""}\n${socket === "" ? docker : ""}` +
-            `       sudo npm install -g @cantic/maze@${version}\n       printf "${unit}\\n" | sudo tee /etc/systemd/system/cantic-maze.service\n       sudo systemctl enable --now cantic-maze`,
-        `See that your website answers there, before anybody is sent there:\n       curl -I http://127.0.0.1:${own}`,
-        hand(`127.0.0.1:${own}`, handsOver?.isCaddy === true ? "\n     Then: sudo systemctl reload caddy" : "\n     Then: sudo nginx -t && sudo systemctl reload nginx"),
+        `${why}Start it as a container of its own, in the network of your website's container, and give it the port that that one has for the outside now. Your website's own goes without from then on.${isGuess}\n` +
+            `       docker run -d --name cantic-maze --restart unless-stopped --network <that network> -p 80:8080 ${image} ${number} <your website's container>:${listens}`,
     ];
 }

@@ -4,9 +4,9 @@
 
 It doesn't go by a list of bad addresses. Three things give an attacker away.
 
-**How your site answers them.** Guessing pages that don't exist. Being refused again and again. Opening records one by one. Trying one wrong password after another, also where your site only shows the login page again. It doesn't matter what the pages are called, so there's nothing to learn by heart and avoid.
+**How your site answers them.** Guessing pages that don't exist. Being refused again and again. Opening records one by one. Trying one wrong password after another, also where your site only shows the login page again. Asking with one person's login for what belongs to another. It doesn't matter what the pages are called, so there's nothing to learn by heart and avoid.
 
-**What they send.** A database command in an address, or code in an email field, never reaches your site. This works from the very first request, from any address. We replayed 73,924 recorded attack requests. 96 in 100 were recognised from that one request alone.
+**What they send.** A database command in an address, or code in an email field, never reaches your site. Nor does a login token that someone changed. This works from the very first request, from any address. We replayed 73,924 recorded attack requests. 96 in 100 were recognised from that one request alone.
 
 **What they touch.** The maze puts out bait, such as a file that looks like leaked settings. Normal visitors never ask for it. This is the smallest part, because an attacker can learn to leave bait alone.
 
@@ -45,7 +45,7 @@ A program is locked out for up to a day after its last attack, and a person's br
 
 ## 4. The maze
 
-Behind the bait is a whole made-up company. Its orders, invoices, documents and logs agree with each other. Every site gets its own maze, and it looks like it was built with the same tools as your site.
+Behind the bait is a whole made-up company. Its orders, invoices, documents and logs agree with each other. Every site gets its own maze, and it looks like it was built with the same tools as your site. The fakes even carry the same headers as your own pages.
 
 A smart AI agent can work out that the maze is fake. That's fine. It's already locked out, whatever it believes.
 

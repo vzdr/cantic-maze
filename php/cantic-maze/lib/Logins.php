@@ -10,7 +10,8 @@
 // several people's. Whoever signs in anew begins anew, and whose account it is does not matter: twenty people may have one.
 //
 // PHP forgets everything when a request is over, and what is not written down is not known. So of whoever signs in it is written down what stands for
-// what they were handed, and since when: a digest with the website's key in it, from which nobody can read anything, and never whose it is. WordPress knows by itself since when
+// what they were handed, and since when: a digest with the website's key in it, from which nobody can read anything, and never whose it is. Only of a program that a person runs by hand it is
+// kept for a day whether the next login that it shows is somebody else's (Hands.php, Tokens.php): that is a digest as well. WordPress knows by itself since when
 // somebody is signed in, and its cookies are one person's each: there nothing is written down at all.
 
 namespace Cantic\Maze;
@@ -33,8 +34,9 @@ final class Logins
     private const SHORTEST = 20;
     /** So much is read of what is sent to sign in, and of the answer. */
     private const MOST_READ = 65536;
-    /** So long a sign-in is known after it was handed out last. */
+    /** So long a sign-in is known after it was handed out last, and so long whose it is that somebody signed in to with a program run by hand. */
     private const KNOWN_FOR = 14 * 86400;
+    private const WHOSE_FOR = 86400;
     /** A website that hands out another one with every page is not followed from one to the next where a person reads them: that would be something to write down each time. */
     private const HANDED_AGAIN = 60;
     /** Of what takes each other's place with every answer the last few are known: a browser asks for several things at once. */
@@ -90,7 +92,26 @@ final class Logins
      */
     private function thingOf(string $value, string $called): ?array
     {
-        return strlen($value) < self::SHORTEST || strlen($value) > self::LONGEST || !self::isDrawn($value) ? null : ['mark' => substr(hash('sha256', "cantic-decoy-login:$this->siteKey:$value"), 0, 16), 'called' => $called];
+        return strlen($value) < self::SHORTEST || strlen($value) > self::LONGEST || !self::isDrawn($value) ? null : ['mark' => $this->markOf($value), 'called' => $called];
+    }
+
+    private function markOf(string $value): string
+    {
+        return substr(hash('sha256', "cantic-decoy-login:$this->siteKey:$value"), 0, 16);
+    }
+
+    /** What kind of token a value is, with what stands for all of it. Null for any other (Tokens.php). */
+    private function tokenOf(string $value, string $called): ?array
+    {
+        $token = Tokens::of($value, $called, $this->siteKey);
+        return $token === null ? null : ['mark' => $this->markOf($value)] + $token;
+    }
+
+    /** The same as thingOf, of something that the website hands out: with what kind of token it is, if it is one. */
+    private function handed(string $value, string $called): ?array
+    {
+        [$thing, $token] = [$this->thingOf($value, $called), $this->tokenOf($value, $called)];
+        return $thing === null || $token === null ? $thing : $thing + ['token' => $token];
     }
 
     private static function isCookie(string $called): bool
@@ -115,25 +136,46 @@ final class Logins
         return preg_match(self::A_FORMS_OWN, $name) === 1 || !Signs::mayBeASignIn($name);
     }
 
-    /** @return array<int, array{mark: string, called: string}> All that a request shows by which the website may know who somebody is, and first of all what was handed out here. */
-    public function shownIn(array $headers, string $query): array
+    /** Keys without the word before each that says of what kind it is, and no name of a cookie. One with a name and a password in it is another sign-in every time, and left out. */
+    private static function keysOf(array $said): array
     {
-        ['keyHeaders' => $keyHeaders, 'keyFields' => $keyFields] = Rules::current()->visitors;
+        $keys = [];
+        foreach (array_map('trim', $said) as $key) {
+            strlen($key) < self::SHORTEST || preg_match('/^(?:basic|digest)\b/i', $key) === 1 || $keys[] = [trim((string) preg_replace('/^[\w-]{1,20}\s+/', '', $key)), ''];
+        }
+        return $keys;
+    }
+
+    /** @return array<int, array{0: string, 1: string}> What stands in the headers of a request by which the website may know who somebody is: each value, and the name of its cookie. */
+    private static function valuesShown(array $headers): array
+    {
         $shown = [];
         foreach (array_slice(explode(';', $headers['cookie'] ?? ''), 0, self::MOST_COOKIES) as $pair) {
             [$name, $value] = self::parted($pair);
-            $shown[] = strlen($value) < self::SHORTEST || self::isNoSignIn($name) ? null : $this->thingOf($value, $name);
+            strlen($value) < self::SHORTEST || self::isNoSignIn($name) || $shown[] = [$value, $name];
         }
-        $keys = array_map(static function (string $name) use ($headers): string {
-            return trim($headers[$name] ?? '');
-        }, array_merge(['authorization'], $keyHeaders));
-        foreach ($query === '' ? [] : Signs::fieldsIn($query) as [$name, $value]) {
-            preg_match($keyFields, $name) === 1 && $keys[] = trim($value);
-        }
-        foreach ($keys as $key) {
-            // With a name and a password in it, it is another sign-in every time.
-            $shown[] = strlen($key) < self::SHORTEST || preg_match('/^(?:basic|digest)\b/i', $key) === 1 ? null : $this->thingOf(trim((string) preg_replace('/^[\w-]{1,20}\s+/', '', $key)), '');
-        }
+        return array_merge($shown, self::keysOf(array_map(static function (string $name) use ($headers): string {
+            return $headers[$name] ?? '';
+        }, array_merge(['authorization'], Rules::current()->visitors['keyHeaders']))));
+    }
+
+    /** @return array<int, array> The tokens that a request shows, in its cookies and in the headers for that, each with what stands for all of it (Tokens::of). */
+    public function tokensIn(array $headers): array
+    {
+        return array_values(array_filter(array_map(function (array $shown): ?array {
+            return $this->tokenOf(...$shown);
+        }, self::valuesShown($headers))));
+    }
+
+    /** @return array<int, array{mark: string, called: string}> All that a request shows by which the website may know who somebody is, and first of all what was handed out here. */
+    public function shownIn(array $headers, string $query): array
+    {
+        $fields = array_filter($query === '' ? [] : Signs::fieldsIn($query), static function (array $field): bool {
+            return preg_match(Rules::current()->visitors['keyFields'], $field[0]) === 1;
+        });
+        $shown = array_map(function (array $one): ?array {
+            return $this->thingOf(...$one);
+        }, array_merge(self::valuesShown($headers), self::keysOf(array_column($fields, 1))));
         $things = array_values(array_column(array_filter($shown), null, 'mark'));
         if (count($things) <= self::MOST_SHOWN) {
             return $things;
@@ -152,7 +194,7 @@ final class Logins
         foreach ($cookies as $line) {
             [$name, $value] = self::parted(explode(';', $line, 2)[0]);
             if ($signsIn || preg_match('/;\s*httponly/i', $line) === 1 || isset($this->seenOf($name)['isPhps'])) {
-                $set[] = self::isNoSignIn($name) ? null : $this->thingOf($value, $name);
+                $set[] = self::isNoSignIn($name) ? null : $this->handed($value, $name);
             }
         }
         return array_values(array_filter($set));
@@ -179,7 +221,7 @@ final class Logins
         $said = preg_match('/\bjson\b/i', $type) === 1 && strlen($text) <= self::MOST_READ ? json_decode($text) : null;
         $tokens = [];
         foreach ($said === null ? [] : self::valuesIn($said) as [$name, $value]) {
-            $tokens[] = preg_match(self::A_TOKEN, Signs::asRuled($name)) === 1 && preg_match(self::A_FORMS_OWN, $name) !== 1 ? $this->thingOf(trim($value), "$name:") : null;
+            $tokens[] = preg_match(self::A_TOKEN, Signs::asRuled($name)) === 1 && preg_match(self::A_FORMS_OWN, $name) !== 1 ? $this->handed(trim($value), "$name:") : null;
         }
         return array_slice(array_values(array_filter($tokens)), 0, self::MOST_SHOWN);
     }
@@ -208,9 +250,9 @@ final class Logins
     }
 
     /**
-     * Whether somebody typed a name to say who they are when they signed in. Where only a password is asked for, everybody who knows it may be handed the same. The name itself goes nowhere.
+     * The name that somebody typed to say who they are when they signed in, or "". Where only a password is asked for, everybody who knows it may be handed the same. The name itself goes nowhere.
      */
-    public static function saysAName(string $type, string $sent, ?array $form = null): bool
+    public static function nameTyped(string $type, string $sent, ?array $form = null): string
     {
         $secret = Rules::current()->sent['secret'];
         foreach (self::fieldsSent($type, $sent, $form) as [$name, $value]) {
@@ -220,10 +262,10 @@ final class Logins
                 return substr($whole, -strlen($each)) === $each;
             }) !== [];
             if ($isSo && trim($value) !== '' && preg_match($secret, $field) !== 1) {
-                return true;
+                return trim($value);
             }
         }
-        return false;
+        return '';
     }
 
     /** A field's own name: "user[email]", and "1_email" as Next.js writes the fields of its own forms. */
@@ -250,7 +292,7 @@ final class Logins
      */
     public static function signsInAs(string $type, string $sent, ?array $form = null): string
     {
-        if (!self::saysAName($type, $sent, $form)) {
+        if (self::nameTyped($type, $sent, $form) === '') {
             return '';
         }
         ['secret' => $secret, 'everyTime' => $everyTime, 'everyTimeIn' => $everyTimeIn] = Rules::current()->sent;
@@ -356,8 +398,11 @@ final class Logins
         }));
     }
 
-    /** Notes what the website handed out to somebody who signed in. shown is what the request showed, isNamed whether they said their name, and isSure whether it is certain that the website took it. */
-    public function signsIn(array $shown, array $out, bool $isNamed, bool $isSure): void
+    /**
+     * Notes what the website handed out to somebody who signed in. shown is what the request showed, isNamed whether they said their name, isSure whether it is certain that the website took it, and
+     * whose what stands for that name where that is kept.
+     */
+    public function signsIn(array $shown, array $out, bool $isNamed, bool $isSure, string $whose = ''): void
     {
         $now = ($this->now)();
         $its = array_values(array_filter(array_map([$this, 'recordOf'], $shown)));
@@ -377,9 +422,11 @@ final class Logins
         $brought = $news !== [] ? $news : array_values(array_filter($shown, function (array $thing): bool {
             return self::isCookie($thing['called']) && $this->isAnotherForEach($thing['called']);
         }));
+        $id = $brought === [] ? '' : substr(hash('sha256', "$now {$brought[0]['mark']}"), 0, 16);
+        $id === '' || $whose === '' || $this->store->put("l-whose-$id", [$whose], self::WHOSE_FOR);
         foreach ($brought as $thing) {
             $this->keep($thing, [
-                'id' => substr(hash('sha256', "$now {$brought[0]['mark']}"), 0, 16), 'called' => $thing['called'], 'isNamed' => $isNamed, 'isSure' => $isSure, 'cookies' => array_values(array_filter(array_unique(array_column($brought, 'called')), [self::class, 'isCookie'])),
+                'id' => $id, 'called' => $thing['called'], 'isNamed' => $isNamed, 'isSure' => $isSure, 'cookies' => array_values(array_filter(array_unique(array_column($brought, 'called')), [self::class, 'isCookie'])),
                 // Whoever was known before is known still: a token lives for some minutes, and what it is changed for says nothing new of them.
                 'since' => min($now, ...array_merge([$now], array_column($its, 'since'))), 'at' => $now, 'chain' => $thing['mark'], 'latest' => [$thing['mark']],
             ]);
@@ -407,6 +454,17 @@ final class Logins
                 }
                 $this->keep($thing, ['latest' => $latest, 'last' => ($this->now)()] + $before);
             }
+        }
+    }
+
+    /** Notes that somebody made something of what came with a sign-in (Tokens.php): whoever shows it has that one as well. The first few are enough, because whoever makes many is held by then. */
+    public function isMadeOf(string $mark, string $own): void
+    {
+        $its = $this->store->get("l-in-$own");
+        if ($its !== null && ($its['made'] ?? 0) < self::MOST_OF_ONE && $this->store->get("l-in-$mark") === null) {
+            $its['made'] = ($its['made'] ?? 0) + 1;
+            $this->keep(['mark' => $own], $its);
+            $this->keep(['mark' => $mark], $its);
         }
     }
 
@@ -439,6 +497,12 @@ final class Logins
             return in_array($thing['called'], $this->proven, true);
         }));
         return $proven !== [] ? array_column($proven, 'mark') : ($signIn === null ? [] : [$signIn['id']]);
+    }
+
+    /** What stands for the name that somebody typed who signed in with a program run by hand and was handed the sign-in that goes by an id. "" where nobody knows it, and after a day. */
+    public function whoseIs(string $id): string
+    {
+        return $this->store->get("l-whose-$id")[0] ?? '';
     }
 
     /** What stands for the one thing that by itself stands for the sign-in that is shown, wherever it is. Null where it takes several. */

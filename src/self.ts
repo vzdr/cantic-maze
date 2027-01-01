@@ -32,6 +32,18 @@ interface Written {
 }
 const written = new WeakMap<Response, Written>();
 export const writtenIn = (answer: Response): Written => written.get(answer) ?? { headers: [], pressed: "" };
+/** Has an answer that the plugin made itself written down like one of the website's own. */
+export function writtenLike(answer: Response, { headers }: Pick<Written, "headers">): Response {
+    written.set(answer, { headers, pressed: "" });
+    return answer;
+}
+
+/** What Node says by itself of an answer in its own words, from the time on: it stands at the very end, and is said anew. */
+const NODES_OWN = new Set(["connection", "keep-alive", "transfer-encoding", "content-length"]);
+export function beforeNodes(said: Written["headers"]): Written["headers"] {
+    const at = said.findIndex(([name]) => name === "Date");
+    return at < 0 || said.slice(at + 1).some(([name]) => !NODES_OWN.has(name.toLowerCase())) ? said : said.slice(0, at);
+}
 
 /** Names that servers do not write as other words are written. */
 const SPELLED: Record<string, string> = { etag: "ETag", "www-authenticate": "WWW-Authenticate", "x-xss-protection": "X-XSS-Protection", "x-dns-prefetch-control": "X-DNS-Prefetch-Control" };
@@ -129,9 +141,7 @@ export function askSelf(nodes: Nodes, name: string, listens: Listens = {}, accep
                 }
                 const body = empty ? null : unpressed(nodes, got, how);
                 const answer = new Response(body === null ? null : (nodes.stream.Readable.toWeb(body) as ReadableStream<Uint8Array>), { status, headers: heads });
-                // What a website says of the time itself, Node does not say again.
-                const own = said.findIndex(([one]) => one === "Date");
-                written.set(answer, { headers: own < 0 ? said : said.slice(0, own), pressed: how });
+                written.set(answer, { headers: beforeNodes(said), pressed: how });
                 return answer;
             };
             // A number is no name of a server's: Node 26 stops where it is given one as such.
