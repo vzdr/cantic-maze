@@ -1006,7 +1006,7 @@ describe("an answer that comes before all of the question is there", () => {
      * A website that takes its time with what it is sent, and answers before that or never. heard says how each went: how much of it there is until now, "all", or "cut" where it broke off.
      * It listens at a file: between two at a port the machine itself holds megabytes, and here next to nothing, so that the end is still with us when the one who sent it is done.
      */
-    async function slow(isAnswered = true, goesOn: (does: () => void) => unknown = (does) => setTimeout(does, 10)) {
+    async function slow(isAnswered = true) {
         const heard: Record<string, number | "all" | "cut"> = {};
         const server = net.createServer((socket) => {
             let [name, claimed, length] = ["", 0, 0];
@@ -1023,7 +1023,7 @@ describe("an answer that comes before all of the question is there", () => {
                 if (claimed > 0) {
                     heard[name] = length === claimed ? "all" : length;
                     socket.pause();
-                    goesOn(() => socket.resume());
+                    setTimeout(() => socket.resume(), 10);
                 }
             });
             socket.on("error", () => undefined).on("close", () => {
@@ -1078,27 +1078,38 @@ describe("an answer that comes before all of the question is there", () => {
     }, 15_000);
 
     it("and nothing is held for a website that does not read on", async () => {
-        let isReading = false;
-        const waiting: (() => void)[] = [];
-        const { at, heard } = await slow(true, (does) => (isReading ? does() : waiting.push(does)));
-        // How much is still with us when the whole question has come depends on the machine: with some of these it is.
-        const sizes = [100, 150, 200, 250, 300, 350, 400].map((kilobytes) => kilobytes * 1_000);
-        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        const { at, heard } = await slow();
+        const connections = vi.spyOn(http.Agent.prototype, "createConnection");
+        const client = net.connect(at, "127.0.0.1");
+        let upstream: net.Socket | undefined;
         try {
-            await Promise.all(sizes.map((size) => sends(at, `${size}`, { what: MUCH.subarray(0, size), claims: size, leaves: (socket) => socket.destroy() })));
-            for (const seconds of [6, 31]) {
-                await later(200);
-                vi.advanceTimersByTime(seconds * 1_000);
-            }
-            await later(200);
+            // Let one byte through and get the website's early answer.
+            await new Promise<void>((resolve, reject) => {
+                client.once("error", reject).once("data", () => resolve());
+                client.write("POST /stalled HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\na");
+            });
+            expect(heard.stalled).toBe(1);
+            const socket = connections.mock.results.at(-1)?.value;
+            if (!(socket instanceof net.Socket)) throw new Error("No connection to the website");
+            upstream = socket;
+
+            // Hold the last byte in Node. A paused reader alone can still accept an entire upload in the kernel's buffers.
+            socket.cork();
+            vi.spyOn(socket, "uncork").mockImplementation(() => {});
+            vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+            client.end("b");
+            await vi.waitFor(() => expect(socket.writableLength).toBeGreaterThan(0));
+            await vi.advanceTimersByTimeAsync(6_000);
+            expect(socket.destroyed).toBe(false);
+            await vi.advanceTimersByTimeAsync(31_000);
+            await vi.waitFor(() => expect(heard.stalled).toBe("cut"));
+            expect(socket.destroyed).toBe(true);
         } finally {
             vi.useRealTimers();
+            vi.restoreAllMocks();
+            client.destroy();
+            upstream?.destroy();
         }
-        isReading = true;
-        waiting.forEach((does) => does());
-        await vi.waitFor(() => expect(Object.values(heard).filter((how) => typeof how === "number")).toEqual([]), { timeout: 5_000 });
-        expect(Object.keys(heard)).toHaveLength(sizes.length);
-        expect(Object.values(heard)).toContain("cut");
     }, 15_000);
 
     it("nor is anything of theirs left at a website that hangs up on what it is sent: one that never ends a connection itself would have it for good", async () => {
