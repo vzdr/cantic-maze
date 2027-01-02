@@ -16,7 +16,7 @@ No order and no payment is ever sent twice.
 
 ## Does it slow us down?
 
-A page takes about 0.05 milliseconds longer on Node, 0.15 in front of another language, 0.3 on Next.js, and 1 on WordPress and other PHP. Normal visitors never wait for our service, [unless you ask for that](privacy.md#does-anyone-have-to-wait).
+A page takes about 0.05 milliseconds longer on Node, 0.15 in front of another language, 0.3 on Next.js, and 1 on WordPress and other PHP. That's with PHP's OPcache on, as nearly every host has it. Without it, it's about 13. Normal visitors never wait for our service, [unless you ask for that](privacy.md#does-anyone-have-to-wait).
 
 *Check it:* `npm run compare`
 
@@ -73,7 +73,7 @@ The worst that's left: someone who took over our service could show their own pa
 - **Next.js:** two small files, and two lines in your layout
 - **Express:** two lines
 - **Another Node server:** one line
-- **PHP:** a folder, and one line in the file that your site loads first. [Where Composer writes that file](php.md#if-you-deploy-from-git), a script in your `composer.json`, too
+- **PHP:** a folder, and one line in the file that your site loads first. [Where Composer writes that file](php.md#if-you-deploy-from-git), a script in your `composer.json`, too. If you put it in [with Composer](php.md#with-composer), it's one package, and one small file if you want a private page
 - **Any other language:** two lines in your Dockerfile, and nothing in your code
 - **WordPress, PrestaShop, and behind Cloudflare:** nothing
 

@@ -416,12 +416,13 @@ $request = new Request('GET', '/api/products', $browser, '198.51.100.7');
 $maze = $site->maze();
 $maze->handle($request);
 check('for a day', [$maze->isDue($request), $maze->isSample($request)], [true, true]);
-$site = $settled([], true);
+$site = $settled([], true, ['because' => new Because(new Memory($now), $now, static function (): void {
+}, '', '/srv/shop/cantic-maze.php')]);
 $site->ask('198.51.100.7', '/api/products', $browser);
 $clock += 6 * 24 * $hour;
 $early = $site->ask('198.51.100.7', '/api/customers', $browser);
 $clock += 2 * 24 * $hour;
-check('without a service it takes a week to know that, and the owner has no private page to say it on', [$early, $site->ask('198.51.100.7', '/api/clients', $browser), count($warned), strpos($warned[0] ?? '', 'put it on the list of addresses that are never touched.') !== false], ['shop', 'kept: people', 1, true]);
+check('without a service it takes a week to know that, and the owner has no private page to say it on', [$early, $site->ask('198.51.100.7', '/api/clients', $browser), count($warned), strstr($warned[0] ?? '', 'If it is')], ['shop', 'kept: people', 1, "If it is meant for everybody, set CANTIC_NEVER=/api/clients where PHP runs, or 'never' => ['/api/clients'] in /srv/shop/cantic-maze.php."]);
 $site = $settled([], true, ['kind' => 'wordpress']);
 $site->ask('198.51.100.7', '/api/products', $browser);
 $clock += 8 * 24 * $hour;

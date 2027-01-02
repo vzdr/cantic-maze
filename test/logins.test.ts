@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { createLogins, isDrawn, longMarkOf, nameTyped, type Thing, thingsIn, thingsSaid, thingsSet } from "../src/logins.js";
+import { createLogins, isDrawn, longMarkOf, nameTyped, signsInAs, type Thing, thingsIn, thingsSaid, thingsSet } from "../src/logins.js";
 
 const URL_OF_IT = new URL("https://shop.example.com/api/orders");
 const MINUTE = 60_000;
@@ -379,6 +379,24 @@ describe("the name that somebody typed to sign in", () => {
         ]) {
             expect(nameTyped(type, sent), sent).toBe("ana@mail.example");
         }
+        for (const field of ["dni", "DNI", "user_dni", "txt-nif", "nie", "rut", "rfc", "curp", "cpf", "cedula", "matricula", "codiceFiscale", "numero_documento", "num_documento", "documentNumber"]) {
+            expect(nameTyped(FORM, `${field}=12345678Z&password=Secret-ana-1`), field).toBe("12345678Z");
+        }
+    });
+
+    it("stands for all that somebody typed but the password, and says so where that may be something else", () => {
+        for (const [sent, whose] of [
+            ["company=acme&email=Ana%40Mail.example&password=x&csrf_token=abc&otp=1", "company=acme\nemail=ana@mail.example"],
+            ["tipo_documento=dni&numero_documento=12345678Z&password=x", "tipo_documento=dni\nnumero_documento=12345678z"],
+            ["brugernavn=Ana&password=x", "?brugernavn=ana"],
+            ["department=north&password=x&_xsrf=abc", "?department=north"],
+            ["password=x", ""], ["password=x&token=abc&remember=", ""],
+            // A code that is typed by itself says nothing of who types it: each wrong one is a guess.
+            ["code=123456", ""], ["brugernavn=ana", ""], ["", ""],
+        ]) {
+            expect(signsInAs(FORM, sent), sent).toBe(whose);
+        }
+        expect(signsInAs(JSON_, '{"data":{"kennitala":"1201743399","password":"x"}}')).toBe("?kennitala=1201743399");
     });
 
     it("is none where nobody says one", () => {

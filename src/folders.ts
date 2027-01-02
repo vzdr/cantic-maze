@@ -39,6 +39,19 @@ export function read(file: string): string | null {
 
 export const exists = (file: string): boolean => fs.existsSync(file);
 
+/** Whether two folders are the same one. It may be written in another way: through a link to it, or in other capitals on a disk that makes no difference between them. */
+export function isSameFolder(one: string, other: string): boolean {
+    if (one === other) {
+        return true;
+    }
+    try {
+        const [its, theirs] = [one, other].map((folder) => fs.statSync(folder, { bigint: true }));
+        return its.ino === theirs.ino && its.dev === theirs.dev;
+    } catch {
+        return false;
+    }
+}
+
 export interface PackageFile {
     name?: string;
     dependencies?: Record<string, string>;

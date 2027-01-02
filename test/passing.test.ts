@@ -7,6 +7,7 @@ import * as net from "node:net";
 import type { AddressInfo } from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
+import { setTimeout as later } from "node:timers/promises";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -999,6 +1000,167 @@ describe("an answer that comes before all of the question is there", () => {
         expect(await Promise.all([upload(at, "close"), upload(at, "keep-alive")])).toEqual(["202", "202"]);
         expect(got.filter((one) => one > 0)).toEqual([LARGE, LARGE]);
     }, 15_000);
+
+    const MUCH = Buffer.alloc(700_000, 97);
+    /**
+     * A website that takes its time with what it is sent, and answers before that or never. heard says how each went: how much of it there is until now, "all", or "cut" where it broke off.
+     * It listens at a file: between two at a port the machine itself holds megabytes, and here next to nothing, so that the end is still with us when the one who sent it is done.
+     */
+    async function slow(isAnswered = true) {
+        const heard: Record<string, number | "all" | "cut"> = {};
+        const server = net.createServer((socket) => {
+            let [name, claimed, length] = ["", 0, 0];
+            socket.on("data", (bytes) => {
+                if (claimed === 0) {
+                    const said = bytes.toString("latin1");
+                    [name, claimed, length] = [/^\w+ \/(\S*)/.exec(said)?.[1] ?? "", Number(/content-length: (\d+)/i.exec(said)?.[1] ?? 0), bytes.length - said.indexOf("\r\n\r\n") - 4];
+                    if (claimed === 0 || isAnswered) {
+                        socket.write("HTTP/1.1 202 Accepted\r\nContent-Length: 8\r\n\r\ntaken in");
+                    }
+                } else {
+                    length += bytes.length;
+                }
+                if (claimed > 0) {
+                    heard[name] = length === claimed ? "all" : length;
+                    socket.pause();
+                    setTimeout(() => socket.resume(), 10);
+                }
+            });
+            socket.on("error", () => undefined).on("close", () => {
+                if (typeof heard[name] === "number") {
+                    heard[name] = "cut";
+                }
+            });
+        });
+        const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "slow-")), "s");
+        await new Promise<void>((resolve) => server.listen(file, resolve));
+        closes.push(() => new Promise((resolve) => server.close(resolve)));
+        return { at: (await stands(0, { place: placeFrom(`unix:${file}`) as Place })).at, heard };
+    }
+    /** Sends something large. leaves is how they go once they have sent all of it, and have their answer where they wait for one. */
+    const sends = (port: number, name: string, { connection = "keep-alive", more = "", what = MUCH, claims = MUCH.length, waits = true, leaves }: { connection?: string; more?: string; what?: Buffer; claims?: number; waits?: boolean; leaves?: (socket: net.Socket) => void }) =>
+        new Promise<void>((resolve) => {
+            let [isSent, isAnswered] = [false, !waits];
+            const goes = () => isSent && isAnswered && leaves?.(socket);
+            const socket = net.connect(port, "127.0.0.1", () => {
+                socket.write(`POST /${name} HTTP/1.1\r\nHost: x\r\n${more}Content-Length: ${claims}\r\nConnection: ${connection}\r\n\r\n`);
+                socket.write(what, () => ((isSent = true), goes()));
+            });
+            socket.on("data", () => ((isAnswered = true), goes()));
+            socket.on("error", () => undefined).on("close", () => resolve());
+        });
+    const SIGNED_IN = "Authorization: Negotiate x\r\n";
+
+    it("takes nothing of the question's end along: a website that reads slowly gets all of it, though whoever sent it has left", async () => {
+        const { at, heard } = await slow();
+        await Promise.all([
+            sends(at, "asked-to-close", { connection: "close" }),
+            sends(at, "signed-in", { connection: "close", more: SIGNED_IN }),
+            sends(at, "leaves", { leaves: (socket) => socket.end() }),
+            sends(at, "signed-in-and-leaves", { more: SIGNED_IN, leaves: (socket) => socket.end() }),
+            sends(at, "is-gone", { leaves: (socket) => socket.destroy() }),
+        ]);
+        await vi.waitFor(() => expect(heard).toEqual({ "asked-to-close": "all", "signed-in": "all", leaves: "all", "signed-in-and-leaves": "all", "is-gone": "all" }), { timeout: 15_000 });
+    }, 25_000);
+
+    it("nor does whoever waits for none", async () => {
+        const { at, heard } = await slow(false);
+        await Promise.all([sends(at, "leaves", { waits: false, leaves: (socket) => socket.end() }), sends(at, "is-gone", { waits: false, leaves: (socket) => socket.destroy() })]);
+        await vi.waitFor(() => expect(heard).toEqual({ leaves: "all", "is-gone": "all" }), { timeout: 15_000 });
+    }, 25_000);
+
+    it("and the website hears at once of whoever leaves in the middle", async () => {
+        for (const isAnswered of [true, false]) {
+            const { at, heard } = await slow(isAnswered);
+            await sends(at, "half", { what: MUCH.subarray(0, 300_000), waits: isAnswered, leaves: (socket) => socket.destroy() });
+            await vi.waitFor(() => expect(heard).toEqual({ half: "cut" }), { timeout: 2_000 });
+        }
+    }, 15_000);
+
+    it("and nothing is held for a website that does not read on", async () => {
+        const { at, heard } = await slow();
+        const connections = vi.spyOn(http.Agent.prototype, "createConnection");
+        const client = net.connect(at, "127.0.0.1");
+        let upstream: net.Socket | undefined;
+        try {
+            // Let one byte through and get the website's early answer.
+            await new Promise<void>((resolve, reject) => {
+                client.once("error", reject).once("data", () => resolve());
+                client.write("POST /stalled HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\na");
+            });
+            expect(heard.stalled).toBe(1);
+            const socket = connections.mock.results.at(-1)?.value;
+            if (!(socket instanceof net.Socket)) throw new Error("No connection to the website");
+            upstream = socket;
+
+            // Hold the last byte in Node. A paused reader alone can still accept an entire upload in the kernel's buffers.
+            socket.cork();
+            vi.spyOn(socket, "uncork").mockImplementation(() => {});
+            vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+            client.end("b");
+            await vi.waitFor(() => expect(socket.writableLength).toBeGreaterThan(0));
+            await vi.advanceTimersByTimeAsync(6_000);
+            expect(socket.destroyed).toBe(false);
+            await vi.advanceTimersByTimeAsync(31_000);
+            await vi.waitFor(() => expect(heard.stalled).toBe("cut"));
+            expect(socket.destroyed).toBe(true);
+        } finally {
+            vi.useRealTimers();
+            vi.restoreAllMocks();
+            client.destroy();
+            upstream?.destroy();
+        }
+    }, 15_000);
+
+    it("nor is anything of theirs left at a website that hangs up on what it is sent: one that never ends a connection itself would have it for good", async () => {
+        // A page first, and then something large on the same connection: to the website these are two, and the one of the page has nothing more to do.
+        const sizes = Array.from({ length: 24 }, (_, nth) => 50_000 + nth * 10_000);
+        const TOO_LARGE = "HTTP/1.1 413 Payload Too Large\r\nContent-Length: 0\r\n";
+        for (const [how, says, after] of [
+            ["says that it hangs up, and does", `${TOO_LARGE}Connection: close\r\n\r\n`, 0],
+            ["has not said so, and does once its answer is there", `${TOO_LARGE}\r\n`, 50],
+            ["hangs up once they have left", "", 0],
+        ] as const) {
+            const open = new Set<net.Socket>();
+            const uploads: net.Socket[] = [];
+            const server = net.createServer((socket) => {
+                open.add(socket);
+                socket.on("error", () => undefined).on("close", () => open.delete(socket));
+                socket.on("data", (bytes) => {
+                    if (!bytes.toString("latin1").startsWith("POST ")) {
+                        socket.write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi");
+                        return;
+                    }
+                    socket.pause();
+                    uploads.push(socket);
+                    if (says !== "") {
+                        socket.write(says, () => void later(after).then(() => socket.destroy()));
+                    }
+                });
+            });
+            const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "hangs-up-")), "s");
+            await new Promise<void>((resolve) => server.listen(file, resolve));
+            closes.push(() => new Promise((resolve) => (open.forEach((socket) => socket.destroy()), server.close(resolve))));
+            const { at } = await stands(0, { place: placeFrom(`unix:${file}`) as Place });
+            await Promise.all(
+                sizes.map(
+                    (size) =>
+                        new Promise<void>((resolve) => {
+                            const socket = net.connect(at, "127.0.0.1", () => socket.write("GET / HTTP/1.1\r\nHost: x\r\n\r\n"));
+                            socket.on("error", () => undefined).on("close", () => resolve());
+                            socket.once("data", () => {
+                                socket.write(`POST /up HTTP/1.1\r\nHost: x\r\nContent-Length: ${size}\r\n\r\n`);
+                                socket.write(MUCH.subarray(0, size), () => void later(200).then(() => socket.destroy()));
+                            });
+                        }),
+                ),
+            );
+            expect(uploads).toHaveLength(sizes.length);
+            await later(100);
+            uploads.forEach((socket) => socket.destroy());
+            await vi.waitFor(() => expect(open.size, how).toBe(0), { timeout: 5_000 });
+        }
+    }, 20_000);
 });
 
 describe("one visitor", () => {

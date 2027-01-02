@@ -258,6 +258,22 @@ describe("a website where the plugin guards by itself", () => {
         expect(log).toHaveLength(2);
     });
 
+    it("says as well why somebody is let back in: what everybody is refused says nothing about one of them", async () => {
+        const { ask, log } = shop();
+        const asksFor = async (from: string, parts: string) => {
+            for (const part of parts) {
+                await ask(from, `/api/part-${part}`, { ...PYTHON, cookie: `session=of-${from}` });
+            }
+        };
+        await asksFor(CAUGHT, "abcdefgh");
+        expect(log).toEqual([expect.stringContaining("because it kept asking for addresses that don't exist.")]);
+        for (const other of ["192.0.2.21", "192.0.2.22", "192.0.2.23"]) {
+            await asksFor(other, "abcdefgh");
+        }
+        await asksFor(CAUGHT, "a");
+        expect(log.at(-1)).toBe("Cantic Maze let 203.0.113.9 (python-requests/2.32) back in: it had only been refused what everybody was refused.");
+    });
+
     it("names somebody as well who is locked out by nothing but their sign-in: once for each place that they do something from", async () => {
         const site = shopWithSignIns({ options: { isByItself: true } });
         const [here, there] = [anywhere(), anywhere()];

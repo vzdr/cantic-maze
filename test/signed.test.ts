@@ -4,7 +4,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { isSignIn } from "../src/hunt.js";
 import { typesAPassword } from "../src/logins.js";
@@ -129,8 +129,8 @@ describe.each(Object.entries(SITES))("%s", (_name, { address, right, wrong }) =>
     let server: Server | undefined;
     afterEach(() => void server?.close());
 
-    /** A website whose passwords all begin with "right". Gives how often a password got as far as the website, and whom the plugin locked out. */
-    async function open() {
+    /** A website whose passwords all begin with "right", and what its form sends. Gives how often a password got as far as the website, and whom the plugin locked out. */
+    async function open(form = (who: string, password: string) => `email=${who}&password=${password}`) {
         const log: string[] = [];
         /** How many sign-ins the website saw, and how many of them somebody guessed. The plugin asks once itself how the website says no. */
         const reached = { count: 0, guesses: 0 };
@@ -160,7 +160,7 @@ describe.each(Object.entries(SITES))("%s", (_name, { address, right, wrong }) =>
         await new Promise<void>((resolve) => server?.listen(0, "127.0.0.1", resolve));
         const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
         const signIn = async (who: string, password: string, headers: Record<string, string>, more = "") => {
-            const answer = await fetch(at + address, { method: "POST", redirect: "manual", headers: { "x-forwarded-for": "203.0.113.9", "content-type": "application/x-www-form-urlencoded", ...headers }, body: `email=${who}&password=${password}${more}` });
+            const answer = await fetch(at + address, { method: "POST", redirect: "manual", headers: { "x-forwarded-for": "203.0.113.9", "content-type": "application/x-www-form-urlencoded", ...headers }, body: form(who, password) + more });
             await answer.text();
             await settled();
             given.push(...answer.headers.getSetCookie().filter((cookie) => /^sid=\d+;/.test(cookie)));
@@ -204,6 +204,92 @@ describe.each(Object.entries(SITES))("%s", (_name, { address, right, wrong }) =>
             await looks(`/lessons/${"abcdefgh"[pupil % 8]}`, { ...CHROME, cookie: `sid=${pupil}` });
         }
         expect(log).toEqual([]);
+    });
+
+    it("lets a whole office back in by the first right password, where the website knew nobody for a while and told each of them that theirs is wrong", async () => {
+        const { signIn, log, given } = await open();
+        for (let person = 0; person < 27; person++) {
+            await signIn(`person-${person}`, `mistyped-${person}`, CHROME);
+        }
+        expect(log).toEqual([expect.stringContaining("because it tried a wrong password for one name after another. If those were your own people, the first right password lets all of them back in")]);
+        for (let person = 0; person < 27; person++) {
+            await signIn(`person-${person}`, `right-${person}`, CHROME);
+        }
+        expect(given, "every one of them").toHaveLength(27);
+        expect(log.slice(1)).toEqual([expect.stringContaining("back in")]);
+    });
+
+    it.each(["dni=WHO", "expediente=WHO&centro=12", "customer%5Bcard_no%5D=WHO", "brugernavn=WHO&lang=da"])("does so whatever the field is called in which they say who they are: %s", async (field) => {
+        const form = (who: string, password: string) => `${field.replace("WHO", who)}&password=${password}`;
+        const { signIn, log, given } = await open(form);
+        for (let person = 0; person < 27; person++) {
+            await signIn(`person-${person}`, `mistyped-${person}`, CHROME);
+        }
+        for (let person = 0; person < 27; person++) {
+            await signIn(`person-${person}`, `right-${person}`, CHROME);
+        }
+        expect([given.length, log[0]]).toEqual([27, expect.stringContaining("because it tried a wrong password for one name after another")]);
+        server?.close();
+        const guessed = await open(form);
+        for (let guess = 0; guess < 30; guess++) {
+            await guessed.signIn("ana", `guess-${guess}`, CHROME);
+        }
+        await guessed.signIn("ana", "right", CHROME);
+        expect([guessed.given, guessed.log], "one name is one name by any word").toEqual([[], [expect.stringContaining("because it tried one wrong password after another")]]);
+    });
+
+    it("lets it back in a minute and a half after its passwords are right again at the latest, also where more of them tried in vain meanwhile", async () => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        try {
+            const { signIn, given } = await open();
+            for (let person = 0; person < 40; person++) {
+                await signIn(`person-${person}`, `mistyped-${person}`, CHROME);
+            }
+            await signIn("person-0", "right-0", CHROME);
+            expect(given, "the tries that they have for now are used up").toEqual([]);
+            vi.setSystemTime(Date.now() + 90_000);
+            for (let person = 0; person < 40; person++) {
+                await signIn(`person-${person}`, `right-${person}`, CHROME);
+            }
+            expect(given, "every one of them").toHaveLength(40);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it("stops whoever tries one password for each name that there is all the same, in a browser after twenty-five, and then three get through in a minute and a half", async () => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        try {
+            for (const [headers, most, more, why] of [[PYTHON, 10, 0, "one wrong password after another"], [CHROME, 28, 3, "a wrong password for one name after another"]] as [Record<string, string>, number, number, string][]) {
+                const { signIn, log, reached } = await open();
+                const tries = async (from: number, names: number) => {
+                    const before = reached.guesses;
+                    for (let name = from; name < from + names; name++) {
+                        await signIn(`name-${name}`, "guess-summer", headers);
+                    }
+                    return reached.guesses - before;
+                };
+                expect(await tries(0, 60)).toBe(most);
+                expect(log).toEqual([expect.stringContaining(`because it tried ${why}`)]);
+                vi.setSystemTime(Date.now() + 80_000);
+                expect(await tries(60, 5)).toBe(0);
+                vi.setSystemTime(Date.now() + 10_000);
+                expect(await tries(65, 10)).toBe(more);
+                server?.close();
+            }
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it("takes eight names for nobody's office, with four passwords for each", async () => {
+        const { signIn, log, reached, given } = await open();
+        for (let guess = 0; guess < 32; guess++) {
+            await signIn(`name-${guess % 8}`, `guess-${guess}`, CHROME);
+        }
+        await signIn("name-1", "right", CHROME);
+        expect([reached.guesses, given]).toEqual([25, []]);
+        expect(log).toEqual([expect.stringContaining("because it tried one wrong password after another")]);
     });
 
     it("lets nobody go by a wrong password who is held for being turned away, and does by a right one", async () => {

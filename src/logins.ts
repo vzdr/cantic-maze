@@ -260,7 +260,11 @@ function fieldsSent(type: string, sent: string): [name: string, value: string][]
 const [MAIL, A_USERS_NAME, OR_SO] = [
     ["mail", "email", "correo", "courriel", "posta"],
     ["username", "userlogin", "loginname", "usuario", "usuari", "benutzer", "benutzername", "utente", "utilisateur", "identifiant", "kennung"],
-    ["user", "login", "log", "account", "accountname", "accountnumber", "accountid", "identifier", "identity", "principal", "handle", "member", "memberid", "customerid", "customernumber", "userid", "uid", "uname", "phone", "phonenumber", "mobile", "telefono", "name"],
+    [
+        ...["user", "login", "log", "account", "accountname", "accountnumber", "accountid", "identifier", "identity", "principal", "handle", "member", "memberid", "customerid", "customernumber", "userid", "uid", "uname", "phone", "phonenumber", "mobile", "telefono", "name"],
+        // The number of an identity card, or of somebody who studies or pays taxes.
+        ...["dni", "nif", "nie", "rut", "rfc", "curp", "cpf", "cedula", "matricula", "codicefiscale", "documentnumber", "numerodocumento", "numdocumento", "nrodocumento"],
+    ],
 ];
 
 /** A field's own name: "user[email]", and "1_email" as Next.js writes the fields of its own forms. */
@@ -285,19 +289,23 @@ export function nameTyped(type: string, sent: string): string {
 }
 
 /**
- * Who somebody says they are who signs in: all that they typed but the password, and without what an app says anew each time. "" where no name is among it. More than the name counts,
- * because a company's own may stand beside it that all of its people type.
+ * Who somebody says they are who signs in: all that they typed but the password, and without what an app says anew each time. "" where there is nothing of the kind. More than the name counts,
+ * because a company's own may stand beside it that all of its people type. Where none of it goes by a word for a name that is known here it begins with a question mark: then it may be a name by
+ * another word, in any language there is, or something of the page's that stands beside the password.
  */
 export function signsInAs(type: string, sent: string): string {
+    const isNamed = nameTyped(type, sent) !== "";
+    if (!isNamed && !typesAPassword(type, sent)) {
+        return "";
+    }
     const { secret, everyTime, everyTimeIn } = rules().sent;
     const isTheirs = (field: string) => !secret.test(field) && !everyTime.test(field) && !everyTimeIn.test(field);
-    return nameTyped(type, sent) === ""
-        ? ""
-        : fieldsSent(type, sent)
-              .map(([name, value]) => [fieldOf(name), value.trim().replace(/[A-Z]+/g, (letters) => letters.toLowerCase())])
-              .filter(([field, value]) => value !== "" && isTheirs(field))
-              .map((field) => field.join("="))
-              .join("\n");
+    const said = fieldsSent(type, sent)
+        .map(([name, value]) => [fieldOf(name), value.trim().replace(/[A-Z]+/g, (letters) => letters.toLowerCase())])
+        .filter(([field, value]) => value !== "" && isTheirs(field))
+        .map((field) => field.join("="))
+        .join("\n");
+    return isNamed || said === "" ? said : `?${said}`;
 }
 
 /** Something that came with a sign-in, or that the website handed out later in its place: since when whoever shows it is known. */

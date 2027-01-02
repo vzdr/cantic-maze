@@ -635,13 +635,14 @@ describe("in a Worker on Cloudflare", () => {
         const maze = withMaze({ warn: (said) => warned.push(said) });
         const worker = samlAround(maze);
         const set = "www.ana.example=cd_anas, shop.ben.example=cd_bens, uat.ben.example=off";
-        for (const host of ["www.ana.example", "uat.ben.example", "ana.example"]) {
+        for (const host of ["www.ana.example", "uat.ben.example", "blog.ana.example"]) {
             await comes(worker, sent(host, TRICK, PYTHON), set);
         }
         const saml = async (host: string) => (await comes(worker, sent(host, "/saml/login", PYTHON), set))[0];
-        expect([await saml("www.ana.example"), await saml("WWW.ana.example"), await saml("shop.ben.example"), await saml("uat.ben.example"), await saml("ana.example")]).toEqual([404, 404, 200, 200, 200]);
+        expect([await saml("www.ana.example"), await saml("WWW.ana.example"), await saml("ana.example")]).toEqual([404, 404, 404]);
+        expect([await saml("shop.ben.example"), await saml("uat.ben.example"), await saml("blog.ana.example")]).toEqual([200, 200, 200]);
         expect(asked.every(({ headers }) => ["Bearer cd_anas", "Bearer cd_bens"].includes(headers.authorization))).toBe(true);
-        expect(warned.filter((line) => line.includes("does nothing"))).toEqual([expect.stringContaining("Cantic Maze does nothing for ana.example")]);
+        expect(warned.filter((line) => line.includes("does nothing"))).toEqual([expect.stringContaining("Cantic Maze does nothing for blog.ana.example")]);
     });
 
     it("goes by the key that is set now, also where that is only asked", async () => {

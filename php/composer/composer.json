@@ -1,0 +1,27 @@
+{
+    "name": "cantic/maze",
+    "description": "Logs attackers out of your website without telling them. Your visitors notice nothing. For Laravel, Symfony, Drupal and any other PHP website with Composer.",
+    "type": "library",
+    "license": "Apache-2.0",
+    "keywords": ["security", "firewall", "waf", "intrusion-detection", "bot-protection", "honeypot", "deception", "laravel", "symfony", "drupal"],
+    "homepage": "https://maze.cantic.ai",
+    "authors": [{ "name": "Cantic Ltd", "homepage": "https://maze.cantic.ai" }],
+    "support": {
+        "docs": "https://github.com/vzdr/cantic-maze/blob/main/docs/php.md#with-composer",
+        "issues": "https://github.com/vzdr/cantic-maze/issues",
+        "security": "https://github.com/vzdr/cantic-maze/blob/main/SECURITY.md",
+        "source": "https://github.com/vzdr/cantic-maze"
+    },
+    "require": {
+        "php": ">=7.4",
+        "ext-ctype": "*",
+        "ext-filter": "*",
+        "ext-json": "*"
+    },
+    "suggest": {
+        "ext-curl": "Shows whoever is locked out exactly what a stranger sees",
+        "ext-openssl": "Takes new rules as they come, without an update"
+    },
+    "autoload": { "files": ["load.php"] },
+    "bin": ["bin/cantic-maze"]
+}

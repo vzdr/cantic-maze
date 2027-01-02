@@ -34,13 +34,15 @@ final class Handover
     private $endpoint;
     /** @var callable */
     private $send;
-    /** @var callable|null */
+    /** @var Log */
     private $log;
+    /** @var callable|null */
+    private $sends;
 
-    /** send and log are the same as for the plugin itself (Maze). */
-    public function __construct(Store $store, string $number, string $endpoint, callable $send, ?callable $log = null)
+    /** send is the same as for the plugin itself (Maze), log the website's own, and sends what everything is written down with that is sent, if that is to be. */
+    public function __construct(Store $store, string $number, string $endpoint, callable $send, Log $log, ?callable $sends = null)
     {
-        [$this->store, $this->number, $this->endpoint, $this->send, $this->log] = [$store, $number, rtrim($endpoint === '' ? Maze::ENDPOINT : $endpoint, '/'), $send, $log];
+        [$this->store, $this->number, $this->endpoint, $this->send, $this->log, $this->sends] = [$store, $number, rtrim($endpoint === '' ? Maze::ENDPOINT : $endpoint, '/'), $send, $log, $sends];
     }
 
     /** What a website goes by at the maze service where anybody may read it. The key cannot be told from it. */
@@ -81,7 +83,7 @@ final class Handover
     /** Whether many copies of the website come and go where it runs. Each would have to be met by itself, so there the key is set once, for all of them. */
     private static function isInCopies(): bool
     {
-        return getenv('AWS_LAMBDA_FUNCTION_NAME') !== false || getenv('VERCEL') !== false;
+        return function_exists('getenv') && (getenv('AWS_LAMBDA_FUNCTION_NAME') !== false || getenv('VERCEL') !== false);
     }
 
     /** The website's key, once it was handed over here, and "" until then. */
@@ -94,15 +96,32 @@ final class Handover
     /** Answers the service, which asks whether the plugin is here, and takes the key where it has left a ticket. Everything else is let through. */
     public function answer(Request $request): void
     {
-        if (strncmp($request->path, self::CHECK, strlen(self::CHECK)) !== 0) {
+        if (!self::isAsked($request)) {
             return;
         }
         $ticket = $request->headers['x-maze-ticket'] ?? '';
         $isGiven = !self::isInCopies() && preg_match('/^[0-9a-f]{64}$/D', $ticket) === 1 && $this->mayTry() && $this->claim($ticket);
+        self::say($isGiven ? 'cantic-maze: got its key' : "cantic-maze: no key $this->number" . (self::isInCopies() ? ' in copies' : ''));
+    }
+
+    /** Answers the service where PHP can write into no folder: there is none to keep a key in either. The website's private page then says what is missing. */
+    public static function saysItHasNoFolder(Request $request, string $number): void
+    {
+        self::isAsked($request) && self::say("cantic-maze: no key $number without a folder");
+    }
+
+    /** Whether it is the service that asks, or somebody who knows how it does. */
+    private static function isAsked(Request $request): bool
+    {
+        return strncmp($request->path, self::CHECK, strlen(self::CHECK)) === 0;
+    }
+
+    private static function say(string $text): void
+    {
         http_response_code(200);
         header('Content-Type: text/plain; charset=utf-8');
         header('Cache-Control: no-store');
-        echo $isGiven ? 'cantic-maze: got its key' : "cantic-maze: no key $this->number" . (self::isInCopies() ? ' in copies' : '');
+        echo $text;
         exit;
     }
 
@@ -121,9 +140,8 @@ final class Handover
             $count = $kept['count'] ?? 0;
             return $isDue ? ['count' => $count + 1, 'next' => $now + (self::RINGS_AFTER[$count] ?? self::THEN_EVERY)] : $kept;
         }, 86400);
-        if ($isDue && ($this->post('/v1/live', ['site' => $this->number])['status'] ?? 0) === 404 && $this->store->get('told-gone') === null) {
-            $this->store->put('told-gone', ['at' => $now], 86400);
-            error_log('Cantic Maze guards this website by itself, and has no maze: the maze service does not know its number any more. Set it up again: npx @cantic/maze@latest');
+        if ($isDue && ($this->post('/v1/live', ['site' => $this->number])['status'] ?? 0) === 404) {
+            $this->log->once('told-gone', 'Cantic Maze guards this website by itself, and has no maze: the maze service does not know its number any more. Set it up again: npx @cantic/maze@latest');
         }
     }
 
@@ -152,7 +170,7 @@ final class Handover
     private function post(string $path, array $told): ?array
     {
         $body = (string) json_encode($told);
-        $this->log !== null && ($this->log)("Cantic Maze sends POST $this->endpoint$path $body");
+        $this->sends !== null && ($this->sends)("Cantic Maze sends POST $this->endpoint$path $body");
         return ($this->send)('POST', $this->endpoint . $path, ['Content-Type' => 'application/json'], $body, self::ANSWERS_WITHIN, true);
     }
 }

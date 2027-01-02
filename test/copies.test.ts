@@ -40,9 +40,14 @@ interface Held {
 }
 /** What adds up over many requests: the service says of none of it who did it. */
 const COUNTED = ["sign-in", "harvest"];
-const REFUSED = ["walked", "refused", "rejected", "census", "loot"];
+const REFUSED = ["walked", "refused", "rejected", "census", "loot", "many-names"];
+/** A service that knows of that last one as well. */
+const knowsOfMany = () => service({ says: (list) => ({ ...list, takes: ["certain", "shown", "many-names"] }) });
 
-/** A maze service as far as this goes: who is held, what they showed and what they are signed in with (maze_hold.go). knows is whether it is one that knows of the second. Everybody here is in a browser, and held for an hour. */
+/**
+ * A maze service as far as this goes: who is held, what they showed and what they are signed in with (maze_hold.go). knows is whether it is one that knows of the second. Everybody here is in a browser, and held
+ * for an hour. What somebody was only refused says nothing of who did more than that.
+ */
 function service({ knows = true, says = (list: Pack): object => list } = {}) {
     const held = new Map<string, Held>();
     const [logins, told, clock] = [new Set<string>(), [] as Told[], { at: Date.now() }];
@@ -50,7 +55,7 @@ function service({ knows = true, says = (list: Pack): object => list } = {}) {
         [...held].filter(([, { until }]) => until <= clock.at).forEach(([name]) => held.delete(name));
         return says({
             ...pack({ ttlSeconds: 20, doors: { knows: true }, lets: true, held: [...held.keys()], light: [...held].filter(([, one]) => one.isLight).map(([name]) => name), logins: [...logins] }),
-            ...(knows ? { takes: ["certain", "shown"], shown: Object.fromEntries([...held].filter(([, one]) => one.shown !== undefined && !one.isOpen && !one.isLight).map(([name, { shown = [] }]) => [name, [...shown]])) } : {}),
+            ...(knows ? { takes: ["certain", "shown"], shown: Object.fromEntries([...held].filter(([, one]) => one.shown !== undefined && !one.isOpen).map(([name, { shown = [] }]) => [name, [...shown]])) } : {}),
         });
     };
     const doFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -63,9 +68,11 @@ function service({ knows = true, says = (list: Pack): object => list } = {}) {
             told.push(said);
             if (said.watch !== true && said.tripped.length > 0 && said.visitor !== "") {
                 const isLight = said.tripped.every((sign) => REFUSED.includes(sign)) || (said.lure && said.tripped.join() === "bait");
-                const before: Held = held.get(said.visitor) ?? { until: 0, isOpen: false, isLight: true };
-                const isOpen = before.isOpen || (!isLight && (said.shown === undefined || said.tripped.some((sign) => COUNTED.includes(sign))));
-                held.set(said.visitor, { until: clock.at + 60 * 60_000, isLight: isLight && before.isLight, isOpen, shown: isLight ? before.shown : new Set([...(before.shown ?? []), ...(said.shown ?? [])]) });
+                const was: Held = held.get(said.visitor) ?? { until: 0, isOpen: false, isLight: true };
+                const before: Held = was.isLight && !isLight ? { until: 0, isOpen: false, isLight } : was;
+                const isNoted = isLight === before.isLight;
+                const isOpen = before.isOpen || (isNoted && (said.shown === undefined || said.tripped.some((sign) => COUNTED.includes(sign))));
+                held.set(said.visitor, { until: clock.at + 60 * 60_000, isLight: before.isLight, isOpen, shown: isNoted ? new Set([...(before.shown ?? []), ...(said.shown ?? [])]) : before.shown });
             }
             if (said.letIn === true && held.get(said.visitor)?.isLight === true) {
                 held.delete(said.visitor);
@@ -376,6 +383,54 @@ describe("a colleague with the very same browser at the same address", () => {
         });
     });
 
+    // That one is held as well, and lightly. At the copy that saw it a colleague's next page lets everybody go. The others have to know of it by what is told.
+    it.each([
+        ["keeps to one login", {}],
+        ["renews it with every answer", { isRolling: true }],
+        ["renews it, and takes no older one", { isSpent: true }],
+        ["goes by a token", { isToken: true }],
+        ["gives every guest another session in the same cookie", { hasGuests: true }],
+    ] as [string, Kind][])("stays signed in where the other one only followed one dead link after another, also at the copies that did not see that, and the website %s", async (_, kind) => {
+        const gone = [...Array(50).keys()].map((at) => `/old-page-${at}`);
+        for (const isIn of [true, false]) {
+            const { signedIn, somebody, settles, its } = website({ ...kind, gone });
+            await settles();
+            const own = kind.isToken ? "/api/me" : "/account";
+            const [dora, ana, eve] = [signedIn("dora"), signedIn("ana"), isIn ? signedIn("eve") : somebody(OFFICE)];
+            expect(await dora.isSeenAs(), "one of them was there before").toEqual(EVERYWHERE("dora"));
+            for (const address of gone) {
+                await eve.asks(0, address);
+            }
+            await settles();
+            const when = `the other one ${isIn ? "signed in" : "a stranger"}`;
+            expect([its.held.get(OFFICES_CHROME)?.isLight, its.told.flatMap(({ tripped }) => tripped)], when).toEqual([true, ["walked"]]);
+            for (const copy of [1, 2, 1]) {
+                expect([(await dora.asks(copy, own)).status, (await ana.asks(copy, own)).status, (await eve.asks(copy, own)).status === 200], `${when}, at copy ${copy}`).toEqual([200, 200, false]);
+            }
+            expect(its.held.get(OFFICES_CHROME)?.isLight, "nobody was let go for that").toBe(true);
+            await ana.asks(0, own);
+            expect(its.held.size, "but where it was seen").toBe(0);
+        }
+    });
+
+    it("stays signed in at every copy where one of them only followed dead links, and another one did more after that", async () => {
+        const gone = [...Array(50).keys()].map((at) => `/old-page-${at}`);
+        for (const kind of [{}, { isRolling: true }, { isToken: true }]) {
+            const { signedIn, settles, its } = website({ ...kind, gone });
+            await settles();
+            const [ana, eve, luis] = [signedIn("ana"), signedIn("eve"), signedIn("luis")];
+            for (const address of gone) {
+                await eve.asks(0, address);
+            }
+            await settles();
+            await luis.hunts(0);
+            await settles();
+            expect(its.held.get(OFFICES_CHROME)?.isLight).toBe(false);
+            expect(await ana.isSeenAs(), "no copy has seen them before").toEqual(EVERYWHERE("ana"));
+            expect(await luis.isSeenAs()).toEqual(EVERYWHERE("a stranger"));
+        }
+    });
+
     it("is signed in from the first moment at the copy that caught the other one, which knows at once what was shown", async () => {
         for (const kind of [{}, { isRolling: true }, { isToken: true }]) {
             const { signedIn, settles } = website({ ...kind, copies: 1 });
@@ -388,15 +443,19 @@ describe("a colleague with the very same browser at the same address", () => {
             }
             await settles();
             expect(await ana.isSeenAs()).toEqual(["ana"]);
-            // Where passwords were guessed nobody can say any more who it was.
-            const guesses = website({ ...kind, copies: 1 });
-            await guesses.settles();
-            const [eva, max] = [guesses.signedIn("eva"), guesses.somebody(OFFICE)];
-            for (let guess = 0; guess < 30; guess++) {
-                await max.signsIn(0, `customer-${guess}`, "wrong");
+            // Where somebody's password was guessed nobody can say any more who it was. One wrong name after another may be a whole office's, and says nothing of who did more than that.
+            for (const [isOnes, sign, is] of [[true, "sign-in", "a stranger"], [false, "many-names", "eva"]] as [boolean, string, string][]) {
+                const guesses = website({ ...kind, copies: 1, its: knowsOfMany() });
+                await guesses.settles();
+                const [eva, max] = [guesses.signedIn("eva"), guesses.somebody(OFFICE)];
+                for (let guess = 0; guess < 30; guess++) {
+                    await max.signsIn(0, isOnes ? "customer" : `customer-${guess}`, isOnes ? `summer-${guess}` : "summer");
+                }
+                expect(guesses.its.told.flatMap(({ tripped }) => tripped)).toEqual([sign]);
+                await max.hunts(0);
+                expect(await eva.isSeenAs(), `${sign}, and then more`).toEqual([is]);
+                expect(await max.isSeenAs()).toEqual(["a stranger"]);
             }
-            await max.hunts(0);
-            expect(await eva.isSeenAs()).toEqual(["a stranger"]);
         }
     });
 
@@ -612,6 +671,110 @@ describe("a morning in an office where somebody was caught, and everybody has th
         // The website is asked once more what it says to a wrong one, so that whoever has no try left is told the same.
         expect(await guesses(false)).toBeLessThan(10);
         expect(await guesses(true), "forty times two, and those that were right").toBeLessThan(140);
+    });
+
+    describe("a whole office, each of whom is told that their password is wrong, for the website knew nobody for a while", () => {
+        /** It is held for that, and the three tries that it has beside that are used up. */
+        async function office() {
+            const its = knowsOfMany();
+            const site = website({ its });
+            await site.settles();
+            const wasIn = site.signedIn("dora");
+            expect(await wasIn.isSeenAs()).toEqual(EVERYWHERE("dora"));
+            for (let person = 0; person < 30; person++) {
+                expect(await site.somebody(OFFICE).signsIn(0, `person-${person}`, "right-but-nobody-knows-it")).toBe(401);
+            }
+            await site.settles();
+            expect(its.told.filter(({ tripped }) => tripped.length > 0).map(({ tripped, held }) => [tripped, held])).toEqual([[["many-names"], true]]);
+            expect(its.held.get(OFFICES_CHROME)).toMatchObject({ isLight: true, isOpen: false });
+            return { ...site, wasIn };
+        }
+
+        it("has those of them signed in at every copy who were before, from the first moment", async () => {
+            const { signedIn, settles, its, wasIn } = await office();
+            const ana = signedIn("ana");
+            for (const copy of [1, 2, 1]) {
+                expect([(await wasIn.asks(copy, "/account")).text, (await ana.asks(copy, "/account")).text], `at copy ${copy}`).toEqual(["dora", "ana"]);
+            }
+            await settles();
+            expect(its.held.get(OFFICES_CHROME)?.isLight).toBe(true);
+        });
+
+        it("is back in by the first right one, and has three more tries every ten minutes", async () => {
+            const { somebody, settles, clock, its, wasIn } = await office();
+            expect(await somebody(OFFICE).signsIn(0, "ana")).not.toBe(303);
+            clock.at += 10 * 60_000;
+            const ana = somebody(OFFICE);
+            expect(await ana.signsIn(0, "ana")).toBe(303);
+            await settles();
+            expect(its.held.size).toBe(0);
+            expect([await ana.isSeenAs(), await wasIn.isSeenAs()]).toEqual([EVERYWHERE("ana"), EVERYWHERE("dora")]);
+            for (const copy of COPIES) {
+                expect(await somebody(OFFICE).signsIn(copy, `another-${copy}`), `at copy ${copy}`).toBe(303);
+            }
+        });
+
+        // A copy goes away as soon as it has nothing to do. The others know no more of it than that the office is held for little.
+        it("is back in as soon where the copy that caught it is gone, and more of them tried in vain at the others", async () => {
+            const { somebody, settles, clock, its } = await office();
+            for (let person = 0; person < 16; person++) {
+                expect(await somebody(OFFICE).signsIn(1 + (person % 2), `person-${person}`, "right-but-nobody-knows-it")).not.toBe(303);
+                clock.at += 20_000;
+            }
+            const since = clock.at;
+            let refused = 0;
+            for (let person = 0; (await somebody(OFFICE).signsIn(1 + (person % 2), `person-${person}`)) !== 303; person++) {
+                refused++;
+                clock.at += 20_000;
+            }
+            expect([clock.at - since <= 90_000, refused <= 4]).toEqual([true, true]);
+            await settles();
+            expect(its.held.size).toBe(0);
+            for (const copy of COPIES) {
+                expect(await somebody(OFFICE).signsIn(copy, `another-${copy}`), `at copy ${copy}`).toBe(303);
+            }
+        });
+
+        it("gives a program that a copy holds for little no more tries than it always had", async () => {
+            const its = knowsOfMany();
+            const site = website({ its });
+            await site.settles();
+            const CURL = { "user-agent": "curl/8.7" };
+            its.held.set(await nameOf(OFFICE, CURL), { until: site.clock.at + 60 * 60_000, isOpen: false, isLight: true });
+            await site.settles();
+            /** How many of nine got as far as the website. */
+            const tries = async () => {
+                const seen = site.asked.length;
+                for (let guess = 0; guess < 9; guess++) {
+                    await site.somebody(OFFICE, CURL).signsIn(1, "ana", `guess-${guess}`);
+                }
+                return site.asked.slice(seen).filter((one) => one === "POST /login").length;
+            };
+            const first = await tries();
+            site.clock.at += 10 * 60_000;
+            await site.settles();
+            expect([first, await tries()], "three, and one by which the plugin itself finds out how the website says no").toEqual([4, 0]);
+        });
+
+        it("is back in by the first page of somebody who was signed in before, too", async () => {
+            const { somebody, settles, its, wasIn } = await office();
+            expect((await wasIn.asks(0, "/account")).text).toBe("dora");
+            expect(its.held.size).toBe(0);
+            await settles();
+            expect(await somebody(OFFICE).signsIn(1, "ana")).toBe(303);
+            expect(await wasIn.isSeenAs()).toEqual(EVERYWHERE("dora"));
+        });
+    });
+
+    it("tells a service that does not know that sign yet what it always did, and is as strict as it was", async () => {
+        const { somebody, settles, its } = website();
+        await settles();
+        for (let person = 0; person < 30; person++) {
+            await somebody(OFFICE).signsIn(0, `person-${person}`, "wrong");
+        }
+        await settles();
+        expect(its.told.filter(({ tripped }) => tripped.length > 0).map(({ tripped }) => tripped)).toEqual([["sign-in"]]);
+        expect(its.held.get(OFFICES_CHROME)?.isLight).toBe(false);
     });
 
     it("lets a colleague sign in who opened the portal's own page for its staff before, right after somebody was caught", async () => {

@@ -61,6 +61,8 @@ const SEEN_TO = new Set([...BETWEEN_TWO, "upgrade", "http2-settings"]);
 /** What whoever sent something that is not HTTP is told, by what is wrong with it. */
 const REFUSED: Record<string, string> = { HPE_HEADER_OVERFLOW: "431 Request Header Fields Too Large", HPE_CHUNK_EXTENSIONS_OVERFLOW: "413 Payload Too Large", ERR_HTTP_REQUEST_TIMEOUT: "408 Request Timeout" };
 const NOTHING = Buffer.alloc(0);
+/** What goes wrong on a connection to the website once what was asked on it is over. Nobody is waiting for it, and Node listens to it only until then: an error that nobody listens for ends a server. */
+const concernsNobody = () => undefined;
 /** What can be asked once more, where the website closed a connection at the very moment that it was used again. */
 const ASKED_TWICE = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -250,7 +252,8 @@ interface Theirs {
     agent: http.Agent;
     /** Whether they have signed in on this very connection, as Windows networks do. Then all of it goes over the one. */
     isSignedIn: boolean;
-    /** What was asked for it last. */
+    /** What they asked last, and what was asked of the website for it. */
+    question?: IncomingMessage;
     asked?: http.ClientRequest;
     /** Whether its answer says itself where it ends, and does not leave that to the end of the connection. */
     isMeasured?: boolean;
@@ -311,8 +314,21 @@ export function standBefore({ place, moves, port, host, held, isStarting, maze, 
         // Nobody is there any more to say anything to.
         socket.once("close", () => {
             theirs.delete(socket);
-            made.asked?.destroy();
-            made.agent.destroy();
+            const { question, asked, agent } = made;
+            const leaves = () => {
+                asked?.destroy();
+                agent.destroy();
+            };
+            if (asked?.socket?.connecting === false && !asked.destroyed && !asked.writableFinished && question?.complete === true && isSent(question)) {
+                // They have sent all of it, and the end is still on its way: a website may answer before that, and go on reading. Or it hangs up on it.
+                const timer = setTimeout(leaves, HEARD_OUT_AT_MOST_MS).unref();
+                asked.once("finish", leaves).once("close", () => {
+                    clearTimeout(timer);
+                    leaves();
+                });
+            } else {
+                leaves();
+            }
         });
         return made;
     }
@@ -362,12 +378,14 @@ export function standBefore({ place, moves, port, host, held, isStarting, maze, 
             let isAnswered = false;
             let isThere = false;
             const up = scheme.request({ ...reach, ...from, method: req.method, path: req.url, headers: toldTo(req, now, isWire, nameNow()), agent });
+            its.question = req;
             its.asked = up;
             its.isMeasured = false;
             up.maxHeadersCount = 0;
             up.setNoDelay(true);
             up.setSocketKeepAlive(true, LOOKED_AFTER_MS);
             up.on("socket", (socket) => {
+                socket.off("error", concernsNobody).on("error", concernsNobody);
                 const isBegun = () => {
                     isThere = true;
                     if (hasBody) {
@@ -447,6 +465,8 @@ export function standBefore({ place, moves, port, host, held, isStarting, maze, 
                     sayAfter(up, req.rawTrailers);
                 }
             });
+            // Node lets the rest go by once the answer is over, unless more was asked for until then. Where much came before the website was reached, the first of it may be all that was taken.
+            req._read(0);
             req.pipe(up);
             up.once("close", () => {
                 if (!req.complete) {

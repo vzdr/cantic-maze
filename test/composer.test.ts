@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { putsBack, requiredBy, withAgain, withoutAgain, writesFirstPage } from "../src/composer.js";
+import { byComposer, putsBack, requiredBy, withAgain, withoutAgain, writesFirstPage } from "../src/composer.js";
 
 const RUNS = putsBack("cantic-maze", "web");
 const SAID = JSON.stringify(RUNS);
@@ -44,6 +44,15 @@ describe("a composer.json that has the line put back after each install", () => 
     it("is left alone where that is not certain", () => {
         for (const odd of ["", "{", "[]", '{"scripts": "none"}', '{\n  "scripts": { }\n}', '{"scripts": {"post-install-cmd": {"a": "b"}}}', '{"name":"on/one-line"}']) {
             expect(withAgain(odd, RUNS), odd).toBeNull();
+        }
+    });
+
+    it("says where Composer has put the plugin, and nothing where it has not", () => {
+        expect(byComposer('{"require":{"cantic/maze":"^0.17"}}')).toBe("vendor/cantic/maze/maze");
+        expect(byComposer('{"require":{"cantic/maze":"*"},"config":{"vendor-dir":"lib/others"}}')).toBe("lib/others/cantic/maze/maze");
+        // What is only there for working on the website is not there where it runs.
+        for (const none of [null, "{not json", "null", "{}", '{"require":{"cantic/other":"*"}}', '{"require-dev":{"cantic/maze":"*"}}']) {
+            expect(byComposer(none), String(none)).toBeUndefined();
         }
     });
 

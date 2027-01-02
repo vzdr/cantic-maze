@@ -43,6 +43,7 @@ export type Sign =
     | "refused"
     | "rejected"
     | "sign-in"
+    | "many-names"
     | "census"
     | "disguise"
     | "mask"

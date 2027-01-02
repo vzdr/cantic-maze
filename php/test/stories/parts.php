@@ -16,6 +16,14 @@ check('asked for from outside, a file says nothing', strncmp((string) file_get_c
 check('and is nobody else\'s to read', substr(sprintf('%o', fileperms("$folder/h-0123.php")), -3), '600');
 $clock += 101;
 check('after its time it is gone', (new Files($folder, $now))->get('h-0123'), null);
+// A name becomes a file's, and what a file can't be called is left out of it: two names that differ in nothing else would be one note.
+[$odd, $count] = [[], 0];
+foreach (array_merge(glob(__DIR__ . '/../../cantic-maze/*.php'), glob(__DIR__ . '/../../cantic-maze/lib/*.php')) as $code) {
+    preg_match_all('/store->(?:get|put|change|forget|drop)\(\s*(["\'])(.*?)\1/', (string) file_get_contents($code), $names);
+    $count += count($names[2]);
+    $odd = array_merge($odd, preg_grep('/^(?:[a-z0-9_-]|\$\w+|\{\$[^}]*\})+$/D', $names[2], PREG_GREP_INVERT));
+}
+check('every note has a name that a file can have', [$odd, $count > 50], [[], true]);
 $files->change('t-1', static function (array $kept) {
     return ['n' => ($kept['n'] ?? 0) + 1];
 }, 100);
@@ -1199,10 +1207,10 @@ $breaks = new class ($now) implements Store {
     {
         return $this->in->get($name);
     }
-    public function put(string $name, array $value, int $seconds): void
+    public function put(string $name, array $value, int $seconds): bool
     {
         $this->reached($name);
-        $this->in->put($name, $value, $seconds);
+        return $this->in->put($name, $value, $seconds);
     }
     public function change(string $name, callable $change, int $seconds): array
     {

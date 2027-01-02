@@ -570,6 +570,8 @@ export function putFolder(dir: string, folder: string, files: Map<string, Buffer
 const inQuotes = (text: string): string => `'${text.replace(/[\\']/g, "\\$&")}'`;
 /** What the website itself said until now where there is nothing (saidOfMissing): that is what the plugin goes on saying there (missing.php). */
 export const notFoundFile = (said: string): string => `<?php\n// What this website says where there is nothing.\nreturn ['said' => ${inQuotes(said)}, 'page' => null];\n`;
+/** The same for a page of the website's that loads missing.php where nothing can stay beside that. */
+export const saysNotFound = (said: string): string => `define('CANTIC_MAZE_MISSING', ${inQuotes(said)});`;
 
 /** The file that says which website this is. Its number is no secret. word is that, or the one that says that it guards by itself. */
 export const siteKeyFile = (word: string, site: string, endpoint: string): string => {

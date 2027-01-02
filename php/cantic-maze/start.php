@@ -12,67 +12,41 @@
     if (@is_file(dirname($script) . '/wp-load.php') || preg_match('~/wp-(?:admin|includes|content)/~', $script) === 1 || (basename($script) === 'index.php' && strpos((string) @file_get_contents($script, false, null, 0, 1000), 'wp-blog-header.php') !== false)) {
         return;
     }
-    $parts = ['Rules', 'Signs', 'Reading', 'Sent', 'Visitors', 'Whose', 'Leaks', 'Held', 'Store', 'Scales', 'View', 'Inert', 'Beside', 'Given', 'Logins', 'Hands', 'Tokens', 'House', 'Marks', 'Signed', 'Count', 'Maze', 'Handover', 'Input', 'Later', 'Look', 'Outgoing', 'Site', 'Staff'];
+    $parts = ['Rules', 'Signs', 'Reading', 'Sent', 'Visitors', 'Whose', 'Leaks', 'Held', 'Store', 'Scales', 'View', 'Inert', 'Beside', 'Given', 'Logins', 'Hands', 'Tokens', 'House', 'Marks', 'Signed', 'Carriers', 'Count', 'Maze', 'Handover', 'Input', 'Later', 'Look', 'Outgoing', 'Site', 'Staff', 'Settings', 'Log', 'Because', 'Street'];
     foreach ($parts as $part) {
         if (!is_file(__DIR__ . "/lib/$part.php")) {
             return; // Somebody is just copying the files here.
         }
     }
     define('CANTIC_MAZE', true);
+    $store = null;
     try {
         // Without a word: PHP would say on the page what is wrong with a file that was cut short. And nothing in here is required: PHP stops the whole page over
         // a file that is gone in this very moment, or shut. Without one of them the plugin does nothing, and the website goes on.
         foreach ($parts as $part) {
             @include_once __DIR__ . "/lib/$part.php";
         }
-        $said = static function (string $name): string {
-            $value = getenv($name);
-            $value = trim($value === false ? (string) ($_SERVER[$name] ?? '') : $value);
-            // Some tools hand on the quotation marks that stand around a setting in a file.
-            return trim((string) preg_replace('/^(["\'])(.*)\\1$/Ds', '$2', $value));
-        };
-        $listed = static function (string $text): array {
-            // Each of them may stand in quotation marks as well.
-            return array_values(array_filter(array_map(static function (string $entry): string {
-                return trim($entry, " \t\r\n\"'");
-            }, explode(',', $text))));
-        };
-        if (in_array(strtolower($said('CANTIC_SITE_KEY')), ['off', 'false', '0', 'no'], true)) {
-            return; // One word in the key's place switches all of it off.
+        $said = [\Cantic\Maze\Settings::class, 'said'];
+        if (\Cantic\Maze\Settings::isOff($said('CANTIC_SITE_KEY'))) {
+            return; // One word where the website runs switches all of it off, whatever stands in its files: none of them is read then.
         }
-        $settings = is_file(__DIR__ . '/config.php') ? (array) @include __DIR__ . '/config.php' : [];
-        if (is_file(__DIR__ . '/site-key.php') && $said('CANTIC_SITE_KEY') === '') {
-            $settings += (array) @include __DIR__ . '/site-key.php';
+        // Composer makes the plugin's folder anew with each install. What a website says to it there stands in a file of the website's own.
+        $file = defined('CANTIC_MAZE_CONFIG') ? CANTIC_MAZE_CONFIG : __DIR__ . '/config.php';
+        [$settings, $wrong] = \Cantic\Maze\Settings::of($file, __DIR__ . '/site-key.php', $said, \Cantic\Maze\Files::outsideWordPress(__DIR__, ''));
+        if (\Cantic\Maze\Settings::isOff($settings['key'])) {
+            return;
         }
-        // Somebody may write a word into that file, as into a setting, and a list as one text. It counts there as it does in a setting: "off" means off.
-        foreach (['never', 'sessionCookies', 'scanners', 'tripwires'] as $name) {
-            if (array_key_exists($name, $settings) && !is_array($settings[$name])) {
-                $settings[$name] = $listed((string) $settings[$name]);
-            }
-        }
-        $setIn = isset($settings['hunt']) ? "'hunt' in config.php" : 'CANTIC_HUNT';
-        $hunt = $settings['hunt'] ?? $said('CANTIC_HUNT');
-        $hunt = is_bool($hunt) ? ($hunt ? 'on' : 'off') : (is_scalar($hunt) ? strtolower(trim((string) $hunt)) : gettype($hunt));
-        $servers = $settings['proxies'] ?? $said('CANTIC_TRUST_PROXY');
-        $words = array_fill_keys(['off', 'false', '0', 'no'], false) + array_fill_keys(['on', 'true', '1', 'yes', 'lock', 'locks', 'active', 'enable', 'enabled', 'block'], true) + ['watch' => 'watch', '' => null];
-        $settings = [
-            // Whoever says anything else had something in mind that this does not know: nobody is shut out on a guess, and the log says so.
-            'hunt' => array_key_exists($hunt, $words) ? $words[$hunt] : 'watch', 'proxies' => (int) ($servers === 'true' ? 1 : $servers),
-        ] + $settings + [
-            'key' => $said('CANTIC_SITE_KEY'), 'endpoint' => $said('CANTIC_ENDPOINT'), 'never' => $listed($said('CANTIC_NEVER')), 'sessionCookies' => $listed($said('CANTIC_SESSION_COOKIES')), 'scanners' => $listed($said('CANTIC_SCANNERS')), 'tripwires' => $listed($said('CANTIC_TRIPWIRES')),
-            'log' => $said('CANTIC_LOG') === '1', 'folder' => $said('CANTIC_FOLDER'),
-        ];
         $request = \Cantic\Maze\Request::now();
         // The installer leaves only the website's number in its code, or a word that nobody is signed up. The key comes by itself once the website is live.
-        $number = \Cantic\Maze\Handover::isNumber((string) $settings['key']) ? $settings['key'] : '';
-        if (strncmp((string) $settings['key'], 'cs_', 3) === 0 && $said('CANTIC_SITE_KEY') === '' && \Cantic\Maze\Handover::isAtHome($request)) {
+        $number = \Cantic\Maze\Handover::isNumber($settings['key']) ? $settings['key'] : '';
+        $isInCode = strncmp($settings['key'], 'cs_', 3) === 0 || $settings['key'] === 'alone' || (defined('CANTIC_MAZE_CONFIG') && $settings['key'] === '');
+        if ($isInCode && $said('CANTIC_SITE_KEY') === '' && \Cantic\Maze\Handover::isAtHome($request)) {
             return; // On somebody's own computer it does nothing, unless they set it there.
         }
         // The system's folder for such things may be shut to this website, or be everybody's on this server:
         // then a neighbour could have made ours first. The one beside this file is nobody else's.
-        $connected = strncmp((string) $settings['key'], 'cd_', 3) === 0;
-        $store = null;
-        foreach ($settings['folder'] !== '' ? [$settings['folder']] : \Cantic\Maze\Files::outsideWordPress(__DIR__, (string) $settings['key']) as $folder) {
+        $connected = strncmp($settings['key'], 'cd_', 3) === 0;
+        foreach ($settings['folder'] !== '' ? [$settings['folder']] : \Cantic\Maze\Files::outsideWordPress(__DIR__, $settings['key']) as $folder) {
             $there = new \Cantic\Maze\Files($folder);
             if ($there->ready() && ($folder === $settings['folder'] || $there->isOurs())) {
                 $store = $there;
@@ -80,12 +54,14 @@
             }
         }
         if ($store === null) {
+            $number === '' || \Cantic\Maze\Handover::saysItHasNoFolder($request, $number);
+            // Nor can it remember that it has said so.
+            \Cantic\Maze\Log::mayBeSaid(false) && \Cantic\Maze\Log::along("Cantic Maze does nothing here: PHP can't write into any folder, and it needs one to remember whom it caught. Make one that PHP can write to, and name it in $file: 'folder' => '/path/to/it'");
             return;
         }
-        if (!array_key_exists($hunt, $words) && $store->get('toldHunt') === null) {
-            $store->put('toldHunt', ['at' => time()], 86400);
-            error_log('Cantic Maze only watches, and shuts out nobody: ' . $setIn . ' is set to "' . substr((string) preg_replace('/[^\x20-\x7e]/', '?', $hunt), 0, 40) . '", which it does not know. Set it to on, watch or off.');
-        }
+        $log = new \Cantic\Maze\Log($store);
+        $log->begins();
+        $wrong === '' || $log->once('told-file', "Cantic Maze only watches, and shuts out nobody: $wrong");
         // Over the network without any library: with cURL where there is one.
         $settings['send'] = static function (string $method, string $address, array $headers, ?string $body, int $seconds, bool $wait): ?array {
             $lines = [];
@@ -115,9 +91,9 @@
                 curl_exec($line);
             }
         };
-        $settings['log'] = $settings['log'] ? 'error_log' : null;
+        [$settings['log'], $settings['warn']] = [$settings['log'] ? [$log, 'write'] : null, [$log, 'write']];
         if ($number !== '') {
-            $handover = new \Cantic\Maze\Handover($store, $number, (string) $settings['endpoint'], $settings['send'], $settings['log']);
+            $handover = new \Cantic\Maze\Handover($store, $number, $settings['endpoint'], $settings['send'], $log, $settings['log']);
             $connected = $handover->key() !== '';
             if ($connected) {
                 $settings['key'] = $handover->key();
@@ -135,14 +111,28 @@
                 }, 3650 * 86400);
             }
             $settings['key'] = $own['key'];
+            // There is no private page then that says whom it locked out. What it knows of them is in that one folder. And nobody finds out from outside what stands in front.
+            $settings['because'] = new \Cantic\Maze\Because($store, 'time', [$log, 'write'], "delete the folder $folder", $file, $settings['proxies']);
+            $settings['street'] = $settings['proxies'] > 0 ? null : new \Cantic\Maze\Street($store, 'time', $settings['proxies'] === 0);
         }
         $settings['connected'] = $connected;
-        $settings['kind'] = 'php';
+        // What is to be done about a newer version depends on how it got here, so its owner's page has to know.
+        $settings['kind'] = defined('CANTIC_MAZE_CONFIG') ? 'php composer' : 'php';
         $staff = new \Cantic\Maze\Staff($settings['key']);
         $maze = new \Cantic\Maze\Maze($store, $settings + $staff->settings());
         $staff->know($maze, $request);
         (new \Cantic\Maze\Site($maze, $request))->begin();
     } catch (\Throwable $error) {
-        // Whatever goes wrong here, the website must keep working.
+        // Whatever goes wrong here, the website must keep working. Its owner should hear of it all the same, and the log should not fill with that.
+        $line = 'Cantic Maze does nothing for now, and your website goes on without it: ' . substr($error->getMessage(), 0, 200) . ' (' . basename($error->getFile()) . ', line ' . $error->getLine() . ')';
+        try {
+            if ($store === null) {
+                throw $error;
+            }
+            (new \Cantic\Maze\Log($store))->once('told-wrong', $line);
+        } catch (\Throwable $again) {
+            // It cannot remember then that it has said so.
+            mt_rand(1, 1000) === 1 && function_exists('error_log') && error_log($line);
+        }
     }
 })();

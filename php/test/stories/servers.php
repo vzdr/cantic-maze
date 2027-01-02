@@ -48,6 +48,31 @@ check('counted as it is, the one who tried it is, and nobody else', $sorted($aft
 check('with one server in front it is the same from the first request on', $sorted($after(1, [], $alone)), $theProgram);
 check('and where the web server writes the visitor down once more', $sorted($after(1, [], $twice)), $theProgram);
 
+// ---- the day on which one more server is put in front
+
+$site = $shop(null, ['proxies' => 1]);
+for ($number = 0; $number < 30; $number++) {
+    $behind($site, ["198.51.$number.7"], '/pricing', $chrome);
+}
+$partner = ['user-agent' => 'python-requests/2.32', 'host' => 'shop.example.com', 'cookie' => 'session=ana'];
+$behind($site, $toItself($hunter), $tricks[0], $python);
+$shown = [$behind($site, $toItself($ana), '/api/products', $partner)];
+foreach ([143, 142, 141, 140, 139] as $version) {
+    $shown[] = $behind($site, $toItself("198.51.100.$version"), '/pricing', ['user-agent' => "Mozilla/5.0 (Macintosh) Chrome/$version"] + $chrome);
+}
+$shown[] = $behind($site, $toItself($ana), '/api/products', $partner);
+check('whoever is locked out with somebody behind it is let go once five browsers have come by it', $shown, ['plugin', 'shop', 'shop', 'shop', 'shop', 'shop', 'shop']);
+check('and what is written down of that says nobody\'s name', [array_map('count', $site->store->get('servers')['by']), preg_match('/192|Mozilla|Chrome/', (string) json_encode($site->store->get('servers')))], [['n' . substr(hash('sha256', 'servers 192.0.2.10'), 0, 4) => 5], 0]);
+$site = $shop(null, ['proxies' => 1]);
+for ($number = 0; $number < 30; $number++) {
+    $behind($site, ["198.51.$number.7"], '/pricing', $chrome);
+}
+for ($number = 0; $number < 40; $number++) {
+    $behind($site, ["1.1.$number.1", $hunter], '/pricing', $chrome);
+}
+$behind($site, ['1.1.1.1', $hunter], $tricks[0], $python);
+check('one browser that makes up another address for each try is still one', $behind($site, ['8.8.8.8', $hunter], '/api/products', $python), 'plugin');
+
 // ---- somebody who writes more into their own request
 
 $isHeld = static function (int $peopleBefore, array $wrote) use ($shop, $behind, $python, $chrome, $tricks, $hunter): bool {
@@ -79,7 +104,15 @@ $site = $shop(null, ['proxies' => 1]);
 for ($number = 0; $number < 200; $number++) {
     $behind($site, ["198.51.$number.7", "192.0.$number.10"], '/pricing', $chrome);
 }
-check('behind a network with many servers of its own, a hundred of them', array_map('count', $site->store->get('servers')), ['more' => 100]);
+check('behind a network with many servers of its own, a hundred of them', array_map('count', array_diff_key($site->store->get('servers'), ['by' => true])), ['more' => 100]);
+foreach ([60, 200, 1000] as $addresses) {
+    $site = $shop(null, ['proxies' => 1]);
+    for ($visit = 0; $visit < 4000; $visit++) {
+        $address = ($visit * 7) % $addresses;
+        $behind($site, ['198.18.' . $visit % 250 . '.' . (1 + intdiv($visit, 250)), '151.101.' . $address % 250 . '.' . (1 + intdiv($address, 250))], '/pricing', ['user-agent' => 'Mozilla/5.0 (Macintosh) Chrome/' . (100 + $visit % 41)] + $chrome);
+    }
+    check("and five browsers for fifty of $addresses, and nothing else with four thousand visits", [$site->store->writes <= 100 + 50 * 5 + 10, count($site->store->get('servers')['by'])], [true, 50]);
+}
 $site = $shop(null, ['proxies' => 0]);
 $behind($site, [$ana], '/pricing', $chrome);
 check('where nothing was counted nothing of it is written down', $site->store->get('servers'), null);

@@ -46,7 +46,7 @@ class CanticMaze extends Module
     {
         $this->name = 'canticmaze';
         $this->tab = 'administration';
-        $this->version = '0.16.0';
+        $this->version = '0.17.0';
         $this->author = 'Cantic';
         $this->need_instance = 0;
         $this->bootstrap = true;

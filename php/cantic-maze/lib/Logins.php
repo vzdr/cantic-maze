@@ -52,6 +52,8 @@ final class Logins
     private const OR_SO = [
         'user', 'login', 'log', 'account', 'accountname', 'accountnumber', 'accountid', 'identifier', 'identity', 'principal', 'handle', 'member', 'memberid', 'customerid', 'customernumber', 'userid', 'uid', 'uname', 'phone',
         'phonenumber', 'mobile', 'telefono', 'name',
+        // The number of an identity card, or of somebody who studies or pays taxes.
+        'dni', 'nif', 'nie', 'rut', 'rfc', 'curp', 'cpf', 'cedula', 'matricula', 'codicefiscale', 'documentnumber', 'numerodocumento', 'numdocumento', 'nrodocumento',
     ];
 
     /** @var Store */
@@ -287,12 +289,14 @@ final class Logins
     }
 
     /**
-     * Who somebody says they are who signs in: all that they typed but the password, and without what an app says anew each time. "" where no name is among it. More than the name counts,
-     * because a company's own may stand beside it that all of its people type.
+     * Who somebody says they are who signs in: all that they typed but the password, and without what an app says anew each time. "" where there is nothing of the kind. More than the name counts,
+     * because a company's own may stand beside it that all of its people type. Where none of it goes by a word for a name that is known here it begins with a question mark: then it may be a name by
+     * another word, in any language there is, or something of the page's that stands beside the password.
      */
     public static function signsInAs(string $type, string $sent, ?array $form = null): string
     {
-        if (self::nameTyped($type, $sent, $form) === '') {
+        $isNamed = self::nameTyped($type, $sent, $form) !== '';
+        if (!$isNamed && !self::typesAPassword($type, $sent, $form)) {
             return '';
         }
         ['secret' => $secret, 'everyTime' => $everyTime, 'everyTimeIn' => $everyTimeIn] = Rules::current()->sent;
@@ -303,7 +307,7 @@ final class Logins
                 $said[] = "$field=$value";
             }
         }
-        return implode("\n", $said);
+        return ($isNamed || $said === [] ? '' : '?') . implode("\n", $said);
     }
 
     // ---- what is known of it

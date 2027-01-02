@@ -1,80 +1,14 @@
 // One Worker in front of several websites, and what its owner does later: one website more, another way to write an address, one that was taken off, an update.
 
 import * as fs from "node:fs";
-import * as os from "node:os";
-import * as path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { main, type Surroundings } from "../src/cli.js";
-import { DEFAULT_ENDPOINT, VERSION } from "../src/core.js";
+import { DEFAULT_ENDPOINT } from "../src/core.js";
 import { keysOfMany } from "../src/keys.js";
-
-let folders: string[] = [];
-afterEach(() => {
-    folders.forEach((folder) => fs.rmSync(folder, { recursive: true, force: true }));
-    folders = [];
-});
+import { worker } from "./worker.js";
 
 const [ANA, BEN, UAT] = ["www.ana.example", "shop.ben.example", "uat.ben.example"];
-
-/** A folder with a Worker in it, and a service that gives a new key and a new page to every website that is signed up, as ours does. */
-function worker(sendsOn: Record<string, string> = {}, more: Record<string, string> = {}) {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "worker-"));
-    folders.push(dir, `${dir}-home`);
-    const files: Record<string, string> = { "package.json": JSON.stringify({ name: "shop", scripts: { dev: "wrangler dev" }, devDependencies: { wrangler: "4" } }, null, 2), "wrangler.jsonc": "{}", ...more };
-    Object.entries(files).forEach(([name, content]) => fs.writeFileSync(path.join(dir, name), content));
-    const [lines, opened] = [[] as string[], [] as string[]];
-    /** Keys that the service does not know any more: the website was taken off it on its page, or had no plugin for three days. */
-    const gone = new Set<string>();
-    /** Every website that the service signed up, with its key, and every key that anybody asked with, and where. */
-    const [signedUp, asked] = [[] as { site: string; key: string; at: string }[], [] as { at: string; key: string }[]];
-    const around: Surroundings = {
-        cwd: dir,
-        home: path.join(`${dir}-home`, "cantic-maze"),
-        out: (line) => void lines.push(line),
-        browse: (address) => void opened.push(address),
-        isWatched: false,
-        node: "24.1.0",
-        wait: async () => undefined,
-        stay: async () => undefined,
-        ask: async () => null,
-        git: () => null,
-        tool: () => null,
-        run: () => true,
-        fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
-            const url = new URL(String(input));
-            if (url.host === "registry.npmjs.org") {
-                return Response.json({ version: VERSION });
-            }
-            if (!url.pathname.startsWith("/v1/")) {
-                return Object.defineProperty(new Response("a page"), "url", { value: `https://${sendsOn[url.host] ?? url.host}/` });
-            }
-            const endpoint = url.origin;
-            if (url.pathname === "/v1/sites") {
-                const { site } = JSON.parse(String(init?.body)) as { site: string };
-                const { origin } = new URL(/^https?:/.test(site) ? site : `https://${site}`);
-                const key = `cd_${signedUp.length + 1}`;
-                signedUp.push({ site: origin, key, at: endpoint });
-                return Response.json({ site: origin, siteKey: key, ownerUrl: `${endpoint}/s/co_${signedUp.length}`, endpoint, package: "@cantic/maze" });
-            }
-            const key = new Headers(init?.headers).get("authorization")?.replace("Bearer ", "") ?? "";
-            asked.push({ at: endpoint, key });
-            if (gone.has(key) || signedUp.find((one) => one.key === key)?.at !== endpoint) {
-                return Response.json({ error: "unknown site key" }, { status: 401 });
-            }
-            return Response.json({ connected: false, finding: "Not yet.", building: false, entrances: 0, mode: "active", site: signedUp.find((one) => one.key === key)?.site });
-        }) as typeof fetch,
-    };
-    const run = async (...args: string[]) => {
-        lines.length = 0;
-        const code = await main(args, around);
-        return { code, said: lines.join("\n") };
-    };
-    /** The keys as they are to be pasted. */
-    const pasted = (said: string) => /when it asks:\n {7}(\S+)/.exec(said)?.[1] ?? "";
-    return { dir, run, signedUp, asked, opened, pasted, gone, keptFile: path.join(around.home, "websites.json") };
-}
 
 describe("a Worker that gets one more website", () => {
     it("a website that is signed up already in this folder keeps its key and its page when a second one is added", async () => {
@@ -172,7 +106,7 @@ describe("what its owner did elsewhere", () => {
         kept.forEach((one) => delete one.endpoint);
         fs.writeFileSync(keptFile, JSON.stringify(kept));
         const { said } = await run(ANA, BEN);
-        expect(signedUp.filter(({ site }) => site === `https://${ANA}`), said).toEqual([{ site: `https://${ANA}`, key: "cd_1", at: own }]);
+        expect(signedUp.filter(({ site }) => site === `https://${ANA}`), said).toMatchObject([{ site: `https://${ANA}`, key: "cd_1", at: own }]);
         expect(fs.readFileSync(keptFile, "utf8")).toContain("cd_1");
     });
 });

@@ -229,6 +229,7 @@ const REQUEST_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"
 export function mazeNode(options: NodeMazeOptions = {}) {
     let plugin: Maze | null = null;
     const [street, counted] = [createStreet(), createCount()];
+    const saysNothingIsInFront = () => isInTheStreet(options.trustProxy ?? process.env.CANTIC_TRUST_PROXY);
     /** What it was made for: with a key, until there is one, or by itself for good. */
     let madeFor = "";
     const sayWithoutKey = withoutKey(options.warn);
@@ -298,7 +299,7 @@ export function mazeNode(options: NodeMazeOptions = {}) {
                     siteKey: isAlone ? keys.meanwhile : siteKey,
                     isAlone,
                     isByItself,
-                    inFront: isInTheStreet(options.trustProxy ?? process.env.CANTIC_TRUST_PROXY) ? 0 : proxiesInFront(options.trustProxy ?? process.env.CANTIC_TRUST_PROXY) || undefined,
+                    inFront: saysNothingIsInFront() ? 0 : proxiesInFront(options.trustProxy ?? process.env.CANTIC_TRUST_PROXY) || undefined,
                     memory: isAlone ? undefined : memoryOn(shelf, siteKey),
                     ...settingsIn((name) => process.env[name], options),
                 });
@@ -355,11 +356,9 @@ export function mazeNode(options: NodeMazeOptions = {}) {
                     ? isByItself
                         ? counted(proxies, headers)
                         : visitorBehind(reachedFrom(headers.get("x-forwarded-for"), proxies), headers)
-                    : !isByItself
-                      ? visitorConnected(connected, headers)
-                      : isInTheStreet(options.trustProxy ?? process.env.CANTIC_TRUST_PROXY)
-                        ? visitorBehind(connected, headers)
-                        : street(connected, headers);
+                    : isByItself
+                      ? street(connected, headers, saysNothingIsInFront())
+                      : visitorConnected(connected, headers);
 
             const website: Website & Pick<MazeContext, "own"> =
                 self === null

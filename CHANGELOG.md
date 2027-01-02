@@ -1,5 +1,48 @@
 # Changes
 
+## 0.17.0
+
+This one is for people with many websites, and for PHP sites that use Composer. If yours runs well, there's no hurry.
+
+**New**
+
+- **One link for all your websites.** Your private page can now hold all of them. Say once where messages go, and every website you add later has that from the start. You get one message a week about all of them, and not one for each. Websites you have already can go on the list too, and their own links stay as they are. [How it works](docs/many-websites.md)
+- **Many at once, from a script.** Give the command your list's link with `--list`, and each new website goes on it. Nobody has to answer a question.
+- **New websites can start by only watching.** Switch that on once for your list. A website that joins then locks out nobody until you say so.
+- **PHP with Composer: one line.** Run `composer require cantic/maze` in Laravel, Symfony, Drupal or any other project with Composer, and deploy. It works by itself, without an account. If you want to watch attackers on a private page, one more line connects your site. [How it works](docs/php.md#with-composer)
+- **PHP without our server: your log says who was locked out, and why.** Until now only WordPress showed you that. [What you see](docs/alone.md#what-you-see)
+- **`npx cantic-maze` works too.** It's the same command as `npx @cantic/maze@latest`, for everyone who leaves out the first half.
+
+**Fixed**
+
+- **One attacker with thousands of addresses.** It filled your private page with a row for every address, and your own system got a message for each. Now it's one row and one message, as soon as it asks for pages that only the maze can have told it of. Who is locked out hasn't changed. This is on our side, so every connected website has it already, whatever version it runs. [What your own system hears](docs/your-own-system.md)
+- **Attack tools under the names they really use.** `ffuf` calls itself "Fuzz Faster U Fool", and ARTEX also goes by `artex-enrich`. The plugin only knew their short names, so it had to wait until they did something. Now they're locked out at their first request, and so are RedAmon, BugTraceAI and numasec. A phone app that happens to share such a name, like Hydra, isn't. Connected websites learn this by themselves within two days.
+- **PHP without our server: who is who.** If nothing stands in front of your web server, a visitor could write into a request that they came through another one. Then the plugin couldn't tell who they were. It still refused each of their tricks, but it locked nobody out. Now it notices by itself that your visitors come directly. This is about PHP sites outside WordPress that run without our server.
+- **PHP: a mistake in your settings file.** A comma too many in `config.php` took your pages down, and a missing one switched the plugin off without a word. Now your pages go on, the plugin only watches, and your log says what's wrong and where. The same goes for a setting or a word that it doesn't know.
+- **PHP: an empty line in your settings file.** Whatever stood before or after the list in it ended up on your pages. Not any more.
+- **PHP: `CANTIC_SITE_KEY=alone` with a key in `config.php`.** The plugin went on contacting our server. Now that word goes before whatever is in your files.
+- **PHP on a full disk.** The plugin put about three warnings into PHP's log with every page. Not any more.
+- **PHP that can't write into any folder.** The plugin has to remember who it locked out. Without a folder for that it did nothing, and nobody heard of it. Now your private page and your log say so. And it finds one more folder by itself: the one for uploads.
+- **Node without our server: a hint that kept coming back.** The log asked you to say what stands in front of your site, also when you had said it already. And one visitor alone could set it off.
+- **A folder that you use again.** Say you set up a website, emptied its folder, and put another website there. The command went on with the key of the first one, and didn't say so. Now it says which website it goes on with, and how to name another.
+- **A file instead of an address.** `npx @cantic/maze@latest server.js` set up a website called server.js. Now the command stops and says what it needs.
+- **An empty key.** In a script, `--key "$KEY"` with nothing in `KEY` set up a new website. Now the command stops and says so.
+- **`--dry-run` that asked us something.** It says that nothing is sent anywhere. But if your folder had a key and you named a website, the command asked our server which website that key is for. Now it asks nobody.
+- **A message about several visitors.** It said that all of them were hunting for a way in. One of them could be a customer who was locked out by mistake. Now it says that they were caught, and whom to look at. This is on our side as well.
+- **A shared replay that could name your website.** You can share what an attacker did without saying which website it was. But some of the made-up files are called after your website, and the replay said which one was taken. Now it only says that a file was taken. This is on our side, so there's nothing to update.
+- **A whole office, while your login is broken.** If your site told 25 people in one office within ten minutes that their password is wrong, all of them were locked out for an hour, and the right password didn't help. Now they're all back in within about two minutes once your login works again. It only happened where the plugin sees little more of a site than its login.
+- **Cloudflare: logged out beside someone who followed many dead links.** Cloudflare runs your site's Worker in many copies. Say one person in an office followed dozens of dead links. Then colleagues with exactly the same browser could look logged out at other copies, for up to an hour. Now they stay logged in.
+- **Cloudflare: a second website behind your Worker.** Say you gave the command only the address of the second one. Then the line you got didn't have the first one's key in it, and once you pasted it, nothing watched over the first one. Now the line has both, also if the first one's key came from its private page.
+- **Cloudflare: `yoursite.com` and `www.yoursite.com`, with several keys in one line.** The Worker did nothing for `yoursite.com` if the line said `www.yoursite.com`. Only its log told you. Now both are the same website. To leave one of the two alone, write `yoursite.com=off` in the line.
+- **Cloudflare: take one website out of the line.** Run `npx @cantic/maze@latest remove www.yoursite.com` in the Worker's folder, and you get the line without it. Until now `remove` took out the whole plugin there, whichever website you named.
+- **Cloudflare: `wrangler` installed somewhere else.** Many have it for their whole computer, or at the top of their repository, and not among the packages of the Worker's folder. Then the command said that nothing there starts a server. Now the Worker's own settings are enough, such as `wrangler.toml`.
+- **Cloudflare: taking the plugin out.** `remove` in a Worker's folder told you to deploy your website, and nothing of what to do at Cloudflare. Now it says to delete the route first, and then the Worker.
+- **Cloudflare: a Worker in another folder.** Say you moved the folder, or got it anew from your repository. Then the command signed its websites up again, with new keys, and their private pages from before went quiet. Now they keep their keys and their pages. Name one of them in the new folder, and the others come along.
+- **A large upload, where the plugin runs in front.** This is about containers and Linux servers. Some sites answer an upload at once, and go on reading it after that. In rare cases the end of it never got to your site. Now it does, unless that answer says `Connection: close`.
+- **A new load balancer or CDN, if you run without our server.** Everybody who came through it looked like one visitor, for up to a day or until you changed the number. So one attacker could have had other people locked out. Now the plugin notices once five different browsers have come that way, and your log says what to set.
+- **A website with a new address.** If you changed a website's address on its private page and ran the command again, it was signed up a second time. Not any more.
+- **A website that our service doesn't have any more.** The command went on with its old key, and nobody heard of attackers there. Now it says so, and the same line signs the website up again.
+
 ## 0.16.0
 
 This one is about getting the plugin into a site. That was too much work, and now there's a short way for each kind of site. If yours has the plugin already and runs well, there's no hurry.

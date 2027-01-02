@@ -63,7 +63,7 @@ npx @cantic/maze@latest yourwebsite.com
 | Your site | What the command does |
 |---|---|
 | Next.js, Express or another Node server | It adds the package and a few lines |
-| Laravel, Symfony or other PHP in Git | [It adds a folder and one line](docs/php.md#if-you-deploy-from-git) |
+| Laravel, Symfony or other PHP in Git | [It adds a folder and one line](docs/php.md#if-you-deploy-from-git). Or run `composer require cantic/maze` [instead](docs/php.md#with-composer) |
 | Python, Ruby, Java, Go, .NET or anything else | It adds two lines to your Dockerfile. [More](docs/any-language.md) |
 | On Vercel, Netlify or AWS Lambda | The same, plus one setting. The installer shows you which |
 
@@ -130,6 +130,7 @@ No. Fred Cohen gave attackers false answers on real systems [more than twenty ye
 - [Watch first, then lock](docs/watch-first.md)
 - [Python, Ruby, Java, Go, .NET and other languages](docs/any-language.md)
 - [In front of any website, with Cloudflare](docs/cloudflare.md)
+- [Many websites, and one private link for all of them](docs/many-websites.md)
 - [WordPress, shops and other websites in PHP](docs/php.md)
 - [Other Node servers, and sites with their own middleware](docs/node.md)
 - [Without our server](docs/alone.md)

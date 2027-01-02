@@ -4,7 +4,7 @@ Tags: security, honeypot, firewall, login, bots
 Requires at least: 5.8
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.16.0
+Stable tag: 0.17.0
 License: Apache-2.0
 License URI: https://www.apache.org/licenses/LICENSE-2.0
 
@@ -153,6 +153,12 @@ If code of yours already spots bots, it can say so with the filter `cantic_maze_
 Yes, in the settings.
 
 == Changelog ==
+
+= 0.17.0 =
+* **A whole office, while your login fails.** If WordPress told 25 people in one office within ten minutes that their password is wrong, all of them were locked out for an hour, and the right password didn't help. Now they're all back in within about two minutes once their passwords work again.
+* **All your websites on one private page,** if you have the maze switched on for more than one. Say once where messages go, and get one message a week about all of them.
+* **One more server in front of your website,** such as a CDN. If you had told the plugin how many there are, and don't use the maze, everybody could look like one visitor to it. Now it notices that.
+* For websites in PHP that are not WordPress: Composer puts the plugin in with one line now. Without the maze, the website's own log says who was locked out, and why. A mistake in the settings file no longer switches the plugin off.
 
 = 0.16.0 =
 * **Forged logins.** Some plugins let people log in with a token that says who they are. If an attacker changes a word in theirs, or takes off its signature, that never reaches WordPress any more.

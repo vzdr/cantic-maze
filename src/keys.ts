@@ -158,6 +158,12 @@ export function keysOfMany(set: string): Map<string, string> | null {
     );
 }
 
+/**
+ * The name that a website has in such a line, by the one that somebody comes to. With and without "www." it is the same website, unless the line has both: an owner who wants one of the two left alone writes
+ * "off" behind that. undefined where it is not in the line.
+ */
+export const nameIn = (keys: Map<string, string>, host: string): string | undefined => [host, host.startsWith("www.") ? host.slice(4) : `www.${host}`].find((name) => keys.has(name));
+
 /** What stands for a website in its own files: its number, or the word that the plugin guards by itself, with its owner's text behind it. */
 const ITS_WORD = /\bcs_(?:[0-9a-f]{32}\b|alone(?::[^"'\s]*|\b))/;
 /** The word in a text, without what its owner put behind it, and "" where there is none. */

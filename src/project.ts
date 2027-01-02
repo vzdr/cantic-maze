@@ -8,7 +8,7 @@ import { DEFAULT_ENDPOINT } from "./core.js";
 import { binOf, exists, findUp, foldersUp, isIgnored, looksLikeNext, type PackageFile, packageFolder, packageOf, read, websitesIn } from "./folders.js";
 import { isWordPress, LINE_BY_HAND, phpBelow, phpIn, PLACE_BY_HAND } from "./php.js";
 import { FIRST, filesStarted, HOSTS_GO_BY, NEEDS_THE_PACKAGE, pluginFirst, TOOLS } from "./scripts.js";
-import { appIn, forAWorker, isAsNow, isFrontFile, isOurNextFile, lines, matchersFor, namedByTheirs, PACKAGE, settingOf, siteFile, sizeIn, START_LINE, whyNotInFront } from "./wiring.js";
+import { appIn, INTO_A_WORKER, isAsNow, isFrontFile, isOurNextFile, lines, matchersFor, namedByTheirs, PACKAGE, settingOf, siteFile, sizeIn, START_LINE, whyNotInFront } from "./wiring.js";
 
 /** A file's address in the website's folder as code writes it, on any computer. */
 export const inCode = (file: string): string => file.split(path.sep).join("/");
@@ -514,10 +514,35 @@ function isPutOut(dir: string, name: string): boolean {
 const PUTS_ELSEWHERE = /^@(?:sveltejs\/adapter-|astrojs\/|react-router\/)(vercel|netlify|cloudflare)$|^@(vercel|netlify)\/.*react-router$/;
 const PUTS_ON_NODE = /^(?:@sveltejs\/adapter-node|@astrojs\/node|@react-router\/(?:serve|express))$/;
 
+/** A website's own code without what only tries it out, as far as it says something (codeOf). */
+const codeIn = (dir: string): string[] => codeFiles(dir).filter((file) => !ONLY_TRIES.test(file)).map((file) => codeOf(read(path.join(dir, file)) ?? ""));
+
+// ---- A Worker at Cloudflare.
+
+const WORKERS_SETTINGS = ["wrangler.jsonc", "wrangler.json", "wrangler.toml"];
+/** Where such settings name its code. Those of a website of plain files name none, and the plugin has no place in code of another language. */
+const WORKERS_CODE = /(?:^|[{,])[ \t]*"?main"?[ \t]*[:=][ \t]*["'][^"'\n]*\.[cm]?[jt]sx?["']/m;
+/** What makes a website for Cloudflare as well, and puts its Worker together by itself, and what runs in Node. */
+const MAKES_ITS_OWN = ["@sveltejs/kit", "nuxt", "astro", "koa", "fastify", "@nestjs/core", "@hono/node-server"];
+
+/**
+ * Whether there is a Worker in a folder. The tool that makes one says so. Many do not have that among the packages of this folder, but on their computer or at the top of their repository. Then the Worker's
+ * settings say it, where nothing else in the folder starts a server: beside a website in Node they are those of something else.
+ */
+export function holdsWorker(dir: string, deps?: Record<string, string>): boolean {
+    const { dependencies = {}, devDependencies = {} } = deps === undefined ? (packageOf(dir) ?? {}) : { dependencies: deps };
+    const has = (name: string) => name in dependencies || name in devDependencies;
+    if (MAKES_ITS_OWN.some(has)) {
+        return false;
+    }
+    const namesCode = () => !exists(path.join(dir, "Cargo.toml")) && WORKERS_SETTINGS.some((file) => WORKERS_CODE.test(read(path.join(dir, file)) ?? ""));
+    return has("wrangler") || (namesCode() && !codeIn(dir).some((one) => LISTENS.test(one)));
+}
+
 /** Stops where nothing runs that the plugin could stand in: a website of plain files, an app, a library, or a website in another language. */
 function throwIfNoServer(dir: string, deps: Record<string, string>, scripts: Record<string, string>) {
-    const code = codeFiles(dir).filter((file) => !ONLY_TRIES.test(file)).map((file) => codeOf(read(path.join(dir, file)) ?? ""));
-    const isServed = Object.keys(deps).some((name) => SERVES.test(name) && !isPutOut(dir, name)) || Object.entries(scripts).some(([name, script]) => /^(?:start|serve|server|prod)/.test(name) && RUNS_A_SERVER.test(script));
+    const code = codeIn(dir);
+    const isServed = holdsWorker(dir, deps) || Object.keys(deps).some((name) => SERVES.test(name) && !isPutOut(dir, name)) || Object.entries(scripts).some(([name, script]) => /^(?:start|serve|server|prod)/.test(name) && RUNS_A_SERVER.test(script));
     if (PACKAGE in deps) {
         return;
     }
@@ -689,6 +714,9 @@ export function detect(dir: string, isStaying = true): Project {
     if (packageDir === null) {
         throwIfPhp(dir);
         throwIfAbove(dir, true);
+        if (isStaying && holdsWorker(dir, {})) {
+            throw new Error(`This is a Cloudflare Worker without a package.json. The plugin is a package, so it needs one. Run this here, and then the same line again:\n  npm init -y\nNothing was changed.`);
+        }
         const short = `There is no website in ${dir} that is known here.`;
         throw new NoWayIn(
             short,
@@ -734,9 +762,8 @@ export function detect(dir: string, isStaying = true): Project {
         // Fastify's own command does, and so does what loads dotenv.
         readsEnvFile: "dotenv" in deps || "fastify-cli" in deps || scripts.includes("--env-file"),
     };
-    const worker = forAWorker(deps);
-    if (worker !== null) {
-        return { ...project, reason: "this is not a kind of website the installer sets up by itself yet", byHand: worker };
+    if (holdsWorker(dir, deps)) {
+        return { ...project, reason: "this is not a kind of website the installer sets up by itself yet", byHand: INTO_A_WORKER };
     }
     // Whoever put it in by hand is told so, and not how to do it once more.
     const [wired] = loadingOurs(dir, "node", ["mazeNode"]);

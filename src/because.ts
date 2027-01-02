@@ -31,6 +31,7 @@ const BECAUSE: Record<Sign, string> = {
     refused: "kept asking for what it is refused",
     rejected: "kept sending what HERE rejects",
     "sign-in": "tried one wrong password after another",
+    "many-names": "tried a wrong password for one name after another. If those were your own people, the first right password lets all of them back in",
     census: "went through the records one after another",
     disguise: "claimed to come from inside HERE's own network",
     mask: "pretended to be one of HERE's own pages",

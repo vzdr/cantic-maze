@@ -15,7 +15,7 @@ With Docker, in front of any app:
 
 ```yaml
 maze:
-  image: ghcr.io/vzdr/cantic-maze:0.16.0
+  image: ghcr.io/vzdr/cantic-maze:0.17.0
   command: cs_alone web:8000
   ports:
     - "80:8080"
@@ -50,11 +50,13 @@ Without our server nobody finds out from outside how visitors reach your site. S
 proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 ```
 
+**Do you put another one in front later?** Change the number that day. Until then, everybody who comes through it looks like one visitor. If you forget, the plugin notices once five different browsers have come that way within a day. From then on it locks out nobody who comes through it, and your log says what to set.
+
+On PHP most sites can skip this. The web server that runs PHP tells it who comes, so nginx or Apache doesn't count there. Only set it if something else stands in front of that.
+
 As long as it can't tell your visitors apart, it refuses attacks but locks out nobody. Your log says so.
 
 On Next.js something has to be in front. Next.js itself doesn't tell the plugin who comes.
-
-On PHP most sites can skip this. The web server that runs PHP tells it who comes, so nginx or Apache doesn't count there. Only set it if something else stands in front of that. PHP has no line in the log about it yet.
 
 ## What you see
 
@@ -74,7 +76,7 @@ To look first and lock out nobody, set `CANTIC_HUNT=watch`. Then it says who it 
 |---|---|---|
 | The lock | Yes | The same |
 | Where a caught attacker ends up | In a made-up company | They only see what a stranger sees |
-| How you find out | A private page, and a message if you want | Your own log ([not in PHP](#wordpress-and-php)) |
+| How you find out | A private page, and a message if you want | Your own log |
 | After a restart | It remembers who was locked out, and what it learned | It starts again |
 | New rules | Within minutes | With each new version of the package |
 | Several copies of your site | All of them know at once | Each only knows whom it caught itself |
@@ -93,9 +95,9 @@ To go back to our server, take that setting out again and run `npx @cantic/maze@
 
 ## WordPress and PHP
 
-The plugin you [download](https://maze.cantic.ai/cantic-maze.zip) works this way from the start. It contacts us about your site only if you press the button for the maze, or give it a key. If your PHP site is in Git, `npx @cantic/maze@latest alone` puts it in for you.
+The plugin you [download](https://maze.cantic.ai/cantic-maze.zip) works this way from the start. It contacts us about your site only if you press the button for the maze, or give it a key. With Composer it's `composer require cantic/maze`. If your PHP site is in Git without Composer, `npx @cantic/maze@latest alone` puts it in for you.
 
-WordPress lists who was locked out under Settings, Cantic Maze. Other PHP sites don't show that yet without our server. So if you want to see it, connect yours.
+WordPress lists who was locked out under Settings, Cantic Maze. Other PHP sites write it into PHP's error log. To let everybody go there, delete the folder that the log names. Can't find it? Then PHP has a `/tmp` of its own. Restart PHP, and it's empty.
 
 One thing is left on WordPress. The copy you get from us asks twice a day whether there's a new version. It says which version it has, and not which site asks.
 

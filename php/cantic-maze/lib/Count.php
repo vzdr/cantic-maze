@@ -19,11 +19,13 @@ final class Count
     private $store;
     /** @var callable(): int */
     private $now;
+    /** @var Carriers */
+    private $carriers;
 
     /** @param callable(): int $now */
     public function __construct(Store $store, callable $now)
     {
-        [$this->store, $this->now] = [$store, $now];
+        [$this->store, $this->now, $this->carriers] = [$store, $now, new Carriers($store, $now, 'servers')];
     }
 
     /** Whose request it is: the address, and whether it is vouched for. */
@@ -33,22 +35,39 @@ final class Count
         $hops = Visitors::hops($headers['x-forwarded-for'] ?? '');
         $reached = $hops[count($hops) - $servers] ?? '';
         // By Cloudflare's own word it is the visitor's, however many there are. And where the web server has taken away what there was to count, it is whoever it says.
-        if ($who[0] !== $reached || !Visitors::isPublic($reached)) {
+        if ($who[0] !== $reached || $reached === '') {
             return $who;
         }
-        $network = Visitors::network($reached);
+        [$network, $mark] = [Visitors::network($reached), self::markOf($reached)];
+        if (!Visitors::isPublic($reached)) {
+            // One more server, in the owner's own network. Nobody is known behind that one.
+            Signs::isBrowsers($headers) && $this->carriers->brings($mark, $headers);
+            return [$who[0], $who[1] && !$this->carriers->isManys($mark)];
+        }
         // Caddy writes down the last of them alone, unless it is told of the others. But whoever hands a request on may say so in Via.
         $isByMore = count($hops) > $servers || count(explode(',', $headers['via'] ?? '')) > $servers;
         // A web server that is told of those before it writes the visitor's own address down once more.
         $isThere = in_array($network, array_map([Visitors::class, 'network'], array_slice($hops, 0, -$servers)), true);
         if (Signs::isBrowsers($headers) || Signs::carriesSignIn($headers)) {
-            $this->comes($isByMore && !$isThere ? 'more' : 'counted', 'n' . substr(hash('sha256', "servers $network"), 0, 4));
+            $this->comes($isByMore && !$isThere ? 'more' : 'counted', $mark);
         }
         if (!$isByMore) {
             return $who;
         }
+        if (Signs::isBrowsers($headers) && !$isThere) {
+            $this->carriers->brings($mark, $headers);
+        }
+        if ($this->carriers->isManys($mark)) {
+            return [$who[0], false];
+        }
         [$more, $others] = $this->seen(self::DAY);
         return ($isThere && $more === 0) || ($others >= self::ENOUGH && $others >= $more) ? $who : [$who[0], false];
+    }
+
+    /** Whether an address turned out to be one more server on the way. */
+    public function isManys(string $address): bool
+    {
+        return $this->carriers->isManys(self::markOf($address));
     }
 
     /** @return int[] from how many networks people came by more servers than were counted within a day, and from how many others as it was counted within so many seconds */
@@ -80,5 +99,11 @@ final class Count
         return array_filter($kept[$how] ?? [], static function (int $at) use ($since): bool {
             return $at > $since;
         });
+    }
+
+    /** What a network goes by here. The letter keeps PHP from taking one of digits alone for a number. */
+    private static function markOf(string $address): string
+    {
+        return 'n' . substr(hash('sha256', 'servers ' . Visitors::network($address)), 0, 4);
     }
 }

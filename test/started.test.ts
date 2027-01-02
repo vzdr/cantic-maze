@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { isStarted } from "../src/cli.js";
 import { VERSION } from "../src/core.js";
 import { asWritten, ignores, inBytes } from "../src/folders.js";
+import { buildInto } from "./built.js";
 import { pack, SITE_KEY } from "./helpers.js";
 
 let top = "";
@@ -25,13 +26,8 @@ beforeAll(() => {
     shop = path.join(top, "my shop é");
     const own = path.join(shop, "node_modules/@cantic/maze");
     // By import and by require, as in the package.
-    for (const [folder, module] of [["dist", ts.ModuleKind.ESNext], ["dist/cjs", ts.ModuleKind.CommonJS]] as const) {
-        fs.mkdirSync(path.join(own, folder), { recursive: true });
-        for (const name of fs.readdirSync(SRC)) {
-            const { outputText } = ts.transpileModule(fs.readFileSync(path.join(SRC, name), "utf8"), { compilerOptions: { module, target: ts.ScriptTarget.ES2022 } });
-            fs.writeFileSync(path.join(own, folder, name.replace(/\.ts$/, ".js")), outputText);
-        }
-    }
+    buildInto(path.join(own, "dist"));
+    buildInto(path.join(own, "dist/cjs"), ts.ModuleKind.CommonJS);
     fs.writeFileSync(path.join(own, "dist/cjs/package.json"), JSON.stringify({ type: "commonjs" }));
     fs.writeFileSync(path.join(own, "package.json"), JSON.stringify({ type: "module", version: VERSION, exports: (JSON.parse(fs.readFileSync(path.join(SRC, "../package.json"), "utf8")) as { exports: unknown }).exports }));
     // As npm links it: it is run by another name than its own.
