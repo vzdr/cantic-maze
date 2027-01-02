@@ -592,16 +592,14 @@ export const lines = (code: string): string => code.split("\n").map((line) => (l
 /** The plugin around a Worker that is the website itself. */
 export const AROUND_THE_APP = `import { withMaze } from "${PACKAGE}/cloudflare";\n\nexport default withMaze({ origin: (request, env, ctx) => app.fetch(request, env, ctx) });`;
 
-/** What puts the plugin into a Worker of Cloudflare's. Null for a website that is none. */
-export const forAWorker = (deps: Record<string, string>): string | null =>
-    !("wrangler" in deps) || ["@sveltejs/kit", "nuxt", "astro", "koa", "fastify", "@nestjs/core", "@hono/node-server"].some((name) => name in deps)
-        ? null
-        : `Where your Worker is the website itself, put the plugin around its answers, in place of export default app:\n${lines(AROUND_THE_APP)}\n` +
-          `     One that only stands in front of your website is this line alone:\n${lines(`export { default } from "${PACKAGE}/cloudflare";`)}\n` +
-          `     Give that one all of your website (yourwebsite.com/*). Whoever is caught could still use what it never sees.\n` +
-          `     Put compatibility_flags = ["nodejs_compat"] into its wrangler.toml as well: only then can it read a form that was compressed with Brotli.\n` +
-          `     On Cloudflare's free plan a Worker answers 100,000 requests a day, and after that your visitors get an error. Set the route to "Fail open" in Cloudflare's dashboard, and add it there, not in wrangler.toml: each deployment from there sets it back. Or take the paid plan.\n` +
-          `     More: https://github.com/vzdr/cantic-maze/blob/main/docs/cloudflare.md`;
+/** What puts the plugin into a Worker of Cloudflare's. */
+export const INTO_A_WORKER =
+    `Where your Worker is the website itself, put the plugin around its answers, in place of export default app:\n${lines(AROUND_THE_APP)}\n` +
+    `     One that only stands in front of your website is this line alone:\n${lines(`export { default } from "${PACKAGE}/cloudflare";`)}\n` +
+    `     Give that one all of your website (yourwebsite.com/*). Whoever is caught could still use what it never sees.\n` +
+    `     Put compatibility_flags = ["nodejs_compat"] into its wrangler.toml as well: only then can it read a form that was compressed with Brotli.\n` +
+    `     On Cloudflare's free plan a Worker answers 100,000 requests a day, and after that your visitors get an error. Set the route to "Fail open" in Cloudflare's dashboard, and add it there, not in wrangler.toml: each deployment from there sets it back. Or take the paid plan.\n` +
+    `     More: https://github.com/vzdr/cantic-maze/blob/main/docs/cloudflare.md`;
 
 // ---- An Express server.
 

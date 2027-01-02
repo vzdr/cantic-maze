@@ -16,8 +16,8 @@ interface Store
     /** What is kept under a name, or null when there is nothing, or nothing any more. */
     public function get(string $name): ?array;
 
-    /** Keeps something for so many seconds. */
-    public function put(string $name, array $value, int $seconds): void;
+    /** Keeps something for so many seconds, and says whether it could. */
+    public function put(string $name, array $value, int $seconds): bool;
 
     /** Changes what is kept under a name, with nobody in between. change is given it, or an empty list, and gives what is to be kept. */
     public function change(string $name, callable $change, int $seconds): array;
@@ -63,15 +63,25 @@ final class Files implements Store
     }
 
     /**
-     * Where every other website may keep it, the best first: the system's folder for such things, and the plugin's own. One copy of the plugin may
-     * stand in front of several websites, with a key each: what one of them chose is nothing to the others.
+     * Where every other website may keep it, the best first: the system's folder for such things, the one that PHP has for what is uploaded, where a host shuts the first, and the
+     * plugin's own. Where there is one of ours already it goes before those that would have to be made: an older version, or the same one on another day, kept there what it knows. One copy of the
+     * plugin may stand in front of several websites, with a key each: what one of them chose is nothing to the others. Some hosts put each deployment into a folder of its own,
+     * releases/20270101120000. That is the same website as before, and whoever was locked out then still is.
      *
      * @return string[]
      */
     public static function outsideWordPress(string $plugin, string $key): array
     {
-        $name = 'cantic-maze-' . substr(hash('sha256', $plugin . (preg_match('/^c[ds]_/', $key) === 1 ? "\n$key" : '')), 0, 24);
-        return [sys_get_temp_dir() . "/$name", "$plugin/$name"];
+        $lies = (string) preg_replace('~(/releases)/\d[\w.-]*(?=/)~', '$1', $plugin);
+        $name = 'cantic-maze-' . substr(hash('sha256', $lies . (preg_match('/^c[ds]_/', $key) === 1 ? "\n$key" : '')), 0, 24);
+        // Some hosts take that function away.
+        $all = array_map(static function (string $folder) use ($name): string {
+            return "$folder/$name";
+        }, array_unique(array_filter([function_exists('sys_get_temp_dir') ? sys_get_temp_dir() : '/tmp', (string) ini_get('upload_tmp_dir'), $plugin])));
+        $there = array_filter($all, static function (string $folder): bool {
+            return @is_dir($folder);
+        });
+        return array_values(array_merge($there, array_diff($all, $there)));
     }
 
     /** Makes the folder, for this website alone. It returns whether something can be kept there. A host may forbid even looking: then it says so in no other way. */
@@ -141,20 +151,23 @@ final class Files implements Store
         return $this->read[$name];
     }
 
-    public function put(string $name, array $value, int $seconds): void
+    public function put(string $name, array $value, int $seconds): bool
     {
         $this->read[$name] = $value;
         // A new file takes the old one's place in one step: nobody ever reads half of one.
         $file = $this->file($name);
         $new = $file . '.' . bin2hex(random_bytes(4)) . '.tmp';
-        if (@file_put_contents($new, $this->wording($value, $seconds)) !== false) {
+        $isKept = @file_put_contents($new, $this->wording($value, $seconds)) !== false;
+        if ($isKept) {
             function_exists('chmod') && @chmod($new, 0600);
             self::hand($new);
-            @rename($new, $file) || @unlink($new);
+            $isKept = @rename($new, $file);
         }
+        $isKept || @unlink($new);
         if (random_int(1, 200) === 1) {
             $this->tidy(self::AT_ONCE);
         }
+        return $isKept;
     }
 
     /** Waits until nobody else has a file open to change it, and says whether it came to that. Where files cannot be locked at all, nobody is waited for. */
@@ -183,7 +196,8 @@ final class Files implements Store
             if ($turn) {
                 ftruncate($open, 0);
                 rewind($open);
-                fwrite($open, $this->wording($value, $seconds));
+                // On a full disk PHP would say so with every page.
+                @fwrite($open, $this->wording($value, $seconds));
                 fflush($open);
                 self::hand($file);
             }

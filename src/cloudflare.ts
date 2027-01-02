@@ -7,7 +7,7 @@
 //   export default withMaze({ origin: (request, env, ctx) => site.fetch(request, env, ctx) });
 
 import { createMaze, DEFAULT_ENDPOINT, type Maze, type MazeContext, type MazeOptions, type Follow, KEPT_BACK_MS, settingsIn } from "./core.js";
-import { aloneWith, createKeys, isOff, keyOfItsOwn, keysOfMany, keysSetIn, type Memory, numberOf, SAY_SO_IN_COPIES } from "./keys.js";
+import { aloneWith, createKeys, isKey, isOff, keyOfItsOwn, keysOfMany, keysSetIn, type Memory, nameIn, numberOf, SAY_SO_IN_COPIES } from "./keys.js";
 import { leadsTo } from "./hunt.js";
 import { INNER_HEADER, ownAddress, robotsIn, sentAnswer, strangersHeaders, tellsOfRobots } from "./inner.js";
 import { lookedAt } from "./leaks.js";
@@ -206,7 +206,7 @@ const SAID_OF = 20;
 
 export function withMaze(options: WorkerMazeOptions = {}) {
     const [itself, leftAlone] = [inFrontOf(options), inFrontOf({ ...options, siteKey: "off" })];
-    /** One for each website, where their keys are set together. What it knows of a visitor to one it does not know at another. */
+    /** One for each website, by its key, where the keys of several are set together. What it knows of a visitor to one it does not know at another. */
     const each = new Map<string, ReturnType<typeof inFrontOf>>();
     const said = new Set<string>();
     let [read, keys]: [string, Map<string, string> | null] = ["", null];
@@ -222,15 +222,20 @@ export function withMaze(options: WorkerMazeOptions = {}) {
             return itself;
         }
         const { hostname } = new URL(request.url);
-        const siteKey = keys.get(hostname.toLowerCase());
-        if (siteKey === undefined && !said.has(hostname) && said.size < SAID_OF) {
-            said.add(hostname);
-            sayer(options.warn)(`Cantic Maze does nothing for ${hostname}: CANTIC_SITE_KEY has keys for ${[...keys.keys()].join(", ")}, and none for this one.`);
+        const name = nameIn(keys, hostname.toLowerCase());
+        if (name === undefined) {
+            if (!said.has(hostname) && said.size < SAID_OF) {
+                said.add(hostname);
+                sayer(options.warn)(`Cantic Maze does nothing for ${hostname}: CANTIC_SITE_KEY has keys for ${[...keys.keys()].join(", ")}, and none for this one.`);
+            }
+            return leftAlone;
         }
-        if (siteKey !== undefined && !each.has(hostname)) {
-            each.set(hostname, inFrontOf({ ...options, siteKey }));
-        }
-        return each.get(hostname) ?? leftAlone;
+        const siteKey = keys.get(name) ?? "";
+        // A website may have several names, each with the same key. A word such as "off" or "alone" may stand behind several websites.
+        const its = isKey(siteKey) ? siteKey : name;
+        const inFrontOfIt = each.get(its) ?? inFrontOf({ ...options, siteKey });
+        each.set(its, inFrontOfIt);
+        return inFrontOfIt;
     }
 
     return {

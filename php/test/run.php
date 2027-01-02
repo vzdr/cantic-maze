@@ -20,7 +20,7 @@ set_error_handler(static function ($level, $said, $file, $line) {
     return false;
 });
 $root = dirname(__DIR__) . '/cantic-maze';
-foreach (['Rules', 'Signs', 'Reading', 'Sent', 'Visitors', 'Whose', 'Leaks', 'Held', 'Store', 'Scales', 'View', 'Inert', 'Beside', 'Given', 'Logins', 'Hands', 'Tokens', 'House', 'Marks', 'Signed', 'Count', 'Maze', 'Input', 'Later', 'Look', 'Outgoing', 'Site'] as $part) {
+foreach (['Rules', 'Signs', 'Reading', 'Sent', 'Visitors', 'Whose', 'Leaks', 'Held', 'Store', 'Scales', 'View', 'Inert', 'Beside', 'Given', 'Logins', 'Hands', 'Tokens', 'House', 'Marks', 'Signed', 'Carriers', 'Count', 'Maze', 'Input', 'Later', 'Look', 'Outgoing', 'Site', 'Because', 'Street', 'Settings', 'Log'] as $part) {
     require "$root/lib/$part.php";
 }
 
@@ -243,7 +243,7 @@ foreach ($small['addresses'] as [$address, [$public, $cloudflare, $network]]) {
     }
 }
 foreach ($small['connected'] as [$connected, $headers, $should]) {
-    check("connected from $connected " . json_encode($headers), Visitors::told($connected, array_filter($headers), 0), $should);
+    check("connected from $connected " . json_encode($headers), Visitors::told($connected, $headers, 0), $should);
 }
 foreach ($small['front'] as [$asked, $connected, $headers, $should]) {
     check("front $asked from $connected " . json_encode($headers), Visitors::frontSeen($asked, $connected, $headers, 0), $should);
@@ -430,6 +430,10 @@ foreach ($small['tokensIn'] as [$headers, $should]) {
 foreach ($small['handedOut'] as [$lines, $signsIn, $should]) {
     check('handed out by ' . json_encode([$lines, $signsIn]), $asOne($itself->setBy($lines, $signsIn)), $should);
 }
+foreach ($small['because'] as [$sign, $path, $should]) {
+    check("what is said of $sign", Because::did($sign, $path), $should);
+}
+check('of every sign that there is', count($small['because']) > 28, true);
 foreach ($small['saidBack'] as [$type, $text, $should]) {
     check("said back as $type: $text", $asOne($itself->saidBy($type, $text)), $should);
 }
@@ -454,6 +458,8 @@ final class Memory implements Store
     public $writes = 0;
     /** What the website says with everything is about no visitor (House.php): how often that is written is counted apart (stories/house.php). */
     public $ofTheWebsite = 0;
+    /** Nothing can be written any more, as on a full disk. */
+    public $isFull = false;
     private $now;
 
     public function __construct(callable $now)
@@ -467,10 +473,14 @@ final class Memory implements Store
         return $entry !== null && $entry[0] > ($this->now)() ? $entry[1] : null;
     }
 
-    public function put(string $name, array $value, int $seconds): void
+    public function put(string $name, array $value, int $seconds): bool
     {
+        if ($this->isFull) {
+            return false;
+        }
         strncmp($name, 'house-', 6) === 0 ? $this->ofTheWebsite++ : $this->writes++;
         $this->kept[$name] = [($this->now)() + $seconds, $value];
+        return true;
     }
 
     public function change(string $name, callable $change, int $seconds): array
@@ -495,6 +505,23 @@ final class Memory implements Store
     }
 }
 
+foreach ($small['street'] as $nth => [$isOpen, $comes]) {
+    $at = 1810000000;
+    $clock = static function () use (&$at): int {
+        return $at;
+    };
+    $street = new Street(new Memory($clock), $clock, $isOpen);
+    $whose = [];
+    foreach ($comes as [$later, $connected, $headers]) {
+        $at += $later;
+        $who = $street->whose($connected, $headers);
+        // Node says of one request that it came by such a server, and PHP of the address. Only what was handed on came by one, and all that comes from the owner's own network.
+        $isByOne = Visitors::isHandedOn($headers) || !Visitors::isPublic($connected);
+        $whose[] = array_merge($who, [!$who[1] && $isByOne && $street->isManys($who[0])]);
+    }
+    check("whose requests they are by how people come, day $nth", $whose, array_column($comes, 3));
+}
+
 $clock = 0;
 $now = static function () use (&$clock) {
     return $clock;
@@ -506,7 +533,8 @@ foreach ($small['counted'] as $nth => [$servers, $comes]) {
     foreach ($comes as [$later, $connected, $headers]) {
         $clock += $later;
         // Where the web server has taken away what there was to count, PHP goes by who connected. Node never does: it is the web server there.
-        $whose[] = isset($headers['x-forwarded-for']) ? $count->whose($servers, $connected, $headers) : null;
+        $who = isset($headers['x-forwarded-for']) ? $count->whose($servers, $connected, $headers) : null;
+        $whose[] = $who === null ? null : array_merge($who, [!$who[1] && $count->isManys($who[0])]);
     }
     $should = array_map(static function (array $come): ?array {
         return isset($come[2]['x-forwarded-for']) ? $come[3] : null;
@@ -585,11 +613,13 @@ $service = static function (string $method, string $address, array $headers, ?st
     return ['status' => 200, 'body' => json_encode($said['observe'] ? ['pass' => true] : ['pass' => false, 'status' => $said['held'] && $said['method'] !== 'GET' ? 403 : 200, 'headers' => [['content-type', 'text/plain']], 'bodyBase64' => 'eA=='])];
 };
 $agree = 0;
+// Each of them is a text of its own, and opened when it is played: all of them at once take PHP 7.4 most of a gigabyte.
 ['texts' => $texts, 'days' => $days] = json_decode((string) file_get_contents(__DIR__ . '/vectors-days.json'), true);
-foreach ($days as $day => ['began' => $clock, 'doors' => $doors, 'front' => $front, 'ttl' => $ttl, 'held' => $elsewhere, 'light' => $light, 'leftOut' => $leftOut, 'steps' => $steps]) {
+foreach ($days as $day => $written) {
     if (!$isPlayed($day)) {
         continue;
     }
+    ['began' => $clock, 'doors' => $doors, 'front' => $front, 'ttl' => $ttl, 'held' => $elsewhere, 'light' => $light, 'leftOut' => $leftOut, 'steps' => $steps] = json_decode($written, true);
     $store = new Memory($now);
     $options = ['key' => $vectors['siteKey'], 'connected' => true, 'send' => $service, 'freshRules' => false, 'sessionCookies' => $leftOut, 'warn' => 'strlen'];
     (new Maze($store, $options, $now))->refresh();

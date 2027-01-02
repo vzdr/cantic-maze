@@ -38,6 +38,8 @@ final class Scales
      * tries one after the other.
      */
     private const RUN_OUT_AT_ONCE = 500;
+    /** So many different passwords people try for their own name, one with another, who are told that each of them is wrong. */
+    private const TRIES_FOR_ONE_NAME = 3;
     /** So many more things that are not there than things that it is given no front end asks for (isGivenMost). And what it was given is halved once it is so much: what counts is lately. */
     private const MORE_MISSED = 2;
     private const MOST_GIVEN = 1000;
@@ -416,14 +418,23 @@ final class Scales
     }
 
     /**
+     * Whether the wrong sign-ins were for many names, with a few passwords for each. A website that knows nobody for a while says so to a whole office, and every one of them types their own. Whoever tries
+     * one password for each name that there is looks just like it, so it is a sign all the same. But it is one that a right sign-in makes up for.
+     */
+    private static function isOfMany(array $tally): bool
+    {
+        return count($tally['ranOut']) < self::RUN_OUT_AT_ONCE && count($tally['triedFor']) * self::TRIES_FOR_ONE_NAME >= count($tally['signIns']) + count($tally['unknown']);
+    }
+
+    /**
      * What a tally comes to: a sign, or null. isHarvest is whether what was given now is one record more than anybody has of their own. because is given what the
      * sign goes by, where that may turn out to be ordinary later: what somebody was told, how much of it is enough, and whether it says something that others are given it.
-     * ones is whose this is, where it is one visitor's own: whether a program's, and whether an app's or a browser's.
+     * isPeoples is whether it is of browsers, and ones is whose this is, where it is one visitor's own: whether a program's, and whether an app's or a browser's.
      *
      * @param array{0: string[], 1: int, 2: bool}|null $because
      * @param array{isProgram: bool, isAnApps: bool}|null $ones
      */
-    private static function verdict(array $tally, array $usual, bool $suspect, bool $hasKey, bool $isHarvest, ?array $ones, ?array &$because = null): ?string
+    private static function verdict(array $tally, array $usual, bool $suspect, bool $hasKey, bool $isHarvest, bool $isPeoples, ?array $ones, ?array &$because = null): ?string
     {
         $because = null;
         $enough = static function (string $of) use ($usual, $suspect): int {
@@ -451,7 +462,7 @@ final class Scales
             return $turnedAway >= $usual['timesServed'] * $served;
         };
         if ((count($tally['signIns']) + count($tally['unknown']) >= $enough('signIns') || count($tally['ranOut']) >= self::RUN_OUT_AT_ONCE) && $tally['signedIn'] === [] && $served <= 1) {
-            return 'sign-in';
+            return $isPeoples && self::isOfMany($tally) ? 'many-names' : 'sign-in';
         }
         // Whatever else somebody is given, they guess all the same. Only a front end on a server of the website's own passes on what its visitors type, and one that guesses may be among
         // them: that is a program that is given data here, and never a page.
@@ -459,7 +470,7 @@ final class Scales
             $passwords = array_map('count', $tally['triedFor']);
             // So many for one name are nobody's who knows theirs. That another sign-in was right says nothing: whoever guesses may have a name of their own here.
             foreach ($passwords as $name => $count) {
-                if ((string) $name !== '' && $count >= $enough('signIns')) {
+                if (preg_match('/^[^?]/', (string) $name) === 1 && $count >= $enough('signIns')) {
                     return 'sign-in';
                 }
             }
@@ -669,14 +680,15 @@ final class Scales
         $isHarvest = isset($asked['mostGiven']) && $status >= 200 && $status < 300 && count($tally['handed'][$shape] ?? []) >= $asked['mostGiven'];
         $ones = ($asked['isOnes'] ?? false) ? ['isProgram' => $whose === 'enough', 'isAnApps' => $asked['isAnApps']] : null;
         unset($this->grounds[$visitor]);
-        if (self::verdict($tally, $usual, $asked['suspect'], $asked['hasKey'], $isHarvest, $ones) === null) {
+        $isPeoples = $whose === 'people';
+        if (self::verdict($tally, $usual, $asked['suspect'], $asked['hasKey'], $isHarvest, $isPeoples, $ones) === null) {
             return null;
         }
         // It adds up. Once more, without every address that has since turned out to be how the website treats everybody.
         foreach (['missing' => 'missing', 'missingPages' => 'missing', 'refused' => 'refused'] as $kind => $as) {
             $tally[$kind] = $this->stillOdd($tally[$kind], $whose, $as, $at);
         }
-        $sign = self::verdict($tally, $usual, $asked['suspect'], $asked['hasKey'], $isHarvest, $ones, $because);
+        $sign = self::verdict($tally, $usual, $asked['suspect'], $asked['hasKey'], $isHarvest, $isPeoples, $ones, $because);
         if ($because !== null) {
             [$told, $least, $mayBeThere] = $because;
             $this->grounds[$visitor] = ['of' => array_combine(array_map(static function (string $what) use ($whose): string {

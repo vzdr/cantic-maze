@@ -20,14 +20,13 @@ import { fileURLToPath } from "node:url";
 
 import { type Changes, changesIn, difference } from "./changes.js";
 import { codeOf, inStyle, sameCode } from "./code.js";
-import { putsBack, putsItBack, withAgain, writesFirstPage } from "./composer.js";
+import { byComposer, COMPOSERS_NAME, putsBack, putsItBack, withAgain, writesFirstPage } from "./composer.js";
 import { DEFAULT_ENDPOINT, VERSION } from "./core.js";
 import { IMAGE, isIn, takenOut } from "./dockerfile.js";
 import { asWritten, exists, findUp, type Git, inBytes, inRepository, packageOf, read, websitesIn } from "./folders.js";
-import { forget, inShort, isKeptDamaged, keep, type Kept, kept, keptFile, manyHere, markOf, numberOf, serviceFor, serviceOf, whyShut } from "./kept.js";
 import { alsoAt, isInAnotherLanguage, isRunElsewhere, type Other, otherIn, stepsFor } from "./other.js";
 import { asItWas, withNumber, withoutNumber } from "./manifest.js";
-import { codeFiles, detect, fileOfTool, hasTunnels, hostsNaming, inCode, installedVersion, isTooOldForParts, keepsParts, layoutsOf, HoldsWebsites, NEXT_CONFIGS, NoWayIn, type Project, RUN, RunsOnPhp, styleHere, toolsIn, uploadsIn, websitesBelow } from "./project.js";
+import { codeFiles, detect, fileOfTool, hasTunnels, holdsWorker, hostsNaming, inCode, installedVersion, isTooOldForParts, keepsParts, layoutsOf, HoldsWebsites, NEXT_CONFIGS, NoWayIn, type Project, RUN, RunsOnPhp, styleHere, toolsIn, uploadsIn, websitesBelow } from "./project.js";
 import {
     copiesAt,
     everyPlace,
@@ -51,6 +50,7 @@ import {
     pluginsIn,
     putFolder,
     saidOfMissing,
+    saysNotFound,
     setUpAbove,
     SHUT,
     siteKeyFile,
@@ -60,17 +60,19 @@ import {
     withoutTheirs,
 } from "./php.js";
 import { FIRST, NEEDS_THE_PACKAGE, pluginAnew, pluginFirst, pluginGone, scriptsOf } from "./scripts.js";
-import { ALONE, aloneWith, isKey, isNumber, isOff, keysInLines, keysOfMany, MOST_AT_ONE_WORKER, withWord, wordIn } from "./keys.js";
+import { forget, inShort, isBehindWorker, isKeptDamaged, isNotedFor, keep, type Kept, kept, keptFile, manyHere, markOf, numberOf, renew, serviceFor, serviceOf, serviceWith, whyShut } from "./kept.js";
+import { ALONE, aloneWith, isKey, isNumber, isOff, keysInLines, keysOfMany, MOST_AT_ONE_WORKER, nameIn, withWord, wordIn } from "./keys.js";
 import { type Machine, textOn } from "./machine.js";
 import { answers } from "./look.js";
 import { placeSaid } from "./place.js";
+import { agrees, cannotBePut, gather, inTens, linesNaming, listNamed, MOST_AT_ONCE, named as inWords, notOn, noun, onIt, type Onto, openList, openNamed, type Place, placeForNew, putOn, throwIfNotMeant, throwIfThere, upToDate, WAITS_MS, withNumberOn } from "./lists.js";
+import { addressBy, call, enroll, listPage, Refused, withKey } from "./service.js";
 import { COMMAND, fileFor, findOn, type Found, isInFront, isInItself, isWordPressAt, leaveNothing, lookFirst, movedSince, portFor, PROGRAM, putInFront, settingsOn, type Standing, standAside, standingOn, takeOut, unitFor, whyGone, whyNotHere } from "./server.js";
 import { unquoted } from "./small.js";
 import { isNot, type Moved, type Not } from "./webserver.js";
 import {
     AROUND_THE_APP,
     besides,
-    forAWorker,
     frontFor,
     isFrontFile,
     isOurNextFile,
@@ -165,6 +167,10 @@ export interface Options {
     isAlone: boolean;
     /** Whether it is about the server that this runs on, and not about a folder (server.ts). */
     isServer: boolean;
+    /** The private link of the list that the website is to be on, as it was typed. */
+    list: string;
+    /** That list, once it was looked at (lists.ts). */
+    onto?: Onto;
 }
 
 interface Enrollment {
@@ -173,6 +179,9 @@ interface Enrollment {
     ownerUrl: string;
     endpoint: string;
     package: string;
+    /** The page of the list that it was signed up onto, and whether it only watches for now, because new ones begin like that there. */
+    groupUrl?: string;
+    onlyWatches?: boolean;
     /** Whether there is somebody at the service who writes to whoever wants help. */
     help?: boolean;
 }
@@ -206,14 +215,11 @@ interface Check {
     unguarded?: string[];
 }
 
-/** So many websites are signed up by one line at the most. The service has a limit of its own as well. */
-const MOST_AT_ONCE = 50;
-
 /** What may be a website's address: a name with a dot in it, or this very machine. A word alone was meant for something else. */
 const AN_ADDRESS = /^(?:https?:\/\/)?(?:localhost|\[[0-9a-f:.]+\]|[^\s/:?#.]+(?:\.[^\s/:?#.]+)+\.?)(?::\d{1,5})?(?:[/?#]\S*)?$/i;
 
 export function parse(argv: string[]): Options {
-    const options: Options = { command: "init", site: "", others: [], key: "", endpoint: "", dir: "", package: "", install: true, wait: false, dryRun: false, inFront: false, dockerfile: "", isAlone: false, isServer: false };
+    const options: Options = { command: "init", site: "", others: [], key: "", endpoint: "", dir: "", package: "", install: true, wait: false, dryRun: false, inFront: false, dockerfile: "", isAlone: false, isServer: false, list: "" };
     const rest: string[] = [];
     for (let index = 0; index < argv.length; index++) {
         const arg = argv[index];
@@ -224,8 +230,16 @@ export function parse(argv: string[]): Options {
             }
             return next;
         };
+        /** Whoever gives a key or a list wants that website, or that list. Where there is nothing in it, a variable was not set as a rule, and the website would be signed up anew, or be on no list. */
+        const some = () => {
+            const next = value();
+            if (next.trim() === "") {
+                throw new Error(`${arg} needs a value, and this one is empty`);
+            }
+            return next;
+        };
         if (arg === "--key") {
-            options.key = value();
+            options.key = some();
         } else if (arg === "--endpoint") {
             options.endpoint = value();
         } else if (arg === "--dir") {
@@ -242,6 +256,8 @@ export function parse(argv: string[]): Options {
             options.inFront = true;
         } else if (arg === "--dockerfile") {
             [options.dockerfile, options.inFront] = [value(), true];
+        } else if (arg === "--list") {
+            options.list = some();
         } else if (arg === "--help" || arg === "-h") {
             options.command = "help";
         } else if (arg === "--version" || arg === "-v") {
@@ -266,7 +282,19 @@ export function parse(argv: string[]): Options {
             throw new Error("With alone nobody is signed up, so it takes no key and no service.");
         }
     }
+    if (options.list !== "" && (options.isAlone || options.isServer || !["init", "update", "open"].includes(options.command))) {
+        throw new Error(
+            options.isAlone
+                ? "With alone nobody is signed up, so it takes no list."
+                : options.isServer
+                  ? `On a server others could read the list's private link while this runs. Add the website on the list's page, and take the line for your server from there.`
+                  : `--list goes with setting a website up, with update, or with open.`,
+        );
+    }
     options.site = rest[0] ?? "";
+    if (options.list !== "" && options.command === "open" && options.site !== "") {
+        throw new Error("With --list the page for all your websites is opened, so it takes no address.");
+    }
     const most = options.command === "demo" || (options.isAlone && !options.isServer) ? 0 : options.command === "init" && options.key === "" ? MOST_AT_ONCE : 1;
     if (rest.length > most) {
         throw new Error(most === MOST_AT_ONCE ? `that is more than ${MOST_AT_ONCE} websites at once` : `unexpected "${rest[most]}"`);
@@ -310,7 +338,8 @@ export const USAGE = `Cantic Maze ${VERSION}
   ${RUN} open
       open your private page, for a website that was signed up on this computer
   ${RUN} remove
-      take it out of this folder again
+      take it out of this folder again; with an address, only that website out of the line
+      for a Cloudflare Worker that stands in front of several
   ${RUN} demo
       see it at work on this computer first: nothing is set up, and nothing is sent anywhere
 
@@ -319,6 +348,8 @@ Options
   --dir <folder>       your website's code folder (default: this folder)
   --key <site key>     use a website that is already signed up; with check, also the one
                        line with the keys of several
+  --list <link>        put it on your list: the one private link that opens all your websites;
+                       with open, open that page and remember the link
   --endpoint <url>     the maze service to use (default: ${DEFAULT_ENDPOINT})
   --package <what>     what to install, when it is not the published package
   --no-install         do not run the package manager
@@ -344,29 +375,6 @@ export function setEnv(content: string, name: string, value: string): string {
         return content.replace(pattern, line);
     }
     return content === "" || content.endsWith("\n") ? `${content}${line}\n` : `${line}\n${content}`;
-}
-
-/** Somebody is waiting for it. Knocking at a website's doors is what takes longest. */
-const ANSWERS_WITHIN_MS = 30_000;
-
-async function call<T>(doFetch: typeof fetch, url: string, init: RequestInit): Promise<T> {
-    let response: Response;
-    try {
-        response = await doFetch(url, { ...init, signal: AbortSignal.timeout(ANSWERS_WITHIN_MS) });
-    } catch (error) {
-        throw new Error(`The maze service at ${new URL(url).origin} ${(error as Error).name === "TimeoutError" ? "does not answer" : "could not be reached"}. Try again in a while.`);
-    }
-    let body: unknown = null;
-    try {
-        body = await response.json();
-    } catch {
-        // The status alone is the answer.
-    }
-    if (!response.ok) {
-        const reason = (body as { error?: string } | null)?.error;
-        throw new Error(reason ?? `The maze service answered with status ${response.status}.`);
-    }
-    return body as T;
 }
 
 /** Whether the public registry says that it does not have this version. Where nobody can say, it is taken to be there. */
@@ -428,6 +436,8 @@ interface Saved {
     endpoint: string;
     /** The website's number, where it stands in its code. With that alone the website is set up as well: its key may be on another computer. */
     number: string;
+    /** The website, where nothing in the folder says which one that is, and this computer only remembers what was set up there. */
+    remembered?: Kept;
 }
 
 function findKey(dir: string, project: Project, around: Surroundings): Saved {
@@ -442,26 +452,37 @@ function findKey(dir: string, project: Project, around: Surroundings): Saved {
         }
     }
     const here = kept(around).find(({ siteKey, folder }) => siteKey !== undefined && (number !== "" ? numberOf(siteKey) === number : folder === dir));
-    return { key: here?.siteKey ?? "", endpoint: "", number };
+    return { key: here?.siteKey ?? "", endpoint: "", number, ...(number === "" && here !== undefined ? { remembered: here } : {}) };
 }
 
+/** So many pages are opened at once at the most: nobody wants thirty windows. */
+const MOST_OPENED = 5;
 /** Opens the private pages of all of them. From then on that browser shows them in one list. */
 function openAll(around: Surroundings, many: Kept[]): number {
+    if (many.length > MOST_OPENED) {
+        around.out(`These are the private pages of ${many.length} websites. Keep the links to yourself:\n${listed(many)}\nTo open one of them: ${RUN} open ${inShort(many[0].site)}`);
+        return 0;
+    }
     around.out(`Opening the private pages of ${many.length} websites. Keep these links to yourself:\n${listed(many)}\nFrom now on "All websites" on each of these pages shows all of them.`);
     many.forEach(({ ownerUrl }) => around.browse(ownerUrl));
     return 0;
 }
-/** Websites and their private pages, one under the other. */
+/** Websites and their private pages, one under the other. Of one that came with its key from its own page this computer has no link. */
 function listed(many: { site: string; ownerUrl: string }[]): string {
     const width = Math.max(...many.map(({ site }) => inShort(site).length));
-    return many.map(({ site, ownerUrl }) => `  ${inShort(site).padEnd(width)}  ${ownerUrl}`).join("\n");
+    return many.map(({ site, ownerUrl }) => `  ${inShort(site).padEnd(width)}  ${ownerUrl || "on the private page that its key came from"}`).join("\n");
 }
 
-function openPage(options: Options, around: Surroundings, key: string): number {
+async function openPage(options: Options, around: Surroundings, key: string): Promise<number> {
     const all = kept(around).filter(({ ownerUrl }) => ownerUrl !== "");
-    const asked = options.site.replace(/^https?:\/\//, "").replace(/\/+$/, "").toLowerCase();
-    const plain = (one: Kept) => one.site.replace(/^https?:\/\//, "");
-    const found = asked !== "" ? all.filter((one) => plain(one) === asked) : key !== "" ? all.filter((one) => one.key === markOf(key)) : all;
+    const asked = inShort(options.site).toLowerCase();
+    const byName = (those: Kept[], as = (name: string) => name) => those.filter(({ site }) => as(inShort(site)) === as(asked));
+    let found = asked !== "" ? byName(all) : key !== "" ? all.filter((one) => one.key === markOf(key)) : all;
+    if (found.length === 0 && asked !== "") {
+        // Its address may have changed at the service since it was kept here, and somebody may still go by the old one.
+        const now = await upToDate(around, all);
+        found = [byName(now), byName(now, withoutWWW)].find((those) => those.length > 0) ?? [];
+    }
     if (found.length === 0) {
         if (isKeptDamaged(around)) {
             around.out(`What this computer has kept of your websites is damaged, and cannot be read: ${keptFile(around)}`);
@@ -471,18 +492,21 @@ function openPage(options: Options, around: Surroundings, key: string): number {
         );
         return 1;
     }
-    if (found.length > 1) {
-        around.out("Which one?");
-        found.forEach((one) => around.out(`  ${RUN} open ${plain(one)}`));
+    if (found.length > 1 && (await openList(around, found))) {
         return 0;
     }
-    around.out(`Opening the private page of ${plain(found[0])}. Keep this link to yourself:\n  ${found[0].ownerUrl}`);
+    if (found.length > 1) {
+        around.out("Which one?");
+        found.forEach(({ site }) => around.out(`  ${RUN} open ${inShort(site)}`));
+        return 0;
+    }
+    around.out(`Opening the private page of ${inShort(found[0].site)}. Keep this link to yourself:\n  ${found[0].ownerUrl}`);
     around.browse(found[0].ownerUrl);
     return 0;
 }
 
 function ask(around: Surroundings, endpoint: string, key: string, isInstalled = false): Promise<Check> {
-    return call<Check>(around.fetch, `${endpoint}/v1/check`, { headers: { Authorization: `Bearer ${key}`, ...(isInstalled ? { "X-Maze-Installed": "1" } : {}) } });
+    return call<Check>(around.fetch, `${endpoint}/v1/check`, withKey(key, isInstalled ? { "X-Maze-Installed": "1" } : {}));
 }
 
 /** Why some addresses never get to the plugin, and what to do about it, as far as the website's folder says. */
@@ -590,7 +614,8 @@ async function checkByKeys(options: Options, around: Surroundings, how: string):
         return check(options, around, endpoint.replace(/\/+$/, ""), line.replace(/[\s,]+$/, ""), how);
     }
     const wanted = options.site === "" ? null : inShort(options.site).toLowerCase();
-    const each = [...keys].filter(([name]) => wanted === null || name === wanted);
+    const its = wanted === null ? undefined : nameIn(keys, wanted);
+    const each = [...keys].filter(([name]) => wanted === null || name === its);
     if (wanted !== null && each.length === 0) {
         around.out(`${wanted} is not in this line. It has keys for ${[...keys.keys()].join(", ")}.`);
         return false;
@@ -676,14 +701,27 @@ async function carryOut(argv: string[], around: Surroundings, end: AtTheEnd): Pr
         around.out(`Stopped: ${shut}`);
         return 1;
     }
+    if (options.list !== "") {
+        try {
+            options = { ...options, onto: await listNamed(options, around) };
+        } catch (error) {
+            around.out(`Stopped: ${(error as Error).message} Nothing was changed.`);
+            return 1;
+        }
+    }
+    if (options.command === "open" && options.onto !== undefined) {
+        openNamed(around, options.onto);
+        return 0;
+    }
     const dir = itsFolder(path.resolve(around.cwd, options.dir || "."), options, around);
     if (options.command === "open") {
         // From anywhere: the folder only says which website is meant.
         let key = options.key;
         const many = options.site === "" && key === "" ? manyHere(around, dir) : [];
         if (many.length > 1) {
-            return openAll(around, many);
+            return (await openList(around, many)) ? 0 : openAll(around, many);
         }
+        key ||= many[0]?.siteKey ?? "";
         try {
             key ||= findKey(dir, detect(dir), around).key;
         } catch {
@@ -704,6 +742,9 @@ async function carryOut(argv: string[], around: Surroundings, end: AtTheEnd): Pr
             const number = () => naming(dir, found).map((name) => wordIn(read(path.join(dir, name)) ?? "")).find((one) => one !== "") ?? "";
             return await (options.command === "check" ? checkByNumber(options, around, dir, number()) : options.command === "remove" ? removeOther(options, around, dir, found) : initOther(options, around, dir, found, end));
         }
+        if (isPhp(found) && options.command !== "check" && composersFolder(dir, found) !== undefined) {
+            return await withComposer(options, around, dir, found, end);
+        }
         if (isPhp(found)) {
             return await (options.command === "check" ? checkPhp(options, around, dir, found) : options.command === "remove" ? removePhp(options, around, dir, found) : initPhp(options, around, dir, found, end));
         }
@@ -715,9 +756,17 @@ async function carryOut(argv: string[], around: Surroundings, end: AtTheEnd): Pr
             }
             project = detect(dir, options.command !== "remove");
         }
-        const many = isWorker(project, dir) ? manyHere(around, dir) : [];
-        if (options.command === "check" && many.length > 1 && options.site === "") {
-            const all = many.map((one) => ({ name: inShort(one.site), endpoint: options.endpoint || serviceOf(one), key: one.siteKey ?? "" }));
+        // Whoever takes the plugin out of a folder names nothing, and asks nobody.
+        const isForIts = isWorker(project, dir) && !options.isAlone && !(options.command === "remove" && options.site === "");
+        const noted: Noted = isForIts ? await notedFor(options, around, dir, project) : { its: [], earlier: [] };
+        const { its, handed } = noted;
+        if (options.command === "check" && (its.length > 1 || (its.length === 1 && options.site !== ""))) {
+            const one = options.site === "" ? undefined : await meantBy(options.site, its, options, around);
+            if (options.site !== "" && one === undefined) {
+                around.out(isNoneOf(options.site, its));
+                return 2;
+            }
+            const all = (one === undefined ? its : [one]).map((each) => ({ name: inShort(each.site), endpoint: options.endpoint || serviceOf(each), key: each.siteKey ?? "" }));
             return (await checkAll(options, around, all, howToGuard(dir, project))) ? 0 : 2;
         }
         if (options.command === "check") {
@@ -734,7 +783,7 @@ async function carryOut(argv: string[], around: Surroundings, end: AtTheEnd): Pr
                 throw new Error("This website is set up, but not on this computer. Whether it is connected stands on its private page, which whoever set it up has the link to.");
             }
             if (key === "") {
-                throw new Error(`No site key was found in this folder. Set the website up first (${RUN} ${EXAMPLE}), or pass --key.`);
+                throw new Error(`${noKeyIn(around, dir, project)} (${RUN} ${EXAMPLE}), or pass --key.`);
             }
             const endpoint = (options.endpoint || saved.endpoint || DEFAULT_ENDPOINT).replace(/\/+$/, "");
             const isFine = await check(options, around, endpoint, key, howToGuard(dir, project));
@@ -745,15 +794,32 @@ async function carryOut(argv: string[], around: Surroundings, end: AtTheEnd): Pr
             return isFine && holes === "" ? 0 : 2;
         }
         if (options.command === "remove") {
-            return remove(options, around, dir, project);
+            return (its.length === 0 ? null : await removeOne(options, around, dir, project, its)) ?? remove(options, around, dir, project);
+        }
+        if (options.key !== "" && handed === undefined && its.length > 0) {
+            // The line goes by the names.
+            throw new Error(`This Worker is there for ${inWords(its, 10)} already, so its line needs the name that goes with this key, and ${options.dryRun ? "with --dry-run nobody is asked for it" : "nobody could be asked for it"}. Name that website as well: ${RUN} ${EXAMPLE} --key <its key>. Nothing was changed.`);
+        }
+        if (handed !== undefined && options.site !== "" && (await meantBy(options.site, [handed], options, around)) === undefined) {
+            // The plugin goes by the names, so the one that was typed would be left open, and nobody would hear of it.
+            const [keys, typed] = [inShort(handed.site), inShort(options.site)];
+            around.out(`This key is for ${keys}, and not for ${typed}. Going on with ${keys}. To have ${typed} behind this Worker as well, run this after it:\n  ${RUN} ${typed}`);
         }
         // Whoever has one Worker in front of several websites means all of them, also where they only name the new one.
-        if (options.others.length > 0 || (many.length > 1 && options.key === "" && !options.isAlone)) {
-            return await initMany(options, around, dir, project, end.helps);
+        const isOneMore = its.length === 1 && handed === undefined && options.site !== "" && (await meantBy(options.site, its, options, around)) === undefined;
+        if (isOneMore && options.command === "update") {
+            around.out(`${isNoneOf(options.site, its)} To have it behind this Worker as well, run this:\n  ${RUN} ${inShort(options.site)}`);
+        }
+        if (options.others.length > 0 || its.length > 1 || (isOneMore && options.command === "init")) {
+            // Whoever hands a key over means the website that it is for.
+            return await initMany(handed === undefined ? options : { ...options, site: handed.site }, around, dir, project, end.helps, noted);
         }
         // One that guards by itself goes on doing so until somebody signs it up.
         const isToGoOn = options.site === "" && options.key === "" && findKey(dir, project, around).number === ALONE;
-        return options.isAlone || isToGoOn ? await initAlone(options, around, dir, project, end) : await init(options, around, dir, project, end.helps);
+        if (isToGoOn && options.onto !== undefined) {
+            throw new Error(onNoList(RUN));
+        }
+        return options.isAlone || isToGoOn ? await initAlone(options, around, dir, project, end) : await init(options, around, dir, project, end.helps, its[0]);
     } catch (error) {
         try {
             const code = error instanceof NoWayIn ? await byPage(options, around, dir, error, end.helps) : null;
@@ -883,11 +949,11 @@ async function ownAddress(typed: string, around: Surroundings): Promise<string> 
 const seenAs = ({ dir, project }: Work): string =>
     `This folder is a website ${{ next: "on Next.js", express: "on Express", unknown: "in Node.js" }[project.kind]}: ${packageOf(dir)?.name ?? path.basename(dir)}`;
 
-/** Which website a key was given out for. It is empty where nobody can say. */
+/** Which website a key was given out for, by the address that it has now. It is empty where nobody can say. */
 async function siteOf(around: Surroundings, endpoint: string, key: string): Promise<string> {
-    const here = kept(around).find((one) => one.key === markOf(key));
+    const here = keptBy(around, key);
     // It may have been set up on another computer.
-    return here?.site ?? (await ask(around, endpoint, key).catch(() => null))?.site ?? "";
+    return here === undefined ? ((await addressBy(around.fetch, endpoint, key).catch(() => "")) ?? "") : (await upToDate(around, [here]))[0].site;
 }
 
 /** Whether what somebody typed is the address that a website goes by. With www it is another one, and so it is with another scheme where one was typed. */
@@ -900,11 +966,29 @@ function isSameSite(typed: string, site: string): boolean {
     }
 }
 
+const withoutWWW = (host: string): string => host.replace(/^www\./, "");
+
+/**
+ * The one of some websites that an address is meant for. Whoever types shop.com means www.shop.com where that is what it sends its visitors on to. And one that was signed up as shop.com may be at
+ * www.shop.com by now, though nobody has told the service yet: then it sends its visitors there.
+ */
+async function meantBy<T extends Pick<Kept, "site">>(typed: string, those: T[], { dryRun }: Options, around: Surroundings): Promise<T | undefined> {
+    const said = those.find(({ site }) => isSameSite(typed, site));
+    if (said !== undefined || those.length === 0 || dryRun) {
+        return said;
+    }
+    const quiet = { around, tell: () => undefined };
+    const at = await whereItIs(typed.trim(), quiet);
+    for (const one of those.filter(({ site }) => withoutWWW(hostOf(site)) === withoutWWW(hostOf(at)))) {
+        if (isSameSite(at, one.site) || isSameSite(at, await whereItIs(one.site, quiet))) {
+            return one;
+        }
+    }
+    return undefined;
+}
+
 /** A Worker at Cloudflare runs in many places at once, and in each only for a while. */
-const isWorker = ({ kind }: Project, dir: string): boolean => {
-    const { dependencies = {}, devDependencies = {} } = packageOf(dir) ?? {};
-    return kind === "unknown" && forAWorker({ ...dependencies, ...devDependencies }) !== null;
-};
+const isWorker = ({ kind }: Project, dir: string): boolean => kind === "unknown" && holdsWorker(dir);
 
 /** Where somebody ends up who asks for an address, or null where nothing answers. Each is asked for once: where nothing comes back, they wait for that no more than once either. */
 function endsUp(around: Surroundings, address: string, patience: number): Promise<URL | null> {
@@ -932,7 +1016,6 @@ function endsUp(around: Surroundings, address: string, patience: number): Promis
  * sends them to that it has to be signed up. Any other address is left as it was given: only its owner knows what is meant.
  */
 async function whereItIs(typed: string, { around, tell }: Pick<Work, "around" | "tell">): Promise<string> {
-    const plain = (host: string) => host.replace(/^www\./, "");
     const isSaid = /^https?:\/\//i.test(typed);
     const asked = isSaid ? typed : `https://${typed}`;
     const usual = await endsUp(around, asked, 8_000);
@@ -940,7 +1023,7 @@ async function whereItIs(typed: string, { around, tell }: Pick<Work, "around" | 
     const bare = usual === null && !isSaid ? await endsUp(around, `http://${typed}`, 5_000) : null;
     const at = usual ?? bare;
     const { host, origin } = at === null ? { host: "", origin: "" } : new URL(asked);
-    if (at === null || plain(at.host) !== plain(host) || at.origin === origin || (at.protocol !== "https:" && bare === null)) {
+    if (at === null || withoutWWW(at.host) !== withoutWWW(host) || at.origin === origin || (at.protocol !== "https:" && bare === null)) {
         return typed;
     }
     if (at.host !== host) {
@@ -950,28 +1033,61 @@ async function whereItIs(typed: string, { around, tell }: Pick<Work, "around" | 
 }
 
 /** Signs a website up. Its private page is kept on this computer before anything else is done: the link is only told once, and whatever stops this from here on, it is not lost. */
-async function signUp(work: Pick<Work, "around" | "dir" | "tell" | "helps"> & Pick<Kept, "isByHand" | "isOneOfMany">, endpoint: string, typed: string): Promise<{ enrolled: Enrollment; key: string; ownerUrl: string; endpoint: string; isKept: boolean }> {
+async function signUp(work: Pick<Work, "around" | "dir" | "tell" | "helps"> & Pick<Kept, "isByHand" | "isOneOfMany"> & { place: Place | undefined; isForWorker?: boolean }, endpoint: string, typed: string): Promise<SignedUp> {
     const { around, dir } = work;
     const site = typed !== "" ? typed : await ownAddress((await around.ask("What is your website's address? ")) ?? "", around);
     if (site.trim() === "") {
-        throw new Error(`Give your website's address: ${RUN} ${EXAMPLE}`);
+        throw new Error(`Give your website's address: ${RUN} ${EXAMPLE}${work.place === undefined ? "" : " --list <link>"}`);
     }
-    const enrolled = await call<Enrollment>(around.fetch, `${endpoint}/v1/sites`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ site: await whereItIs(site.trim(), work) }),
-    });
+    const itsAddress = await whereItIs(site.trim(), work);
+    if (work.isForWorker === true) {
+        await throwIfElsewhere(around, dir, [itsAddress]);
+    }
+    const place = work.place ?? (await placeForNew(around, dir, endpoint, [itsAddress]));
+    const { onto } = place;
+    throwIfThere(onto, [itsAddress], isSameSite);
+    const enrolled = await enroll<Enrollment>(around.fetch, endpoint, itsAddress, onto?.list ?? null);
     const { siteKey: key, ownerUrl } = enrolled;
     const at = (enrolled.endpoint || endpoint).replace(/\/+$/, "");
     if (enrolled.help === true) {
         work.helps.push({ endpoint: at, ownerUrl });
     }
-    const about = { ...(work.isByHand === true ? { isByHand: true } : {}), ...(work.isOneOfMany === true ? { isOneOfMany: true } : {}), ...(at === DEFAULT_ENDPOINT ? {} : { endpoint: at }) };
-    return { enrolled, key, ownerUrl, endpoint: at, isKept: keep(around, { site: enrolled.site, ownerUrl, key: markOf(key), siteKey: key, folder: dir, ...about }) };
+    const isOn = onto !== null && enrolled.groupUrl !== undefined;
+    const list = isOn ? { list: listPage(onto.list) } : place.isUnwanted === true ? { list: "" } : {};
+    const about = { ...(work.isByHand === true ? { isByHand: true } : {}), ...(work.isForWorker === true ? { isForWorker: true } : {}), ...(work.isOneOfMany === true ? { isOneOfMany: true } : {}), ...(at === DEFAULT_ENDPOINT ? {} : { endpoint: at }), ...list };
+    return {
+        enrolled,
+        key,
+        ownerUrl,
+        endpoint: at,
+        isKept: keep(around, { site: enrolled.site, ownerUrl, key: markOf(key), siteKey: key, folder: dir, ...about }),
+        onList: isOn ? `\n${onIt(around, onto, enrolled.onlyWatches === true)}` : place.says === undefined ? "" : `\n${place.says}`,
+    };
 }
 
-/** So long a question at the end waits for a first key: an assistant with a terminal of its own, or somebody who has gone, is not held up by it for good. */
-const LAST_WAITS_MS = 60_000;
+/** What becomes of a website that is signed up with a list that somebody has named. Without one its owner may have to be asked (signUp). */
+const placeIn = ({ onto }: Options): Place | undefined => (onto === undefined ? undefined : { onto });
+/** What is said where somebody names a list for a website that is signed up nowhere. */
+const onNoList = (run: string): string => `This website guards by itself and is signed up nowhere, so it can be on no list. To sign it up, and onto yours, name it:\n  ${run} ${EXAMPLE} --list <link>\nNothing was changed.`;
+/** What is said where nothing in a folder says which website it holds, and only this computer remembers what was set up there. By now it may be another one. */
+const goesOnAs = ({ site }: Kept, its: "key" | "number", run: string): string => `This folder was set up for ${inShort(site)} on this computer. Going on with the ${its} it has. If it holds another website by now, name that one: ${run} ${EXAMPLE}`;
+
+/** What is said of a website that is signed up once more. isRemembered is whether nothing in the folder says which one it holds, and only this computer does. */
+const signsUpAnew = (one: Kept | undefined, isRemembered = false, run = RUN): string =>
+    `${one === undefined ? "This website" : inShort(one.site)} was taken off the service in the meantime. It is signed up once more, and gets a new key and a new page.${isRemembered ? ` If this folder holds another website by now, name that one: ${run} ${EXAMPLE}` : ""}`;
+/** The same where it is only brought up to date: nobody is signed up by that. */
+const wasTakenOffSince = (one: Kept | undefined, run = RUN): string => `It was taken off the service in the meantime, so nobody hears of attackers there any more. To sign it up once more: ${run} ${one === undefined ? EXAMPLE : inShort(one.site)}`;
+
+interface SignedUp {
+    enrolled: Enrollment;
+    key: string;
+    ownerUrl: string;
+    endpoint: string;
+    /** Whether the link to its private page could be kept on this computer. */
+    isKept: boolean;
+    /** What there is to say of the list that it is on now, or that its owner's other websites are on, in a line of its own. */
+    onList: string;
+}
 
 /**
  * The very last thing after a sign-up: whether they want to leave an email address, to be helped. Everything is done by then and nothing depends on it. Where nobody looks on it is not asked,
@@ -984,10 +1100,10 @@ async function offerHelp(around: Surroundings, helps: Helped[], isStuck: boolean
     const [website, page] = helps.length === 1 ? ["this website", "private page"] : ["these websites", "private pages"];
     around.out(`\nWant help ${isStuck ? "with this" : "if you get stuck"}? Leave your email address. We only write to you about ${website}, never a newsletter.`);
     const question = "Email, or just Enter for no: ";
-    let typed = await around.ask(question, LAST_WAITS_MS);
+    let typed = await around.ask(question, WAITS_MS);
     if (typed !== null && typed.trim() !== "" && !/^\s*[^\s@]+@[^\s@]+\.[^\s@]+\s*$/.test(typed)) {
         around.out("That does not look like an email address.");
-        typed = await around.ask(question, LAST_WAITS_MS);
+        typed = await around.ask(question, WAITS_MS);
     }
     if (typed === null) {
         around.out(`You can still leave one on your ${page}.`);
@@ -1019,7 +1135,7 @@ async function askToCount(around: Surroundings): Promise<void> {
         return;
     }
     around.out(`\nMay we count you? If you say yes, this installer sends us two words, once: "${VERSION}" and "${RUNS_ALONE}". Nothing about you or your website.`);
-    if (!/^\s*y(es)?\s*$/i.test((await around.ask("y for yes, or just Enter for no: ", LAST_WAITS_MS)) ?? "")) {
+    if ((await agrees(around)) !== true) {
         return;
     }
     try {
@@ -1033,7 +1149,7 @@ async function askToCount(around: Surroundings): Promise<void> {
 /** Says where the owner watches. */
 function sayPageOf(around: Surroundings, { ownerUrl, isKept, key, run }: { ownerUrl: string; isKept: boolean; key: string; run: string }) {
     if (ownerUrl !== "") {
-        around.out(`\nYour private page, with the live view${around.isWatched ? ", opens in your browser now" : ""}. Keep this link to yourself:\n  ${ownerUrl}${isKept ? `\n  To open it again from this computer: ${run} open` : around.home === "" ? "\n  It is only told once: save it now." : ""}`);
+        around.out(`\nYour private page, with the live view${around.isWatched ? ", opens in your browser now" : ""}. Keep this link to yourself:\n  ${ownerUrl}${isKept ? `\n  To open it again from this computer: ${run} open` : "\n  It is only told once: save it now."}`);
     } else if (kept(around).some((one) => one.key === markOf(key) && one.ownerUrl !== "")) {
         around.out(`\nTo open your private page: ${run} open`);
     } else {
@@ -1144,11 +1260,20 @@ const knownAs = (around: Surroundings, site: string): Kept | undefined => (site.
 async function whichWebsite(options: Options, around: Surroundings, dir: string, { number, site = "", setIn = "", tell, run, helps, isByHand }: { number: string; site?: string; setIn?: string; run: string; isByHand: boolean } & Pick<Work, "tell" | "helps">): Promise<Which> {
     /** One that guards by itself goes on doing so until somebody signs it up. */
     const isAlone = options.isAlone || (number === ALONE && options.site === "" && options.key === "");
+    if (isAlone && options.onto !== undefined) {
+        throw new Error(onNoList(run));
+    }
     const typed = isAlone ? "" : await ownAddress(options.site, around);
-    const mine = mineIn(around, dir, number);
+    const noted = mineIn(around, dir, number);
+    const isAsked = noted !== undefined && !isAlone && !options.dryRun;
+    /** The service does not have it any more: its owner has taken it off, or the plugin was not seen there for days. */
+    const isLost = isAsked && options.key === "" && (await isGone(around, serviceOf(noted), noted.siteKey ?? ""));
+    const mine = isAsked && !isLost ? (await upToDate(around, [noted]))[0] : noted;
     const was = mine?.site ?? site;
     // Whoever gives another address than before means that one now.
-    const isSame = typed === "" || options.command === "update" || was === "" || isSameSite(typed, was) || (!options.dryRun && isSameSite(await whereItIs(typed.trim(), { around, tell: () => undefined }), was));
+    const isMeant = typed === "" || options.command === "update" || was === "" || (await meantBy(typed, [{ site: was }], options, around)) !== undefined;
+    const isAnew = isLost && isMeant && options.command !== "update";
+    const isSame = isMeant && !isAnew;
     let [key, ownerUrl, isKept, its] = isAlone ? ["", "", false, ALONE] : [options.key || (isSame ? (mine?.siteKey ?? "") : ""), "", false, isSame && number !== ALONE ? number : ""];
     let endpoint = serviceFor(options.endpoint, key !== "" && key === mine?.siteKey ? mine : undefined);
     if (options.command === "update" && number === "" && key === "") {
@@ -1157,14 +1282,26 @@ async function whichWebsite(options: Options, around: Surroundings, dir: string,
     if (setIn !== "" && (number === "" || (key !== "" ? numberOf(key) : its) !== number)) {
         throw new Error(`${setIn} says already which website this is${was === "" ? "" : ` (${inShort(was)})`}, and that comes first. Take the key out of it, and run this again. Nothing was changed, and nobody was signed up.`);
     }
-    let address = isSame ? was || typed : typed;
+    let address = isMeant ? was || typed : typed;
+    /** The website, where only this computer says that it is the one in this folder. */
+    const remembered = number === "" && typed === "" && options.key === "" && (key !== "" || isAnew) ? mine : undefined;
+    if (remembered !== undefined) {
+        await throwIfNotMeant(options, around, [remembered]);
+    }
     if (its === "" && key === "" && !options.dryRun) {
-        const signed = await signUp({ around, dir, tell, helps, isByHand }, endpoint, typed);
+        if (isAnew) {
+            tell(signsUpAnew(mine, remembered !== undefined, run));
+        }
+        const signed = await signUp({ around, dir, tell, helps, isByHand, place: placeIn(options) }, endpoint, typed || (isAnew ? was : ""));
         ({ key, ownerUrl, endpoint, isKept } = signed);
         address = signed.enrolled.site;
-        tell(`Signed up ${signed.enrolled.site}. No account needed.${number === "" ? "" : number === ALONE ? "\nIt guarded by itself until now." : `\nThis folder was set up for ${was || "another website"} until now.`}`);
+        if (isAnew && mine !== undefined) {
+            forget(around, mine);
+        }
+        tell(`Signed up ${signed.enrolled.site}. No account needed.${number === "" || isAnew ? "" : number === ALONE ? "\nIt guarded by itself until now." : `\nThis folder was set up for ${was || "another website"} until now.`}${signed.onList}`);
     } else if (!options.dryRun && !isAlone) {
-        tell("This website is signed up already. Going on with the number it has.");
+        tell(`${remembered === undefined ? "This website is signed up already. Going on with the number it has." : goesOnAs(remembered, "number", run)}${isLost ? `\n${wasTakenOffSince(mine, run)}` : ""}`);
+        await alsoOnList(options, around, key !== "" ? keptBy(around, key) : mine, its);
     }
     return { its: key !== "" ? numberOf(key) : its || "cs_<your website's number>", key, site: address, ownerUrl, endpoint, isKept, isAlone, mine, isSame };
 }
@@ -1265,7 +1402,7 @@ async function showPage(around: Surroundings, dir: string, { ownerUrl, isKept, k
 /** Asks how a website is that has its number in its files, and no key. */
 async function checkByNumber(options: Options, around: Surroundings, dir: string, number: string, isPhp = false): Promise<number> {
     if (number === ALONE) {
-        around.out(GUARDS_BY_ITSELF + (isPhp ? NOT_SAID_IN_PHP : IN_ITS_LOG));
+        around.out(GUARDS_BY_ITSELF + (isPhp ? IN_PHPS_LOG : IN_ITS_LOG));
         return 0;
     }
     const mine = mineIn(around, dir, number) ?? (number === "" ? knownAs(around, options.site) : undefined);
@@ -1300,9 +1437,7 @@ function removeOther(options: Options, around: Surroundings, dir: string, other:
     } else {
         left.push("Deploy your website, the way you always do.");
     }
-    if (changes.shown().length > 0) {
-        around.out(`${options.dryRun ? "This is all that would change in this folder:" : "Taken out of this folder:"}\n\n${changes.shown().map((line) => `  ${line}`).join("\n")}\n`);
-    }
+    sayTakenOut(options, around, changes);
     sayLeft(around, left);
     around.out(`${wasAlone ? "" : "\nWhat the service keeps of this website you delete on your private page, under Settings."}${options.dryRun ? "\nNothing was changed. Run it again without --dry-run to do it." : ""}`);
     return 0;
@@ -1389,6 +1524,9 @@ async function eachOf<T>(all: T[], out: Surroundings["out"], does: (one: T) => P
     }
     return code;
 }
+
+/** The name that a website is asked for by, as a Worker with the keys of several knows it. */
+const nameOf = ({ site }: Pick<Kept, "site">): string => new URL(/^https?:/i.test(site) ? site : `https://${site}`).hostname;
 
 /** The name in an address, as visitors ask for it: with a port where that is not the usual one. */
 function hostOf(typed: string): string {
@@ -1565,12 +1703,18 @@ async function removeServer(options: Options, around: Surroundings, machine: Mac
 
 // ---- A website in PHP: the plugin's files go into its folder, and one line has them loaded before everything else (php.ts).
 
+/** Where a website says what the plugin needs to know, if Composer put that there: its folder is made anew with each install (php/composer/load.php). */
+const BESIDE_COMPOSER = "cantic-maze.php";
+/** The plugin's folder where it is Composer's. One that lies in the website itself is loaded before that, and is the one that counts. */
+const composersFolder = (dir: string, { isThere }: Php): string | undefined => (isThere ? undefined : byComposer(read(path.join(dir, "composer.json"))));
+
 /**
  * Which website the plugin's folder in it says that it is. Where that folder came from the private page, or from the file that is uploaded, the key itself is in it. What
  * its owner wrote into config.php comes first (start.php): isOwners is whether a key stands there, also where it cannot be read from here. endpoint is the service that it names.
  */
-function whoIn(dir: string, { folder }: Php): { number: string; key: string; site: string; isOwners: boolean; endpoint: string } {
-    const [own, its] = ["config.php", "site-key.php"].map((name) => read(path.join(dir, folder, name)) ?? "");
+function whoIn(dir: string, php: Php): { number: string; key: string; site: string; isOwners: boolean; endpoint: string } {
+    const names = composersFolder(dir, php) === undefined ? [`${php.folder}/config.php`, `${php.folder}/site-key.php`] : [BESIDE_COMPOSER];
+    const [own, its = ""] = names.map((name) => read(path.join(dir, name)) ?? "");
     const [set, said = ""] = /^(?!\s*(?:\/\/|#|\*)).*["']key["']\s*=>\s*(?:["']([^"']*)["'])?/m.exec(own) ?? [];
     const isOwners = set !== undefined;
     const [key = ""] = /\bcd_[0-9a-f]+/.exec(isOwners ? said : its) ?? [];
@@ -1598,14 +1742,29 @@ function withIt(dir: string, file: string, folder: string): { file: string; code
     return code === null ? { file, whyNot: new RunsOnPhp(false, `, and ${why}`, isSealed(text)) } : { file, code };
 }
 
-/** How the plugin comes to see what is asked for and is not there. Whether it does already, nobody can tell from the folder. */
-function forMissing({ seen, folder }: Php, isAlone: boolean): string {
+/** How the plugin comes to see what is asked for and is not there. Whether it does already, nobody can tell from the folder. said is what the website says to that now, where its own files don't keep it. */
+function forMissing({ seen, folder }: Php, isAlone: boolean, said?: string): string {
     const why = `If your web server answers by itself for addresses that are not there, send those to the plugin. ${isAlone ? "Attackers give themselves away by them" : "Without them your website cannot connect"}.`;
     // Whoever put it in by hand may have it where no web server can ask for it. Then a page of the website's own hands them on.
     const isHidden = path.posix.dirname(folder) !== path.posix.join(seen, ".");
     const page = isHidden ? "/missing.php" : `/${path.posix.basename(folder)}/missing.php`;
-    const own = isHidden ? ` Make a new page for that, ${path.posix.join(seen, page)}, with this in it:\n       <?php http_response_code(404); @include __DIR__ . '/${path.posix.relative(path.posix.join(seen, "."), folder)}/missing.php';\n    ` : "";
+    const own = isHidden ? ` Make a new page for that, ${path.posix.join(seen, page)}, with this in it:\n       <?php http_response_code(404); ${said === undefined ? "" : `${saysNotFound(said)} `}@include __DIR__ . '/${path.posix.relative(path.posix.join(seen, "."), folder)}/missing.php';\n    ` : "";
     return `${why}${own} On Apache, add these two lines at the end of ${path.posix.join(seen, ".htaccess")}:\n${linesForMissing(page).map((line) => `       ${line}`).join("\n")}\n     Look at your website right after: a few hosts do not allow that.\n     On nginx, put this into the server { } of your website, in the place of any other error_page for 404:\n       error_page 404 = ${page};`;
+}
+
+const inPhp = (dir: string, { system }: Php): string => `This folder is a website ${system === "PHP" ? "in PHP" : `on ${system}`}: ${path.basename(dir)}`;
+
+/** What is left to do for a website in PHP that is kept loaded: there the plugin has to stand in front of it. */
+function forKeptLoaded(dir: string, { places }: Php, run: string): string[] {
+    const keeper = keptLoadedBy(dir);
+    return keeper === null ? [] : [`${keeper.file} speaks of ${keeper.name}. That keeps your website loaded, and does not run ${places[0] ?? "index.php"} for each visitor. If your website runs with it, the plugin does nothing there. Have it stand in front instead:\n       ${run} ${EXAMPLE} --in-front`];
+}
+
+/** And for one that runs in many copies: each of them comes up without a key, and none of them stays for long enough to get one. */
+function forManyCopies(dir: string, { key, endpoint }: Pick<Which, "key" | "endpoint">): string[] {
+    const host = copiesAt(dir);
+    const setting = `${KEY_NAME}=${key || NO_KEY}${endpoint !== DEFAULT_ENDPOINT ? `\n       ${ENDPOINT_NAME}=${endpoint}` : ""}`;
+    return host === undefined ? [] : [`Many copies of your website run at ${host}, so there its key is set once, for all of them. Add this ${host === "Vercel" ? "under Environment Variables" : "to the environment of your function"}:\n       ${setting}${host === "Vercel" ? `\n     That is here: ${VERCEL_SETTINGS}` : ""}`];
 }
 
 async function initPhp(options: Options, around: Surroundings, dir: string, php: Php, end: AtTheEnd): Promise<number> {
@@ -1613,7 +1772,7 @@ async function initPhp(options: Options, around: Surroundings, dir: string, php:
     const tell = options.dryRun ? () => undefined : around.out;
     const run = runOther(around, options);
     const { folder, places, seen, system, isThere } = php;
-    tell(`This folder is a website ${system === "PHP" ? "in PHP" : `on ${system}`}: ${path.basename(dir)}`);
+    tell(inPhp(dir, php));
     const composer = changes.read("composer.json");
     // Where the web server answers for what is not there with a page of the website's own, that one takes the line in as well: so the plugin hears of it.
     const isSeenAlready = copiesAt(dir) !== undefined || hearsOfMissing(dir, php);
@@ -1636,7 +1795,8 @@ async function initPhp(options: Options, around: Surroundings, dir: string, php:
     throwIfLocked(dir, [...codes.map(({ file }) => file), ...(made.length > 0 ? ["composer.json"] : []), `${folder}/standalone.php`, ...(isThere ? [] : [folder])]);
     // Before anybody is signed up: without it there is nothing to put in.
     const { number, key: itsKey, site: itsSite, isOwners, endpoint: itsService } = whoIn(dir, php);
-    const plugin = options.dryRun ? null : await pluginFrom(around.fetch, serviceFor(options.endpoint || itsService, number === "" ? undefined : mineIn(around, dir, number)), around.signedWith);
+    const from = { ...options, endpoint: options.endpoint || itsService };
+    const plugin = options.dryRun ? null : await pluginFrom(around.fetch, number === "" ? serviceWith(from) : serviceFor(from.endpoint, mineIn(around, dir, number)), around.signedWith);
     /** The plugin is here, and nothing says for which website: its key is set where that runs. So it is only brought up to date. */
     const isUntold = isThere && number === "" && options.command === "update" && options.key === "" && (isOwners || mineIn(around, dir, "") === undefined);
     const which = isUntold ? null : await whichWebsite(options, around, dir, { number, site: itsSite, setIn: isOwners ? `${folder}/config.php` : "", tell, run, helps: end.helps, isByHand: false });
@@ -1655,6 +1815,7 @@ async function initPhp(options: Options, around: Surroundings, dir: string, php:
     }
     if (isUntold) {
         tell(`Nothing in ${folder}/ says which website this is. So its key is set where it runs, and stays as it is.`);
+        await alsoOnList(options, around, undefined);
     }
     /** Whether PHP itself can read a file, as far as there is one on this computer. */
     const isRead = (file: string) => options.dryRun || around.run("php", ["-l", file], dir, false) !== false;
@@ -1678,10 +1839,7 @@ async function initPhp(options: Options, around: Surroundings, dir: string, php:
     if (places.length === 0 && !isPutBack && !isLoaded) {
         left.push(`Nothing here loads the plugin yet. Put this line into the file that answers every request, ${PLACE_BY_HAND}, with the way from there to ${folder}/ in it:\n       ${LINE_BY_HAND}`);
     }
-    const keeper = keptLoadedBy(dir);
-    if (keeper !== null) {
-        left.push(`${keeper.file} speaks of ${keeper.name}. That keeps your website loaded, and does not run ${places[0] ?? "index.php"} for each visitor. If your website runs with it, the plugin does nothing there. Have it stand in front instead:\n       ${run} ${EXAMPLE} --in-front`);
-    }
+    left.push(...forKeptLoaded(dir, php, run));
     if (composer !== null && made.length > 0) {
         const [pages, folders] = [made.join(" and "), made.map((file) => path.posix.dirname(file))];
         const command = putsBack(folder, ...folders);
@@ -1717,9 +1875,8 @@ async function initPhp(options: Options, around: Surroundings, dir: string, php:
         left.push(forMissing(php, isAlone));
     }
     const host = copiesAt(dir);
-    if (host !== undefined && !isUpdate && !isAlone && itsKey === "") {
-        const setting = `${KEY_NAME}=${key || NO_KEY}${endpoint !== DEFAULT_ENDPOINT ? `\n       ${ENDPOINT_NAME}=${endpoint}` : ""}`;
-        left.push(`Many copies of your website run at ${host}, so there its key is set once, for all of them. Add this ${host === "Vercel" ? "under Environment Variables" : "to the environment of your function"}:\n       ${setting}${host === "Vercel" ? `\n     That is here: ${VERCEL_SETTINGS}` : ""}`);
+    if (!isUpdate && !isAlone && itsKey === "") {
+        left.push(...forManyCopies(dir, { key, endpoint }));
     }
     if (isThere && number === "" && !isUntold && !isAlone && host === undefined) {
         left.push(`If ${KEY_NAME} is set where your website runs, take it out there. A key that is set comes first.`);
@@ -1732,7 +1889,7 @@ async function initPhp(options: Options, around: Surroundings, dir: string, php:
         return sayDry(around, changes, left);
     }
     if (isAlone) {
-        around.out(`\n${number === ALONE ? "It goes on guarding by itself, as before." : NOBODY_ELSE + NOT_SAID_IN_PHP + FRONT_IN_PHP}\n\nTo take it out again: ${run} remove\n`);
+        around.out(`\n${number === ALONE ? "It goes on guarding by itself, as before." : NOBODY_ELSE + IN_PHPS_LOG + FRONT_IN_PHP}\n\nTo take it out again: ${run} remove\n`);
         sayLeft(around, left);
         end.isAloneNow = number !== ALONE;
         return 0;
@@ -1741,6 +1898,71 @@ async function initPhp(options: Options, around: Surroundings, dir: string, php:
         await showPage(around, dir, which, run, itsKey === "");
     }
     around.out(`${which === null ? "\n" : ""}To take it out again: ${run} remove\n`);
+    sayLeft(around, left);
+    return 0;
+}
+
+/**
+ * A website that Composer has put the plugin into (php/composer). Composer brings it up to date as well, and takes it out. It guards by itself there, without anybody
+ * signing up. For a private page it has to say which website it is, and the package has a command of its own that writes that down.
+ */
+async function withComposer(options: Options, around: Surroundings, dir: string, php: Php, end: AtTheEnd): Promise<number> {
+    const folder = composersFolder(dir, php) ?? php.folder;
+    const { number, key: itsKey, site, isOwners } = whoIn(dir, php);
+    const run = runOther(around, options);
+    const tell = options.dryRun ? () => undefined : around.out;
+    if (options.command === "remove") {
+        throw new Error(`Composer put the plugin into this website, and takes it out again:\n  composer remove ${COMPOSERS_NAME}\nDelete ${BESIDE_COMPOSER} too, if it is there, and deploy your website the way you always do. Nothing was changed.`);
+    }
+    if (options.command === "update") {
+        await alsoOnList(options, around, mineIn(around, dir, number));
+        // "composer update" stops before the next version that has something new: as long as a version begins with 0, Composer takes that for a break.
+        around.out(`Composer put the plugin into this website, and brings it up to date as well:\n  composer require ${COMPOSERS_NAME}\nThen commit composer.json and composer.lock, and deploy your website the way you always do.`);
+        return 0;
+    }
+    if (options.isAlone && number !== "" && number !== ALONE) {
+        throw new Error(`${BESIDE_COMPOSER} says which website this is. Take the key out of it, and your website guards by itself once you have deployed it. Nothing was changed.`);
+    }
+    tell(`${inPhp(dir, php)}\nComposer has put the plugin into it.`);
+    const which = await whichWebsite(options, around, dir, { number, site, setIn: isOwners && number === "" ? BESIDE_COMPOSER : "", tell, run, helps: end.helps, isByHand: false });
+    const { its, isAlone, endpoint } = which;
+    const changes = changesIn(dir, options.dryRun);
+    const left: string[] = [];
+    if (its !== number && !isAlone) {
+        const command = ["exec", "cantic-maze", its];
+        changes.note(`${exists(path.join(dir, BESIDE_COMPOSER)) ? "Change" : "New file"} ${BESIDE_COMPOSER}: which website this is`);
+        if (options.dryRun || around.run("composer", ["--no-interaction", ...command], dir, false) === true) {
+            tell(`Wrote into ${BESIDE_COMPOSER} which website this is.`);
+        } else {
+            left.push(`Run this here. It writes into ${BESIDE_COMPOSER} which website this is:\n       composer ${command.join(" ")}`);
+        }
+    }
+    const isDone = left.length === 0;
+    if (endpoint !== DEFAULT_ENDPOINT && !isAlone) {
+        left.push(`Your private page is at a service of its own. Add that to the list in ${BESIDE_COMPOSER}:\n       'endpoint' => '${endpoint}',`);
+    }
+    left.push(...forKeptLoaded(dir, php, run));
+    const isHeard = copiesAt(dir) !== undefined || hearsOfMissing(dir, php);
+    if (!isHeard) {
+        left.push(forMissing({ ...php, folder }, isAlone, saidOfMissing(dir, php.seen)));
+    }
+    if (!isAlone && itsKey === "") {
+        left.push(...forManyCopies(dir, which));
+    }
+    const isAll = left.length === 0;
+    const names = isAlone ? "composer.json and composer.lock" : `${BESIDE_COMPOSER}, composer.json and composer.lock`;
+    left.push(`Commit ${names}, and deploy your website the way you always do. ${isAlone ? "" : `${isAll ? "That is all: there is no key to set. " : ""}Your private page says by itself once it is connected.`}`.trim());
+    if (options.dryRun) {
+        return sayDry(around, changes, left);
+    }
+    const out = `To take it out again: composer remove ${COMPOSERS_NAME}\n`;
+    if (isAlone) {
+        around.out(`\n${NOBODY_ELSE + IN_PHPS_LOG + FRONT_IN_PHP}\n\n${out}`);
+        end.isAloneNow = true;
+    } else {
+        await showPage(around, dir, which, run, isDone);
+        around.out(out);
+    }
     sayLeft(around, left);
     return 0;
 }
@@ -1786,9 +2008,7 @@ function removePhp(options: Options, around: Surroundings, dir: string, php: Php
         around.out("There is nothing of the plugin in this folder.");
         return 0;
     }
-    if (changes.shown().length > 0) {
-        around.out(`${options.dryRun ? "This is all that would change in this folder:" : "Taken out of this folder:"}\n\n${changes.shown().map((line) => `  ${line}`).join("\n")}\n`);
-    }
+    sayTakenOut(options, around, changes);
     sayLeft(around, [...left, "Deploy your website, the way you always do."]);
     around.out(`${number === ALONE ? "" : "\nWhat the service keeps of this website you delete on your private page, under Settings."}${options.dryRun ? "\nNothing was changed. Run it again without --dry-run to do it." : ""}`);
     return 0;
@@ -1822,8 +2042,10 @@ async function byPage(options: Options, around: Surroundings, dir: string, why: 
     if (typed.trim() === "") {
         return null;
     }
-    const mine = knownAs(around, typed);
-    const endpoint = serviceFor(options.endpoint, mine);
+    const noted = knownAs(around, typed) ?? (await meantBy(typed, await upToDate(around, kept(around).filter(({ siteKey }) => siteKey !== undefined)), options, around));
+    const isLost = noted !== undefined && (await isGone(around, serviceOf(noted), noted.siteKey ?? ""));
+    const mine = isLost ? undefined : noted;
+    const endpoint = serviceWith(options, noted);
     const asks = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ site: typed.trim() }) };
     const { best = "" } = await call<{ best?: string }>(around.fetch, `${endpoint}/v1/lookup`, asks).catch(() => ({ best: "" }));
     const isWordPress = why instanceof RunsOnPhp && why.wordpress;
@@ -1833,8 +2055,17 @@ async function byPage(options: Options, around: Surroundings, dir: string, why: 
         return null;
     }
     around.out(isWordPress || (why instanceof RunsOnPhp && best !== "cloudflare") || options.site === "" ? says : `${why.short} ${says}`);
-    const { key, ownerUrl, isKept } = mine !== undefined ? { key: mine.siteKey ?? "", ownerUrl: mine.ownerUrl, isKept: true } : await signUp({ around, dir, tell: around.out, helps, isByHand: true }, endpoint, typed);
-    around.out(mine !== undefined ? "It is signed up already." : "It is signed up now. No account needed.");
+    if (isLost) {
+        around.out(signsUpAnew(noted));
+    }
+    const { key, ownerUrl, isKept, onList } = mine !== undefined ? { key: mine.siteKey ?? "", ownerUrl: mine.ownerUrl, isKept: true, onList: "" } : await signUp({ around, dir, tell: around.out, helps, isByHand: true, place: placeIn(options) }, endpoint, typed);
+    if (isLost) {
+        forget(around, noted);
+    }
+    around.out(mine !== undefined ? "It is signed up already." : `It is signed up now. No account needed.${onList}`);
+    if (mine !== undefined) {
+        await alsoOnList(options, around, mine);
+    }
     sayPageOf(around, { ownerUrl, isKept, key, run: runOther(around, options) });
     if (around.isWatched) {
         around.browse(ownerUrl);
@@ -1845,7 +2076,8 @@ async function byPage(options: Options, around: Surroundings, dir: string, why: 
     return 0;
 }
 
-async function init(options: Options, around: Surroundings, dir: string, project: Project, helps: Helped[]): Promise<number> {
+/** known is the website of a Worker, where this computer knows it though nothing in the folder says so (notedFor). */
+async function init(options: Options, around: Surroundings, dir: string, project: Project, helps: Helped[], known?: Kept): Promise<number> {
     let endpoint = (options.endpoint || DEFAULT_ENDPOINT).replace(/\/+$/, "");
     let key = options.key;
     let ownerUrl = "";
@@ -1860,25 +2092,37 @@ async function init(options: Options, around: Surroundings, dir: string, project
     tell(seenAs(work));
     const typed = await ownAddress(options.site, around);
     // A website that is set up here already keeps its key: it is brought up to date, not signed up again.
-    const there = key === "" ? findKey(dir, project, around) : { key: "", endpoint: "", number: "" };
+    const inFolder = findKey(dir, project, around);
+    const there = key !== "" ? { key: "", endpoint: "", number: "" } : inFolder.key === "" && inFolder.number === "" && known?.siteKey !== undefined ? { ...inFolder, key: known.siteKey } : inFolder;
     /** One that guarded by itself until now is signed up like any other. */
     const wasAlone = there.number === ALONE;
     const found = wasAlone ? { key: "", endpoint: "", number: "" } : there;
+    const mine = found.key === "" ? undefined : keptBy(around, found.key);
     if (found.key !== "") {
-        endpoint = (options.endpoint || found.endpoint || DEFAULT_ENDPOINT).replace(/\/+$/, "");
+        endpoint = serviceFor(options.endpoint || found.endpoint, mine);
     }
+    /** The service does not have it any more: its owner has taken it off, or the plugin was not seen there for days. */
+    const isLost = found.key !== "" && !options.dryRun && (await isGone(around, serviceFor(found.endpoint, mine), found.key));
     // The address that is given decides. Whoever gave another one before, by mistake or because the website has moved, means this one now.
-    const was = found.key !== "" && typed !== "" && options.command !== "update" ? await siteOf(around, endpoint, found.key) : "";
-    // Whoever types shop.com once more means the website that was signed up as www.shop.com, because that is where it sends its visitors.
-    const isSame = was === "" || isSameSite(typed, was) || (!options.dryRun && isSameSite(await whereItIs(typed.trim(), { ...work, tell: () => undefined }), was));
-    const saved = isSame ? found : { key: "", endpoint: "", number: "" };
+    const was = found.key === "" || typed === "" || options.command === "update" ? "" : options.dryRun ? (mine?.site ?? "") : await siteOf(around, endpoint, found.key);
+    if (options.dryRun && found.key !== "" && typed !== "" && mine === undefined) {
+        around.out(`This computer doesn't know which website the key in this folder is for, and with --dry-run nobody is asked. This is what would be done if it's the one of ${typed.trim()}.`);
+    }
+    const isSame = was === "" || (await meantBy(typed, [{ site: was }], options, around)) !== undefined;
+    const isAnew = isLost && isSame && options.command !== "update";
+    const saved = isSame && !isAnew ? found : { key: "", endpoint: "", number: "" };
     const isKnown = saved.key !== "" || saved.number !== "";
     /** With a key and no plugin in its code something stopped the installer the last time, before it was done. */
     const isSetUp = isKnown && (project.action === "already" || project.action === "renew");
+    /** The website, where only this computer says that it is the one in this folder. */
+    const remembered = typed === "" ? found.remembered : undefined;
+    if (remembered !== undefined) {
+        await throwIfNotMeant(options, around, [remembered]);
+    }
     if (isKnown) {
         key = saved.key;
     } else if (options.command === "update") {
-        throw new Error(`No site key was found in this folder. Set the website up first: ${RUN} ${EXAMPLE}`);
+        throw new Error(`${noKeyIn(around, dir, project)}: ${RUN} ${EXAMPLE}`);
     }
     /** Our own service hands a website its key once it is live. One of somebody's own, and a Worker at Cloudflare, have theirs set by hand. */
     const numberFor = (its: string): string => (endpoint !== DEFAULT_ENDPOINT || isWorker(project, dir) ? "" : its === "" ? saved.number : its === NO_KEY ? "cs_<your website's number>" : numberOf(its));
@@ -1892,27 +2136,39 @@ async function init(options: Options, around: Surroundings, dir: string, project
         tell(`This website was set up on another computer, and that stays as it is. If ${typed.trim()} is another address than it was set up for, take it out first: ${RUN} remove`);
     }
     if (isKnown) {
-        tell(isSetUp ? "This website is set up here already. Bringing it up to date with the key it has." : "This website is signed up already. Going on with the key it has.");
+        tell(remembered !== undefined ? goesOnAs(remembered, "key", RUN) : isSetUp ? "This website is set up here already. Bringing it up to date with the key it has." : "This website is signed up already. Going on with the key it has.");
+    }
+    if (isKnown && isLost) {
+        tell(wasTakenOffSince(mine));
     }
     let spec = options.package || specAt(endpoint);
 
     if (!isKnown && key === "" && options.dryRun) {
         key = NO_KEY;
     } else if (!isKnown && key === "") {
-        const signed = await signUp(work, endpoint, typed);
+        if (isAnew) {
+            tell(signsUpAnew(mine, remembered !== undefined));
+        }
+        const signed = await signUp({ ...work, place: placeIn(options), isForWorker: isWorker(project, dir) }, endpoint, typed || (isAnew ? (mine?.site ?? "") : ""));
         const { enrolled } = signed;
         ({ key, ownerUrl, endpoint, isKept } = signed);
+        if (isAnew && mine !== undefined) {
+            forget(around, mine);
+        }
         // By its name alone a package manager may choose an older version: what is written below is this one's.
         const named = enrolled.package === PACKAGE ? `${PACKAGE}@${VERSION}` : enrolled.package;
         spec = options.package || (endpoint === DEFAULT_ENDPOINT ? "" : named) || specAt(endpoint);
-        if (!wasAlone && (!isSame || project.action === "already" || project.action === "renew")) {
+        // A Worker has it in one place, and there the new one takes its place.
+        if (!wasAlone && !isWorker(project, dir) && (!isSame || isAnew || project.action === "already" || project.action === "renew")) {
             // A key that is set comes first. The old one would go on saying that this is the website from before.
             work.left.push(`Take ${KEY_NAME} out where your website is hosted, if you or somebody else once put it there: that one is from before.`);
         }
         if (wasAlone) {
             work.left.push(TAKE_THE_WORD_OUT);
         }
-        tell(`Signed up ${enrolled.site}. No account needed.${wasAlone ? "\nIt guarded by itself until now." : saved.key === found.key ? "" : `\nThis folder was set up for ${was} until now. Its key makes way for the new one.`}`);
+        tell(`Signed up ${enrolled.site}. No account needed.${wasAlone ? "\nIt guarded by itself until now." : saved.key === found.key || isAnew ? "" : `\n${isWorker(project, dir) ? staysThere(was, mine, enrolled.site) : makesWay(was)}`}${signed.onList}`);
+    } else if (!options.dryRun) {
+        await alsoOnList(options, around, key === "" ? undefined : keptBy(around, key), saved.number);
     }
 
     const sayPage = () => sayPageOf(around, { ownerUrl, isKept, key, run: runFrom(spec) });
@@ -1946,14 +2202,42 @@ async function init(options: Options, around: Surroundings, dir: string, project
     }
 }
 
+/** What is said of a website whose key makes way for a new one. */
+const makesWay = (was: string): string => `This folder was set up for ${was} until now. Its key makes way for the new one.`;
+/** The same in a Worker's folder. It may be a copy of the one that the website was set up in. */
+const staysThere = (was: string, its: Kept | undefined, site: string): string =>
+    `${its?.folder === undefined ? makesWay(was) : `This folder had the key of ${inShort(was)}, which was set up in ${its.folder}. That folder keeps it.`}${its?.isOneOfMany === true ? "" : ` To have both behind this Worker, name both in one line:\n${linesNaming([{ site: was }, { site }])}`}`;
+
+/** What this computer remembers of the website that a key is for. */
+const keptBy = (around: Surroundings, key: string): Kept | undefined => kept(around).find((one) => one.key === markOf(key));
+
+/** Puts a website that was signed up before on the list that somebody has named. Where it was set up on another computer, its number in the code says whether it is there already. */
+async function alsoOnList({ onto }: Options, around: Surroundings, one: Kept | undefined, number = ""): Promise<void> {
+    if (onto === undefined) {
+        return;
+    }
+    const there = one === undefined ? withNumberOn(onto, number) : undefined;
+    if (one !== undefined) {
+        await putOn(around, onto, [one]);
+    } else {
+        around.out(there === undefined ? cannotBePut("this website") : `${inShort(there.site)} is on your list already.`);
+    }
+}
+
 /** What the service says of a key that it does not know (yet, or any more). */
 const IS_GONE = "unknown site key";
-/** Whether a website was taken off the service since: by its owner, or because no plugin was seen on it for days. Where nobody can say, it was not. */
-const isGone = async (around: Surroundings, endpoint: string, key: string): Promise<boolean> =>
-    around.fetch(`${endpoint}/v1/known/0`, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(ANSWERS_WITHIN_MS) }).then(
-        ({ status }) => status === 401,
+/** Whether a website was taken off the service since: by its owner, or because no plugin was seen on it for days. Only the service itself can say so. What stands in between, such as a sign-in, may say no as well. */
+const isGone = (around: Surroundings, endpoint: string, key: string): Promise<boolean> =>
+    call(around.fetch, `${endpoint}/v1/known/0`, withKey(key)).then(
         () => false,
+        (error: Error) => error instanceof Refused && error.status === 401 && error.message === IS_GONE,
     );
+
+/** Those of some websites that were, by what they are kept as. */
+async function takenOff(around: Surroundings, those: Kept[]): Promise<Set<string>> {
+    const said = await inTens(those, (one) => isGone(around, serviceOf(one), one.siteKey ?? ""));
+    return new Set(those.filter((_, nth) => said[nth]).map(({ key }) => key));
+}
 
 /**
  * Why a key is not taken that somebody typed: one with a letter missing would take the place of the one that a website has, and guard nothing. "" where it is fine, or where nobody can say. "check" hears of it
@@ -1967,14 +2251,9 @@ async function whyNotThisKey({ command, key, dryRun, endpoint }: Options, around
         : "";
 }
 
-/**
- * Signs up several websites that one Worker stands in front of, and says how it is given all their keys at once (keysOfMany). Each is a website of its own at the
- * service, with its own key and its own page. Nothing in the folder is edited: a Worker is put together by hand. Those from before keep their keys, whether they
- * are named again or not: the line has to have all of them, because it takes the place of the one from before.
- */
 /** What somebody is told to do with the keys of many websites: one line, or as many as Cloudflare needs for them. */
-function keysToPaste(entries: string[]): string {
-    const lines = keysInLines(entries);
+function keysToPaste(sites: Pick<Kept, "site" | "siteKey">[]): string {
+    const lines = keysInLines(sites.map((one) => `${nameOf(one)}=${one.siteKey}`));
     const put = (name: string) => `       npx wrangler secret put ${name}\n`;
     if (lines.length === 1) {
         return `Give it all the keys at once. Run this in its folder:\n${put(lines[0].name)}     and paste this one line when it asks:\n       ${lines[0].line}`;
@@ -1983,33 +2262,260 @@ function keysToPaste(entries: string[]): string {
     return `Give it all the keys. Cloudflare takes no more than 5 KB in one secret, so there are ${lines.length} of them. Run this in its folder:\n${each.join("\n     Then:\n")}`;
 }
 
-async function initMany(options: Options, around: Surroundings, dir: string, project: Project, helps: Helped[]): Promise<number> {
+/** What changes for the only website of a Worker until now where its key goes into a line with others (keysOfMany): that goes by the names. */
+const forItsNameOnly = (one: Pick<Kept, "site" | "siteKey">): string =>
+    `\n     Until now the key of ${nameOf(one)} was for every name at this Worker. In this line it's only for ${nameOf(one)}, with or without "www.". If it has more names there, add each with the same key: <its other name>=${one.siteKey}`;
+
+/** One of several websites that one Worker stands in front of. */
+interface OneOfMany {
+    site: string;
+    ownerUrl: string;
+    siteKey: string;
+}
+
+/** Whether all of their own links could be kept on this computer. */
+const areKept = (around: Surroundings, sites: OneOfMany[]): boolean => sites.every(({ ownerUrl }) => kept(around).some((one) => one.ownerUrl === ownerUrl));
+
+/**
+ * Says where the owner watches several websites. together is the list that they are on, where they are on one, and fresh are those that were signed up just now. Where nobody looks on it goes into some
+ * log: there a private link only has a place where it is told for the first time. isTold is whether that list's was known before.
+ */
+function sayPagesOf(around: Surroundings, sites: OneOfMany[], { together, fresh, run, isOpening, isTold }: { together: Onto | null; fresh: OneOfMany[]; run: string; isOpening: boolean; isTold: boolean }) {
+    const isKept = areKept(around, sites);
+    if ((together === null || isTold) && isKept && fresh.length === 0 && !around.isWatched) {
+        around.out(`\nTo open their private pages from this computer: ${run} open`);
+        return;
+    }
+    if (together === null) {
+        const isOne = sites.length === 1;
+        const again = isKept ? `To open ${isOne ? "it again" : "all of them"} from this computer: ${run} open${isOne ? ` ${inShort(sites[0].site)}` : ""}` : isOne ? "It is only told once: save it now." : "They are only told once: save them now.";
+        around.out(`\n${isOne ? "Its private page" : "Their private pages"}, with the live view. Keep ${isOne ? "this link" : "these links"} to yourself:\n${listed(sites)}\n  ${again}`);
+        return;
+    }
+    const isListKept = kept(around).some(({ list }) => list === listPage(together.list));
+    const again = !isKept ? "" : `${isListKept ? `\n  To open it again from this computer: ${run} open` : "\n  It could not be kept on this computer: save it now."}\n  To open the page of one website: ${run} open ${inShort(sites[0].site)}`;
+    around.out(`\nYour private page for all your websites${isOpening ? " opens in your browser now" : ""}. Keep this link to yourself:\n  ${listPage(together.list)}${again}${together.alerts.on ? "\n  Messages about them go where you chose on that page." : ""}`);
+    const apart = notOn(together, sites).filter((one) => !fresh.includes(one) || around.isWatched);
+    if (!isKept) {
+        around.out(`Each has a link of its own as well, which is only told once: save them now. Keep them to yourself too:\n${listed(sites)}`);
+        return;
+    }
+    if (fresh.length > 0 && !around.isWatched) {
+        // It may be a machine that is gone by tomorrow. Without its own link nobody gives a website a passkey, or moves it to another list.
+        around.out(`Each has a link of its own as well, which is kept on this computer. If that does not stay, save them now. Keep them to yourself too:\n${listed(fresh)}`);
+    }
+    if (apart.length > 0) {
+        around.out(around.isWatched ? `These are not on it, and have pages of their own. Keep them to yourself too:\n${listed(apart)}` : `Not on it: ${apart.map(({ site }) => inShort(site)).join(", ")}. To open the page of one: ${run} open ${inShort(apart[0].site)}`);
+    }
+}
+
+/** What is said of an address that a Worker does not stand in front of. */
+const isNoneOf = (typed: string, its: Kept[]): string => `${inShort(typed)} is none of this Worker's websites: ${inWords(its, 10)}.`;
+
+/** What is known of the websites of the Worker in a folder. */
+interface Noted {
+    /** Those that it stands in front of, in the order that they came in. */
+    its: Kept[];
+    /** Others that were set up in that folder once, and made way for one of those. */
+    earlier: Kept[];
+    /** The one whose key somebody hands over, as its private page says. It is one of them from now on. */
+    handed?: Kept;
+}
+
+/** What there is to note of a website that came with its key: its owner has the private page already, and this computer has no link to that. */
+const notedAs = (site: string, key: string, dir: string, endpoint: string): Kept => ({ site, ownerUrl: "", key: markOf(key), siteKey: key, folder: dir, ...(endpoint === DEFAULT_ENDPOINT ? {} : { endpoint }) });
+
+/** Whether the folder that a website was noted for is gone. One without a Worker may be that of a website that has the plugin in its own code: only where the note says that the key is for a Worker is that one gone as well. */
+const isFolderGone = (one: Kept): boolean => one.folder !== undefined && (isBehindWorker(one) ? !holdsWorker(one.folder) : !exists(one.folder));
+/** Whether a website may be one of a Worker's under another name. Older installers did not write down whose folder it was that they set up. */
+const mayBeWorkers = (one: Kept): boolean => isBehindWorker(one) || (one.siteKey !== undefined && isFolderGone(one));
+
+/**
+ * Finds the websites that the Worker in a folder stands in front of. Nothing in that folder says which ones those are, and the line to paste has to hold the keys of all of them: one too many does no harm
+ * in it, and one that is missing leaves a website open. This computer has noted them, together with where that folder is. Besides those
+ *  - the key of one may be in the folder's settings, and nobody here has noted whose it is: it came with the folder, or from that website's private page;
+ *  - somebody may name one that was noted for another folder. Where there is no Worker any more, that was this one, under another name or at another place, and all of its websites come along.
+ * But a folder may be a copy, made for somebody else's website. Whatever a Worker in another folder stands in front of stays with that one, unless it is named here.
+ * Only init and update write any of it down. Whoever asks how a website is (check) may do that in another Worker's folder, while its own is on a disk that is not there.
+ */
+async function notedFor(options: Options, around: Surroundings, dir: string, project: Project): Promise<Noted> {
+    const all = kept(around).filter(({ siteKey }) => siteKey !== undefined);
+    const { key, endpoint } = findKey(dir, project, around);
+    /** Whether this is to change anything, or only asks. */
+    const isToNote = !options.dryRun && (options.command === "init" || options.command === "update");
+    // Whoever takes one out names it, and brings none along.
+    const names = [options.site, ...options.others].filter((one) => one !== "" && options.command !== "remove");
+    const hasKey = ({ siteKey }: Kept) => siteKey === key;
+    const isLost = (one: Kept) => one.folder === undefined || isFolderGone(one);
+    const asNew = (site: string, its: string, service: string): Kept => ({ ...notedAs(site, its, dir, service), isForWorker: true });
+    /** The website of a key that nobody here has noted. A key is shown to nobody but the service that it is for. */
+    const whose = async (its: string, service: string): Promise<Kept | undefined> => {
+        const site = options.dryRun ? undefined : await addressBy(around.fetch, service, its).catch(() => undefined);
+        return site === undefined ? undefined : asNew(site, its, service);
+    };
+
+    const noted = all.filter((one) => isNotedFor(one, dir));
+    // Where it is the only one, and stays that, whose it is makes no difference.
+    const hasMore = names.length > 0 || noted.length > 0 || options.key !== "";
+    const unknown = key !== "" && !all.some(hasKey) && hasMore ? await whose(key, serviceFor(endpoint)) : undefined;
+    const here = [...noted, ...(unknown === undefined ? [] : [unknown])];
+    const away = all.filter((one) => !here.includes(one));
+    // Of several whose folder is there none goes with another Worker: the line for that one has to stay whole.
+    const able = away.filter((one) => (one.isOneOfMany === true ? isLost(one) : mayBeWorkers(one) || hasKey(one)));
+    const meant = able.filter((one) => hasKey(one) && isLost(one));
+    for (const typed of able.length === 0 ? [] : names) {
+        const one = (await meantBy(typed, here, options, around)) === undefined ? await meantBy(typed, able, options, around) : undefined;
+        meant.push(...(one === undefined ? [] : [one]));
+    }
+    const gone = new Set(meant.filter(isLost).flatMap(({ folder }) => folder ?? []));
+    const come = away.filter((one) => meant.includes(one) || (one.isOneOfMany === true && one.folder !== undefined && gone.has(one.folder)));
+    // Where nobody can say whose a key is, whoever hands it over has.
+    const service = serviceFor(options.endpoint || endpoint);
+    const said = names.length === 0 ? undefined : asNew(/^https?:/i.test(names[0]) ? names[0] : `https://${names[0]}`, options.key, service);
+    const handed = options.key === "" ? undefined : (all.find(({ siteKey }) => siteKey === options.key) ?? (await whose(options.key, service)) ?? said);
+
+    // What was noted last comes first, and so does a key that is handed over: its website may have had another one here.
+    const those = [...(handed === undefined ? [] : [handed]), ...[...all, ...here.slice(noted.length)].filter((one) => one.key !== handed?.key && (here.includes(one) || come.includes(one)))];
+    const isIts = (one: Kept) => one === handed || one.isOneOfMany === true || hasKey(one) || come.includes(one);
+    const its = those.filter((one, nth) => isIts(one) && !those.slice(0, nth).some((newer) => isIts(newer) && isSameSite(one.site, newer.site)));
+    const earlier = those.filter((one) => !its.includes(one));
+
+    if (isToNote) {
+        /** What a website is noted as from now on. */
+        const asNow = (one: Kept): Partial<Kept> => {
+            if (handed !== undefined && earlier.includes(one) && isSameSite(one.site, handed.site)) {
+                return { folder: undefined, isForWorker: undefined, isOneOfMany: undefined };
+            }
+            const isHere = here.includes(one) || (come.includes(one) && isLost(one));
+            return isHere ? { folder: dir, ...(hasKey(one) || come.includes(one) ? { isForWorker: true } : {}) } : {};
+        };
+        const news = all.map((one): [Kept, Partial<Kept>] => [one, asNow(one)]);
+        renew(around, news.filter(([one, what]) => Object.entries(what).some(([name, value]) => one[name as keyof Kept] !== value)));
+        if (unknown !== undefined) {
+            keep(around, unknown);
+        }
+        if (handed !== undefined) {
+            keep(around, { ...handed, folder: dir, isForWorker: true, isOneOfMany: its.length > 1 ? true : undefined });
+        }
+    }
+    const back = come.filter(isLost);
+    if (back.length > 0 && (isToNote || options.dryRun)) {
+        around.out(`This Worker goes on with ${inWords([...back].reverse(), 10)}: this computer knows ${noun(back, "it", "them")} from ${gone.size === 0 ? "before" : `${[...gone].join(" and ")}, where there is no Worker any more`}.`);
+    }
+    const asHere = (some: Kept[]) => [...some].reverse().map((one) => ({ ...one, folder: dir }));
+    return { its: asHere(its), earlier: asHere(earlier), handed };
+}
+
+/**
+ * Stops where a website is to be signed up that this computer knows from a Worker in another folder. With a second key it would begin from nothing, and its owner would go on looking at the page of the first,
+ * where nobody is caught any more. One that is alone behind its Worker goes on with its key wherever it is named (notedFor): that only gets here where its name is the answer to a question.
+ */
+async function throwIfElsewhere(around: Surroundings, dir: string, news: string[], dryRun = false): Promise<void> {
+    const those = kept(around).filter((one) => mayBeWorkers(one) && !isNotedFor(one, dir) && news.some((at) => isSameSite(at, one.site)));
+    const off = dryRun ? new Set<string>() : await takenOff(around, those);
+    const there = those.filter(({ key }) => !off.has(key)).reverse();
+    if (there.length === 0) {
+        return;
+    }
+    const several = there.filter(({ isOneOfMany }) => isOneOfMany === true);
+    const folders = [...new Set(several.flatMap(({ folder }) => (folder !== undefined && holdsWorker(folder) ? [folder] : [])))];
+    const [is, it] = [`${inWords(there, 10)} ${noun(there, "is", "are")} signed up already on this computer`, noun(there, "it", "them")];
+    const how =
+        several.length === 0
+            ? `another folder. If this Worker was in that one, name ${it}, and it goes on with the key it has:\n${linesNaming(there)}\n`
+            : folders.length === 0
+              ? `a Worker whose folder is gone. If that was this one, name ${it}, and it goes on with all of its websites:\n${linesNaming(there)}\n`
+              : `the Worker in ${folders.join(" and ")}. What you paste into that one has to hold all its keys at once, so run this line there. To have ${it} behind this one instead, remove ${it} on ${noun(there, "its page", "their pages")} first: then ${noun(there, "it gets a new key", "they get new keys")} here. `;
+    throw new Error(`${is}, for ${how}Nothing was changed, and nobody was signed up.`);
+}
+
+/**
+ * How to go on with the websites of a Worker whose folder is gone, for whoever is in the folder of one that this computer knows nothing of: it may be the same. "" where there is none. start is what each of
+ * the lines to run begins with.
+ */
+function perhapsMoved(around: Surroundings, start = "  "): string {
+    const lost = kept(around).filter((one) => isBehindWorker(one) && isFolderGone(one)).reverse();
+    // More than the latest ones only confuse.
+    const lines = [...new Set(lost.map(({ folder }) => folder))].slice(-3).map((from) => {
+        const [first, ...others] = lost.filter(({ folder }) => folder === from);
+        return `\n${start}${RUN} ${inShort(first.site)}   (${others.length === 0 ? "" : `with ${inWords(others)}, `}in ${from} until now)`;
+    });
+    return lines.length === 0 ? "" : `Was this Worker in another folder until now? Then name one of its websites, and it goes on with all of them:${lines.join("")}`;
+}
+/** The same for whoever is about to paste a first key into it: that takes the place of all that it has. */
+function takesThePlace(around: Surroundings): string {
+    const moved = perhapsMoved(around, "       ");
+    return moved === "" ? "" : `\n     That takes the place of every key it has now. ${moved}`;
+}
+/** What is said where somebody wants to go on with a website in a folder that nothing is known of. */
+function noKeyIn(around: Surroundings, dir: string, project: Project): string {
+    const moved = isWorker(project, dir) ? perhapsMoved(around) : "";
+    return `No site key was found in this folder. ${moved === "" ? "Set" : `${moved}\nOtherwise set`} the website up first`;
+}
+
+/**
+ * Signs up several websites that one Worker stands in front of, and says how it is given all their keys at once (keysOfMany). Each is a website of its own at the
+ * service, with its own key and its own page. Nothing in the folder is edited: a Worker is put together by hand. Those from before keep their keys, whether they
+ * are named again or not: the line has to have all of them, because it takes the place of the one from before (notedFor).
+ */
+async function initMany(options: Options, around: Surroundings, dir: string, project: Project, helps: Helped[], { its, earlier, handed }: Noted): Promise<number> {
     const work: Work = { options, around, dir, project, changes: changesIn(dir, options.dryRun), tell: options.dryRun ? () => undefined : around.out, left: [], number: "", helps };
     const { tell, left } = work;
-    const many = manyHere(around, dir);
-    const before = kept(around).filter(({ folder, siteKey }) => folder === dir && siteKey !== undefined);
+    const noted = [...its, ...earlier];
+    const listsBefore = new Set(noted.map(({ list }) => list));
+    // They go by their addresses from here on, and one may have another by now than when it was signed up.
+    const before = options.dryRun ? noted : await upToDate(around, noted);
+    const many = before.slice(0, its.length);
+    /** The only one that it stood in front of until now. */
+    const only = its.length === (handed === undefined ? 1 : 2) ? many.find(({ key }) => key !== handed?.key) : undefined;
     let endpoint = (options.endpoint || (many.length > 0 ? serviceOf(many[0]) : DEFAULT_ENDPOINT)).replace(/\/+$/, "");
     let spec = options.package || specAt(endpoint);
     tell(seenAs(work));
     if (new Set([...many.map(({ site }) => site), options.site, ...options.others]).size > MOST_AT_ONE_WORKER) {
         throw new Error(`One Worker takes the keys of ${MOST_AT_ONE_WORKER} websites at the most. Make another Worker, in a folder of its own, for the others.`);
     }
-    const isOneOfThese = (at: string) => many.some(({ site }) => site === at);
     // Whoever types shop.com means www.shop.com where that is what it sends its visitors on to.
     const named: string[] = [];
     for (const typed of [options.site, ...options.others].filter((one) => one !== "")) {
-        named.push(options.dryRun || isOneOfThese(typed) ? typed : await whereItIs((await ownAddress(typed, around)).trim(), work));
+        if (options.dryRun) {
+            named.push(typed);
+            continue;
+        }
+        const own = (await ownAddress(typed, around)).trim();
+        const known = await meantBy(own, before, options, around);
+        const at = await whereItIs(known?.site ?? own, known === undefined ? work : { around, tell: () => undefined });
+        named.push(known?.site ?? at);
+        if (known !== undefined && hostOf(at) !== hostOf(known.site)) {
+            // The plugin goes by the name that visitors ask for. At the service its owner has to say that it is another one now.
+            left.push(`${inShort(known.site)} sends its visitors on to ${inShort(at)} by now. Open its page, press "Use ${inShort(at)}" there, and run this line again:\n       ${RUN} open ${inShort(known.site)}`);
+        }
     }
-    const sites: { site: string; ownerUrl: string; siteKey: string }[] = [];
-    let signedUp = 0;
+    if (named.length === 0) {
+        await throwIfNotMeant(options, around, many);
+    }
+    const isNamed = ({ site }: Pick<Kept, "site">) => named.some((one) => isSameSite(one, site));
+    const sites: OneOfMany[] = [];
+    /** Those of them that were signed up just now. */
+    const fresh: OneOfMany[] = [];
+    let watching = 0;
+    /** Those that the service does not have any more. */
+    const lost = options.dryRun ? new Set<string>() : await takenOff(around, before.filter((one) => isNamed(one) || many.includes(one)));
+    // A new one goes on the list of another that is named in the same line. Where there is none, its owner is asked.
+    const theirs = before.filter((one) => isNamed(one) && !lost.has(one.key));
+    const news = named.filter((at) => !theirs.some(({ site }) => isSameSite(at, site)));
+    await throwIfElsewhere(around, dir, news, options.dryRun);
+    const place = placeIn(options) ?? (options.dryRun || news.length === 0 ? { onto: null } : await placeForNew(around, dir, endpoint, news, theirs));
+    // Several that are not to be where the others are have a list of their own.
+    const itsPlace: Place = place.isUnwanted === true && news.length > 1 ? { onto: null } : place;
+    throwIfThere(itsPlace.onto, news, isSameSite, true);
     try {
         for (const at of [...many.map(({ site }) => site), ...named]) {
             if (sites.some(({ site }) => isSameSite(at, site))) {
                 continue;
             }
             const known = before.find(({ site }) => isSameSite(at, site));
-            const wasTakenOff = known?.siteKey !== undefined && !options.dryRun && (await isGone(around, serviceOf(known), known.siteKey));
-            if (wasTakenOff && !named.some((one) => isSameSite(one, known.site))) {
+            const wasTakenOff = known !== undefined && lost.has(known.key);
+            if (wasTakenOff && !isNamed(known)) {
                 // Its owner may have done that on its page, and named another one here, or none.
                 tell(`${inShort(known.site)} was taken off the service, and is left out. To sign it up once more, name it: ${RUN} ${inShort(known.site)}`);
                 continue;
@@ -2017,53 +2523,128 @@ async function initMany(options: Options, around: Surroundings, dir: string, pro
             if (known?.siteKey !== undefined && !wasTakenOff) {
                 sites.push({ site: known.site, ownerUrl: known.ownerUrl, siteKey: known.siteKey });
                 if (known.isOneOfMany !== true && !options.dryRun) {
-                    keep(around, { ...known, isOneOfMany: true });
+                    renew(around, [[known, { isOneOfMany: true, folder: dir }]]);
                 }
-                tell(`${inShort(known.site)} is signed up already, and keeps its key.`);
+                // That address may have been a mistake, or this folder a copy from another computer.
+                tell(`${inShort(known.site)} is signed up already, and keeps its key.${known === only && !isNamed(known) ? ` If it isn't behind this Worker, take it out of the line: ${RUN} remove ${inShort(known.site)}` : ""}`);
             } else if (options.dryRun) {
                 sites.push({ site: at, ownerUrl: "", siteKey: NO_KEY });
             } else {
                 if (known !== undefined) {
-                    tell(`${inShort(known.site)} was taken off the service in the meantime. It is signed up once more, and gets a new key and a new page.`);
+                    tell(signsUpAnew(known));
+                }
+                const signed = await signUp({ around, dir, tell: () => undefined, helps, isOneOfMany: true, place: itsPlace }, endpoint, at);
+                if (known !== undefined) {
                     forget(around, known);
                 }
-                const signed = await signUp({ around, dir, tell: () => undefined, helps, isOneOfMany: true }, endpoint, at);
-                sites.push({ site: signed.enrolled.site, ownerUrl: signed.ownerUrl, siteKey: signed.key });
+                fresh.push({ site: signed.enrolled.site, ownerUrl: signed.ownerUrl, siteKey: signed.key });
+                sites.push(...fresh.slice(-1));
                 spec = options.package || (signed.endpoint === DEFAULT_ENDPOINT ? specAt(DEFAULT_ENDPOINT) : signed.enrolled.package) || spec;
                 endpoint = signed.endpoint;
-                signedUp++;
+                watching += signed.enrolled.onlyWatches === true ? 1 : 0;
                 tell(`Signed up ${inShort(signed.enrolled.site)}.`);
             }
         }
     } catch (error) {
         if (sites.some(({ ownerUrl }) => ownerUrl !== "")) {
-            around.out(`\nThese are signed up, and keep their keys when you run the same line again:\n${listed(sites)}`);
+            around.out(`\nThese are signed up${areKept(around, sites) ? ", and keep their keys when you run the same line again" : ". Their links are only told once: save them now"}:\n${listed(sites)}`);
         }
         throw error;
     }
     if (sites.length === 0) {
-        throw new Error(`None of this Worker's websites is at the service any more. To sign them up once more, name them: ${RUN} ${many.map(({ site }) => inShort(site)).join(" ")}`);
+        throw new Error(`None of this Worker's websites is at the service any more. To sign them up once more, name them:\n${linesNaming(many)}`);
     }
+    if (watching > 0) {
+        tell(`${watching === 1 ? "It only watches" : "They only watch"} at first, as you chose on the page for all your websites.`);
+    }
+    if (place.says !== undefined) {
+        tell(place.says);
+    }
+    const asKept = ({ site, ownerUrl, siteKey }: OneOfMany): Kept => keptBy(around, siteKey) ?? { site, ownerUrl, key: markOf(siteKey), siteKey, endpoint };
+    const justNamed = new Set(sites.filter((one) => isNamed(one) || fresh.includes(one)).map(({ siteKey }) => markOf(siteKey)));
+    /** The list that they are on by now: the one that somebody has named, or one that they get together (lists.ts). Onto a named one go those that are named with it. Where none is, their owner has said that all of them are meant. */
+    const gathered = options.dryRun
+        ? null
+        : options.onto !== undefined
+          ? await putOn(around, options.onto, sites.filter((one) => !fresh.includes(one) && (named.length === 0 || isNamed(one))).map(asKept))
+          : await gather(around, (place.isUnwanted === true ? fresh : sites).map(asKept), { isJustNamed: ({ key }) => options.command === "init" && justNamed.has(key), isUnanswered: place.isUnanswered, isTold: place.says !== undefined });
+    keepOneOf(work, endpoint, sites);
     const cameFrom = await putIn(work, endpoint, spec, installedVersion(dir, PACKAGE));
     const deploys = "Deploy your Worker: npx wrangler deploy";
-    if (options.command === "update" && signedUp === 0) {
+    if (options.command === "update" && fresh.length === 0) {
         left.push(deploys);
     } else {
-        const names = sites.map(({ site }) => new URL(/^https?:/i.test(site) ? site : `https://${site}`).hostname);
+        const names = sites.map(nameOf);
         left.push(
             `Put the plugin into your Worker's file. A Worker that only stands in front of your websites is this line alone:\n${underAStep(`export { default } from "${PACKAGE}/cloudflare";`)}\n     Where your Worker is the website itself, leave its code as it is, and put the plugin around its answers, in place of export default app:\n${underAStep(AROUND_THE_APP)}\n     Then put this into its settings, in wrangler.jsonc:\n       "compatibility_flags": ["nodejs_compat"]`,
             deploys,
-            `${keysToPaste(sites.map(({ siteKey }, at) => `${names[at]}=${siteKey}`))}${endpoint === DEFAULT_ENDPOINT ? "" : `\n     And set ${ENDPOINT_NAME} to ${endpoint}, as a variable of the Worker.`}`,
+            `${keysToPaste(sites)}${only !== undefined && sites.some(({ siteKey }) => siteKey === only.siteKey) ? forItsNameOnly(only) : ""}${endpoint === DEFAULT_ENDPOINT ? "" : `\n     And set ${ENDPOINT_NAME} to ${endpoint}, as a variable of the Worker.`}${noted.length === 0 ? takesThePlace(around) : ""}`,
             `In Cloudflare's dashboard, under Workers Routes, send your websites to this Worker: ${names.map((name) => `${name}/*`).join(", ")}\n     Choose "Fail open" there. On the free plan a Worker answers 100,000 requests a day, and after that your visitors get your websites without the plugin. Otherwise they'd get an error.`,
         );
     }
     if (options.dryRun) {
         return sayDry(around, work.changes, left);
     }
-    around.out(`\nTheir private pages, with the live view. Keep these links to yourself:\n${listed(sites)}\n  To open all of them from this computer: ${runFrom(spec)} open\n`);
+    /** The page that these are on. That of others from this folder is not theirs, where the new ones were to have pages of their own. */
+    const together = gathered !== null && fresh.length > 0 && notOn(gathered, fresh).length === fresh.length ? null : gathered;
+    const isOpening = together !== null && fresh.length > 0 && around.isWatched;
+    if (options.command === "update" && !around.isWatched) {
+        // Nobody looks on, so it goes into some log, and a private link has no place there.
+        around.out(`\nTo open their private pages from the computer that they were set up on: ${runFrom(spec)} open`);
+    } else {
+        // Whoever names some hears of those. The others may be another client's.
+        const meant = named.length === 0 ? sites : sites.filter(({ siteKey }) => justNamed.has(markOf(siteKey)));
+        const isTold = together !== null && (options.onto !== undefined || listsBefore.has(listPage(together.list)));
+        sayPagesOf(around, together === null && fresh.length > 0 ? fresh : meant, { together, fresh, run: runFrom(spec), isOpening, isTold });
+    }
+    if (isOpening) {
+        around.browse(listPage(together.list));
+    }
+    around.out("");
     sayLeft(around, left);
     around.out(`\nWhether they are connected: ${runFrom(spec)} check`);
     return cameFrom === null ? 1 : 0;
+}
+
+/** A key in the settings of a Worker's folder says which Worker that is. So it has to be the key of one of its websites. */
+function keepOneOf(work: Work, endpoint: string, sites: Pick<Kept, "siteKey">[]) {
+    const { key, remembered } = findKey(work.dir, work.project, work.around);
+    if (key !== "" && remembered === undefined && !sites.some(({ siteKey }) => siteKey === key)) {
+        saveKey(work, endpoint, sites[0].siteKey ?? "");
+    }
+}
+
+/**
+ * Takes one of several websites out of what the Worker in a folder stands in front of, and says the line without it. It keeps its key and its page: it may go behind another Worker, or come back once it is
+ * named. Null where it is the only one that is left: then the plugin is to go out of that folder.
+ */
+async function removeOne(options: Options, around: Surroundings, dir: string, project: Project, all: Kept[]): Promise<number | null> {
+    const now = options.dryRun ? all : await upToDate(around, all);
+    const one = await meantBy(options.site, now, options, around);
+    if (one === undefined) {
+        throw new Error(`${isNoneOf(options.site, now)} Nothing was changed.`);
+    }
+    const others = now.filter((other) => other !== one);
+    const off = options.dryRun ? new Set<string>() : await takenOff(around, others);
+    const sites = others.filter(({ key }) => !off.has(key));
+    if (sites.length === 0) {
+        return null;
+    }
+    const work: Work = { options, around, dir, project, changes: changesIn(dir, options.dryRun), tell: options.dryRun ? () => undefined : around.out, left: [], number: "", helps: [] };
+    const { left } = work;
+    left.push(keysToPaste(sites), `In Cloudflare's dashboard, under Workers Routes, take ${nameOf(one)}/* away from this Worker.`);
+    if (!options.dryRun) {
+        // It may have had another key here before.
+        const its = kept(around).filter((other) => other.key === one.key || (isNotedFor(other, dir) && isSameSite(other.site, one.site)));
+        renew(around, its.map((each) => [each, { folder: undefined, isForWorker: true, isOneOfMany: undefined }]));
+    }
+    keepOneOf(work, serviceOf(sites[0]), sites);
+    if (options.dryRun) {
+        return sayDry(around, work.changes, left);
+    }
+    around.out(`${inShort(one.site)} is none of this Worker's websites any more. It keeps its key and its private page.\n`);
+    sayLeft(around, left);
+    return 0;
 }
 
 /** What somebody is told who asks how a website is that has no private page. */
@@ -2072,9 +2653,9 @@ const GUARDS_BY_ITSELF = "This website guards by itself. Nothing is sent to us, 
 const NOBODY_ELSE = "Nobody was signed up, and your website never sends anything to us or to anybody else. So there is no made-up company, no private page and no alerts.";
 /** What goes on after either of them: where its owner sees who was locked out. */
 const IN_ITS_LOG = " Who was locked out, and why, stands in your website's own log.";
-const NOT_SAID_IN_PHP = " The plugin for PHP does not say yet who was locked out.";
-/** The web server that runs PHP tells it who comes. Nobody is asked what stands in front of their website there: most would name that server, and then any visitor could write down who they are. */
-const FRONT_IN_PHP = " If something else stands in front of your web server, such as a load balancer, set CANTIC_TRUST_PROXY=1 where PHP runs. Without it nobody is locked out there.";
+const IN_PHPS_LOG = " Who was locked out, and why, stands in PHP's error log.";
+/** The web server that runs PHP tells it who comes. With that in mind nobody is asked to say what stands in front: most would name that server, and then any visitor could write down who they are. */
+const FRONT_IN_PHP = " If something else stands in front of your web server, such as a load balancer, that log says with the first visitor what to set.";
 /** Where many copies of a website run, each has to know whom another locked out. */
 /** The same word with a text behind it that nobody can guess, for a website of which many copies run. It is made here, so that nobody has to think of one. */
 const withText = (): string => `alone:${randomBytes(16).toString("hex")}`;
@@ -2566,7 +3147,9 @@ async function sayWhatIsLeft(work: Work, about: { endpoint: string; key: string;
     // The same for everybody, after anything the installer could not do itself: the key where the website runs, and putting
     // the website live. Where it is only brought up to date the key is there already.
     if (setting !== "" && isWorker(project, dir)) {
-        left.push(`Give your Worker its key. Run this in its folder:\n       npx wrangler secret put ${KEY_NAME}\n     and paste this when it asks:\n       ${key}${endpoint !== DEFAULT_ENDPOINT ? `\n     And set ${ENDPOINT_NAME} to ${endpoint}, as a variable of the Worker.` : ""}`);
+        left.push(
+            `Give your Worker its key. Run this in its folder:\n       npx wrangler secret put ${KEY_NAME}\n     and paste this when it asks:\n       ${key}${endpoint !== DEFAULT_ENDPOINT ? `\n     And set ${ENDPOINT_NAME} to ${endpoint}, as a variable of the Worker.` : ""}${ownerUrl === "" ? "" : takesThePlace(around)}`,
+        );
     } else if (setting !== "") {
         left.push(
             project.readsEnvFile
@@ -2587,9 +3170,10 @@ async function sayWhatIsLeft(work: Work, about: { endpoint: string; key: string;
         }
         // Once all of it is in the website's code the private page says what comes next, and not how to put it in.
         const result = key === "" ? null : await ask(around, endpoint, key, isWhole);
-        if (result?.site !== undefined && work.number !== "" && !kept(around).some((one) => one.key === markOf(key))) {
-            // It came with the key, from the private page: asking how the website is works from this computer as well then.
-            keep(around, { site: result.site, ownerUrl: "", key: markOf(key), siteKey: key, folder: dir });
+        const isForWorker = isWorker(project, dir);
+        if (result?.site !== undefined && (work.number !== "" || isForWorker) && !kept(around).some((one) => one.key === markOf(key))) {
+            // It came with the key, from the private page: asking how the website is works from this computer as well then. And a Worker may get a second website.
+            keep(around, { ...notedAs(result.site, key, dir, endpoint), ...(isForWorker ? { isForWorker } : {}) });
         }
         if (result?.connected) {
             around.out("");
@@ -2615,10 +3199,20 @@ function sayDry(around: Surroundings, changes: Changes, left: string[]): number 
     return 0;
 }
 
+/** Says what remove has done in a folder, or would do. */
+function sayTakenOut({ dryRun }: Options, around: Surroundings, changes: Changes) {
+    if (changes.shown().length > 0) {
+        around.out(`${dryRun ? "This is all that would change in this folder:" : "Taken out of this folder:"}\n\n${changes.shown().map((line) => `  ${line}`).join("\n")}\n`);
+    }
+}
+
 function sayLeft(around: Surroundings, left: string[]) {
     around.out(left.length === 1 ? "ONE STEP LEFT:" : `${left.length} STEPS LEFT:`);
     left.forEach((step, index) => around.out(`  ${index + 1}. ${step}`));
 }
+
+/** A Worker's file as people are told to make it where it only stands in front of a website: this line alone. */
+const ONLY_IN_FRONT = /^\s*export\s*\{\s*default\s*\}\s*from\s*["']@cantic\/maze\/cloudflare["']\s*;?\s*$/;
 
 /** Takes out of a website's folder what init put into it. What somebody wrote by hand is named, and left to them. */
 function remove(options: Options, around: Surroundings, dir: string, project: Project): number {
@@ -2690,8 +3284,10 @@ function remove(options: Options, around: Surroundings, dir: string, project: Pr
     ];
     const inFront = byHand.filter((file) => /\binFrontOf\b/.test(says(file)) && changes.read(siteFile(file)) !== null);
     left.push(...inFront.map((file) => `${file} stands in front of your own ${path.basename(siteFile(file))}, and somebody has changed it. Delete it, and give that one its name back.`));
+    const isForWorker = isWorker(project, dir);
+    const isOnlyInFront = byHand.length === 1 && ONLY_IN_FRONT.test(codeOf(says(byHand[0])));
     const lines = byHand.filter((file) => ![inFront, ours, changed].some((known) => known.includes(file)));
-    if (lines.length > 0) {
+    if (lines.length > 0 && !isOnlyInFront) {
         left.push(`${lines.join(", ")} still ${lines.length === 1 ? "names" : "name"} ${PACKAGE}, in lines of your own. Take those out.`);
     }
     if (project.installed) {
@@ -2699,28 +3295,39 @@ function remove(options: Options, around: Surroundings, dir: string, project: Pr
         const [program, ...args] = command.split(" ");
         if (options.install && byHand.length === 0 && (options.dryRun || managed(project, () => around.run(program, args, project.packageDir, true)) === true)) {
             changes.note(packageChange(project, dir, command));
-        } else {
+        } else if (!isOnlyInFront) {
             left.push(`Take the package out: ${command}`);
         }
     }
-    if (changes.shown().length === 0 && !project.installed && byHand.length === 0) {
+    /** The websites that this folder was set up for. One Worker may stand in front of several. */
+    const its = kept(around)
+        .filter((one) => (key !== "" && one.key === markOf(key)) || (isForWorker && isBehindWorker(one) && isNotedFor(one, dir)))
+        .reverse();
+    if (changes.shown().length === 0 && !project.installed && byHand.length === 0 && !(isForWorker && its.length > 0)) {
         around.out("There is nothing of the plugin in this folder.");
         return 0;
     }
-    if (had) {
-        left.push(`Take ${KEY_NAME} out where your website is hosted, if you put it there.`);
+    if (isOnlyInFront) {
+        const routes = its.length > 1 ? "open each of these websites and then Workers Routes. Delete their routes to this Worker." : "open your website and then Workers Routes. Delete the route to this Worker.";
+        left.push(`In Cloudflare's dashboard, ${routes} From that moment everything is as it was before.`, "Delete the Worker: npx wrangler delete");
+    } else if (isForWorker) {
+        left.push("Deploy your Worker: npx wrangler deploy", `Take its key away: npx wrangler secret delete ${KEY_NAME}`);
+    } else {
+        left.push(...(had ? [`Take ${KEY_NAME} out where your website is hosted, if you put it there.`] : []), "Deploy your website, the way you always do.");
     }
-    left.push("Deploy your website, the way you always do.");
-    around.out(`${options.dryRun ? "This is all that would change in this folder:" : "Taken out of this folder:"}\n\n${changes.shown().map((line) => `  ${line}`).join("\n")}\n`);
+    sayTakenOut(options, around, changes);
     sayLeft(around, left);
-    const page = kept(around).find((one) => key !== "" && one.key === markOf(key));
-    if (page?.folder !== undefined && !options.dryRun) {
-        // From now on nothing here belongs to that website.
-        keep(around, { ...page, folder: undefined });
+    if (isForWorker && !isOnlyInFront) {
+        around.out("\nIf it only stands in front of your website, do this instead: delete its route in Cloudflare's dashboard, under Workers Routes, and then the Worker: npx wrangler delete");
     }
+    if (!options.dryRun) {
+        // From now on nothing here belongs to them.
+        renew(around, its.filter((one) => isNotedFor(one, dir)).map((one) => [one, { folder: undefined, ...(isForWorker ? { isForWorker, isOneOfMany: undefined } : {}) }]));
+    }
+    const pages = its.filter(({ ownerUrl }) => ownerUrl !== "");
     around.out(
-        (number === ALONE ? "" : `\nWhat the service keeps of this website you delete on your private page, under Settings.`) +
-            (page === undefined ? "" : ` The link to it stays on this computer, in ${keptFile(around)}:\n  ${RUN} open ${page.site.replace(/^https?:\/\//, "")}`) +
+        (number === ALONE ? "" : `\nWhat the service keeps of ${its.length > 1 ? "these websites you delete on their private pages" : "this website you delete on your private page"}, under Settings.`) +
+            (pages.length === 0 ? "" : ` ${noun(pages, "The link to it stays", "The links to them stay")} on this computer, in ${keptFile(around)}:\n${pages.map(({ site }) => `  ${RUN} open ${inShort(site)}`).join("\n")}`) +
             (options.dryRun ? "\nNothing was changed. Run it again without --dry-run to do it." : ""),
     );
     return 0;
@@ -2827,7 +3434,13 @@ if (isStarted(process.argv[1], import.meta.url) && isKeeping(process.argv.slice(
                 return null;
             }
             const prompt = createInterface({ input: process.stdin, output: process.stdout });
-            // It is closed by Ctrl+C as well. The question would then never be over.
+            // Whoever presses Ctrl+C wants it to end, and not to go on without their answer.
+            prompt.once("SIGINT", () => {
+                prompt.close();
+                process.stdout.write("\n");
+                process.exit(130);
+            });
+            // Ctrl+D closes it, and so does the end of what comes in. The question would then never be over.
             const closed = new Promise<null>((resolve) => prompt.once("close", () => resolve(null)));
             const timer = withinMs === undefined ? undefined : setTimeout(() => prompt.close(), withinMs);
             // Whoever has begun to type is there, and is not hurried.

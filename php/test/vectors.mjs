@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const from = (name) => import(path.join(root, "dist", name));
-const [hunt, core, leaks, known, held, inner, inert, sent, rules, reading, small_, whose, address_, logins, marking, signed, tokens_, { createHands }, { createHouse }, { createCount }] = await Promise.all(["hunt.js", "core.js", "leaks.js", "known.js", "held.js", "inner.js", "inert.js", "sent.js", "rules.js", "reading.js", "small.js", "whose.js", "address.js", "logins.js", "marks.js", "signed.js", "tokens.js", "hands.js", "house.js", "street.js"].map(from));
+const [hunt, core, leaks, known, held, inner, inert, sent, rules, reading, small_, whose, address_, logins, marking, signed, tokens_, { createHands }, { createHouse }, { because }, { createCount, createStreet }] = await Promise.all(["hunt.js", "core.js", "leaks.js", "known.js", "held.js", "inner.js", "inert.js", "sent.js", "rules.js", "reading.js", "small.js", "whose.js", "address.js", "logins.js", "marks.js", "signed.js", "tokens.js", "hands.js", "house.js", "because.js", "street.js"].map(from));
 const { WAYS, TRICK } = await import(path.join(root, "demo/ways.mjs"));
 const { createHash } = await import("node:crypto");
 const { gzipSync } = await import("node:zlib");
@@ -99,6 +99,9 @@ const NAMELESS = [
 const methods = ["GET", "POST", "HEAD", "PUT", "DELETE", "OPTIONS", "TRACE", "PROPFIND", "DEBUG", "get", "REPORT", "QUERY", "MKCALENDAR", "purge", "VERSION-CONTROL", "TRACK", "CONNECT"];
 /** What is put at an address: a program, or what is none. */
 const PUT_AT = ["/uploads/a.jsp", "/uploads/a.php%20", "/a.PHP", "/a.php/", "/a.php;.jpg", "/a.php::$DATA", "/x/.htaccess", "/web.config", "/a.php%2520", "/files/holiday.jpg", "/dav/site/index.php", "/a.phpx", "/a.php?x=1", "/a.phar%00.jpg", "/a%2Ephp"];
+/** What tools say they are, and what others are called that are none. */
+const NAMED = ["TOOLS", "NO_TOOLS"].flatMap((name) => listIn("hunt.test.ts", name)).map((name) => ({ "user-agent": name }));
+if (NAMED.length < 50) throw new Error("the names of tools were not found");
 const headerSets = [
     ...[79, 80, 143].map((version) => ({ "user-agent": `Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version}.0.0.0 Safari/537.36`, "accept-language": "en-GB", "sec-fetch-site": "same-origin", "sec-fetch-mode": "navigate" })),
     {}, { "user-agent": "curl/8.7" }, { "user-agent": CHROME }, says("same-origin"), says("cross-site"), says("same-site"), says("none", "document"), says("same-origin", "image"), says("same-origin", "script"), { "user-agent": OLD_PHONE, "accept-language": "es" }, { "user-agent": NEW_PHONE, "accept-language": "es" },
@@ -788,7 +791,7 @@ const small = {
     signIns: BODIES.map(([type, body]) => [type, body, held.wrongSignIn(type, body, () => "made-up")]),
     proofs: each(["", "XSRF-TOKEN=abcdefgh%3D; session=1", "csrftoken=short", "a.csrf=0123456789; b_csrf-x=0123456789; c=1; d-xsrf=0123456789; e-csrf=0123456789; f-csrf=0123456789", "csrf=a b c d e f g h"], held.proofCookies),
     strangers: STRANGERS.flatMap((headers) => [[PROXY, ""], ["", ""], [PROXY, "shop.example.com"]].map(([address, site]) => { const kept = inner.strangersHeaders(H(headers), { address, site }, true); if (!("x-forwarded-for" in headers)) delete kept["x-forwarded-for"]; return [headers, address, site, kept]; })),
-    signs: targets.concat(LINKS, NAMELESS, aroundIt, BEHIND, [...SAID, ...BUILT_THINGS.map((said) => ["x", said]), ...BUILT_THINGS.map((said) => ["q", said])].map(([name, value]) => `/shop?${inQuery(name)}=${inQuery(value)}`)).flatMap((target) => [["GET", {}], ["GET", { "user-agent": "curl/8.9.1" }], ["GET", { "user-agent": "curl/8.9.1", authorization: "Bearer a" }], ["GET", { ...says("same-origin"), cookie: "session=1" }], ["POST", says("same-origin")]].map(([method, headers]) => [method, target, headers])).concat(headerSets.flatMap((headers) => ["/", "/api/admin/x", "/x?id=1%27", "/search?q=x%27%20union%20select%201,2,3--"].map((target) => ["GET", target, asLatin(headers)])), IN_HEADERS.map((headers) => ["GET", "/account", asLatin(headers)]), methods.flatMap((method) => ["/", "/api/admin/x"].map((target) => [method, target, {}])), PUT_AT.flatMap((target) => [["PUT", target, {}], ["put", target, {}], ["PUT", target, { authorization: "Basic a" }], ["PUT", target, { cookie: "_ga=1" }], ["GET", target, {}], ["POST", target, {}]])).map(([method, target, headers]) => [method, target, headers, hunt.signsOf({ method, target, headers: H(headers) }).map(asFound).sort()]),
+    signs: targets.concat(LINKS, NAMELESS, aroundIt, BEHIND, [...SAID, ...BUILT_THINGS.map((said) => ["x", said]), ...BUILT_THINGS.map((said) => ["q", said])].map(([name, value]) => `/shop?${inQuery(name)}=${inQuery(value)}`)).flatMap((target) => [["GET", {}], ["GET", { "user-agent": "curl/8.9.1" }], ["GET", { "user-agent": "curl/8.9.1", authorization: "Bearer a" }], ["GET", { ...says("same-origin"), cookie: "session=1" }], ["POST", says("same-origin")]].map(([method, headers]) => [method, target, headers])).concat(headerSets.flatMap((headers) => ["/", "/api/admin/x", "/x?id=1%27", "/search?q=x%27%20union%20select%201,2,3--"].map((target) => ["GET", target, asLatin(headers)])), IN_HEADERS.map((headers) => ["GET", "/account", asLatin(headers)]), NAMED.map((headers) => ["GET", "/", headers]), methods.flatMap((method) => ["/", "/api/admin/x"].map((target) => [method, target, {}])), PUT_AT.flatMap((target) => [["PUT", target, {}], ["put", target, {}], ["PUT", target, { authorization: "Basic a" }], ["PUT", target, { cookie: "_ga=1" }], ["GET", target, {}], ["POST", target, {}]])).map(([method, target, headers]) => [method, target, headers, hunt.signsOf({ method, target, headers: H(headers) }).map(asFound).sort()]),
     took: ["/login", "/konto", "/api/login", "/"].flatMap((p) => [200, 201, 204, 301, 302, 303, 304, 400, 401, 403, 500].flatMap((status) => ["", "text/html; charset=utf-8", "application/xhtml+xml", "Application/JSON"].flatMap((type) =>
         ["", "/", "/account", "/account?login=1", "/login", "/login?error=1", "/en/login#wrong", "login", "?error=1", "#wrong", "konto", "/konto", "/konto?falsch", "/konto/uebersicht", "https://shop.example.com", "https://shop.example.com/", "https://shop.example.com/login", "https://shop.example.com/konto?x", "//app.example.com/home", "HTTPS://shop.example.com?x=/login"]
             .filter((to) => to === "" || (status > 200 && status < 500)).map((to) => [[p, status, type, to], hunt.tookSignIn(p, status, type, to)])))),
@@ -824,9 +827,10 @@ const small = {
     ].map(([asked, connected, headers]) => {
         return [asked, connected, headers, core.frontSeen(asked, H(headers), { ...core.visitorConnected(connected, H(headers)), connected })];
     }),
+    street: Array.from({ length: 300 }, (_, seed) => streetPlayed(seed + 1)),
     counted: Array.from({ length: 400 }, (_, seed) => countedPlayed(seed + 1)),
     connected: [
-        ["203.0.113.5", {}], ["203.0.113.5", { "x-forwarded-for": "203.0.113.5" }], ["203.0.113.5", { "x-forwarded-for": "192.0.2.66, 203.0.113.5" }], ["203.0.113.5", { "x-forwarded-for": "203.0.113.5, 192.0.2.66" }], ["203.0.113.5", { "x-forwarded-for": "192.0.2.66" }], ["203.0.113.5", { "x-forwarded-for": "" }], ["203.0.113.5", { "x-real-ip": "203.0.113.5" }], ["203.0.113.5", { "x-real-ip": "192.0.2.66" }],
+        ["203.0.113.5", {}], ["203.0.113.5", { via: "" }], ["203.0.113.5", { via: " ", "x-forwarded-host": "" }], ["203.0.113.5", { "x-forwarded-for": "203.0.113.5" }], ["203.0.113.5", { "x-forwarded-for": "192.0.2.66, 203.0.113.5" }], ["203.0.113.5", { "x-forwarded-for": "203.0.113.5, 192.0.2.66" }], ["203.0.113.5", { "x-forwarded-for": "192.0.2.66" }], ["203.0.113.5", { "x-forwarded-for": "" }], ["203.0.113.5", { "x-real-ip": "203.0.113.5" }], ["203.0.113.5", { "x-real-ip": "192.0.2.66" }],
         ["203.0.113.5", { "x-forwarded-for": "192.0.2.66", "x-real-ip": "203.0.113.5" }], ["203.0.113.5", { via: "1.1 x" }], ["203.0.113.5", { "x-forwarded-proto": "https" }], ["203.0.113.5", { "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.5:4711" }], ["2001:db8:1:2::5", { "x-forwarded-for": "2001:db8:1:2::77" }], ["2001:db8:1:2::5", { "x-forwarded-for": "2001:db8:1:3::5" }], ["::ffff:203.0.113.5", { "x-forwarded-for": "203.0.113.5" }],
         ["203.0.113.5", { "x-real-ip": "127.0.0.1" }], ["203.0.113.5", { "x-forwarded-for": "127.0.0.1" }], ["203.0.113.5", { "x-forwarded-for": "10.0.0.7, 192.168.1.1" }], ["203.0.113.5", { "x-forwarded-for": "192.0.2.66, 10.0.0.9" }], ["203.0.113.5", { "x-forwarded-for": "10.0.0.7, 203.0.113.5" }], ["203.0.113.5", { "x-forwarded-for": "10.0.0.7", via: "1.1 x" }], ["203.0.113.5", { "x-forwarded-for": "10.0.0.7", "x-real-ip": "203.0.113.5" }], ["203.0.113.5", { "x-forwarded-for": "10.0.0.7", "x-real-ip": "192.0.2.66" }], ["203.0.113.5", { "x-real-ip": "nonsense" }],
         ["104.16.0.9", { "cf-connecting-ip": "203.0.113.5", "x-forwarded-for": "203.0.113.5" }], ["104.16.0.9", { "x-forwarded-for": "104.16.0.9" }], ["10.0.0.1", { "x-forwarded-for": "203.0.113.5" }], ["", { "x-forwarded-for": "203.0.113.5" }],
@@ -942,6 +946,33 @@ function handsPlayed(seed, many) {
     });
 }
 /**
+ * Days on which people and programs reach a website by a server on the way or past it, and whose request each of them is where nobody has said what stands in front, or its owner that nothing does
+ * (street.ts). The PHP plugin writes down no more of it than it takes to know, and that twice a day: so there are no more people than that, and hours without anybody between them.
+ */
+function streetPlayed(seed) {
+    let state = seed * 104729;
+    const draw = (below) => ((state = (Math.imul(state, 1103515245) + 12345) >>> 0), Math.floor((state / 4294967296) * below));
+    const clock = { at: 1_810_000_000_000 };
+    const whose = createStreet(() => clock.at);
+    const [people, through, isOpen] = [1 + draw(12), [0, 0, 1, 2][draw(4)], seed % 4 === 3];
+    // All people with the same browser, or some of them with others.
+    const person = () => ({ ...says("none", "document"), ...(seed % 2 === 0 ? {} : { "user-agent": `Mozilla/5.0 (Macintosh) Chrome/${140 + draw(3 + (seed % 7))}`, "accept-language": ["en", "es-ES,es;q=0.9"][draw(2)] }) });
+    const wrote = () => [{}, { via: "1.1 x" }, { "x-forwarded-for": `192.0.2.${draw(200)}` }, { "x-real-ip": "66.249.66.1" }, { "x-forwarded-proto": "https" }, { "cf-connecting-ip": "66.249.66.1" }, { via: "" }, { "x-forwarded-for": "10.0.0.7" }][draw(8)];
+    return [isOpen, Array.from({ length: 90 }, (_, nth) => {
+        const later = nth % 30 === 0 && nth > 0 ? [0, 13, 25][draw(3)] * 3600 + 60 : draw(60);
+        clock.at += later * 1000;
+        const [address, headers] = [
+            () => [`198.51.${draw(people)}.7`, person()],
+            () => (through === 0 ? [["127.0.0.1", "10.0.0.2", "104.16.0.9"][seed % 3], { ...person(), ...wrote() }] : [`192.0.2.${10 + draw(through)}`, { ...person(), via: "1.1 proxy.company.test" }]),
+            () => ["203.0.113.9", { "user-agent": "python-requests/2.32", ...wrote() }],
+            () => [["104.16.0.9", "10.0.0.4", ""][draw(3)], { "user-agent": "curl/8.7", ...wrote() }],
+        ][(seed % 3 === 0 ? [0, 1, 1, 1, 1, 2, 2, 3] : [0, 0, 0, 1, 2, 2, 2, 3])[draw(8)]]();
+        const { clientIp, vouched, isManys } = whose(address, H(headers), isOpen);
+        return [later, address, headers, [clientIp, vouched, isManys === true]];
+    })];
+}
+
+/**
  * Days on which people and programs come by as many servers as the owner counted, or by more, and whose request each of them is (createCount in street.ts). The PHP plugin writes down no more of it
  * than it takes to know, and that twice a day: so there are no more people than that, and hours without anybody between them.
  */
@@ -960,10 +991,12 @@ function countedPlayed(seed) {
         const who = [`198.51.${draw(people)}.7`, `2001:db8:${draw(people)}::${1 + draw(9)}`, "203.0.113.9", "10.0.0.7"][[0, 0, 0, 1, 2, 2, 3][draw(7)]];
         const hops = [() => usual(who), () => [who], () => ["1.1.1.1", ...usual(who)], () => [who, ...usual(who)]][draw(4) === 0 ? draw(4) : odd === 3 ? 0 : [0, 0, 1, 2][draw(4)]]();
         const via = [undefined, undefined, "1.1 x", "1.1 x, 1.1 Caddy", "1.1 a, 1.1 b, 1.1 c", ""][draw(6)];
-        const sent = [says("none", "document"), says("none", "document"), { "user-agent": "python-requests/2.32" }, { "user-agent": "ShopApp/4.2", authorization: "Bearer good" }, { "user-agent": "GoogleHC/1.0" }][draw(5)];
+        // All people with the same browser, or some of them with others, which one of them might also make up.
+        const browser = seed % 2 === 0 ? {} : { "user-agent": `Mozilla/5.0 (Macintosh) Chrome/${140 + draw(3 + (seed % 7))}`, "accept-language": ["en", "es-ES,es;q=0.9"][draw(2)] };
+        const sent = [{ ...says("none", "document"), ...browser }, { ...says("none", "document"), ...browser }, { "user-agent": "python-requests/2.32" }, { "user-agent": "ShopApp/4.2", authorization: "Bearer good" }, { "user-agent": "GoogleHC/1.0" }][draw(5)];
         const headers = { ...sent, ...(hops.length === 0 ? {} : { "x-forwarded-for": hops.join(", ") }), ...(via === undefined ? {} : { via }), ...(draw(9) === 0 ? { "cf-connecting-ip": "203.0.113.5" } : {}) };
-        const { clientIp, vouched } = whose(servers, H(headers));
-        return [later, connected, headers, [clientIp, vouched]];
+        const { clientIp, vouched, isManys } = whose(servers, H(headers));
+        return [later, connected, headers, [clientIp, vouched, isManys === true]];
     })];
 }
 const HANDS_PLAYED = Array.from({ length: 1200 }, (_, seed) => handsPlayed(seed + 1, 120));
@@ -1012,7 +1045,10 @@ const TYPED_IN = [
 const SAID_BACK = [
     { token: DRAWN }, { access_token: DRAWN, refreshToken: DRAWN_TOO, token_type: "Bearer", expires_in: 3600 }, { data: { session: { sid: DRAWN, csrfToken: DRAWN_TOO }, user: { id: DRAWN_TOO } } }, [{ jwt: TOKENS[0] }], { ok: true }, { token: "short" },
 ].map((said) => JSON.stringify(said));
+/** Every sign there is, by the words that the JavaScript plugin has for it, and one that nobody knows. */
+const EVERY_SIGN = [.../const BECAUSE: Record<Sign, string> = {([^]*?)\n};/.exec(fs.readFileSync(path.join(root, "src/because.ts"), "utf8"))[1].matchAll(/^    "?([a-z-]+)"?: "/gm)].map(([, sign]) => sign).concat("made-up");
 Object.assign(small, {
+    because: EVERY_SIGN.map((sign) => [sign, "/api/$1/PATH", because(sign, "/api/$1/PATH", "your site")]),
     signedInWith: SIGNED_IN_WITH.map(([headers, query]) => [headers, query, logins.thingsIn(H(headers), new URL(`https://shop.example.com/x?${query}`)).map(asOne)]),
     tokens: [...FORGERIES, ...TOKENS, ...ODDLY_WRITTEN].map((value) => {
         const token = tokens_.tokenOf(value, "session");
@@ -1967,9 +2003,10 @@ for (const [name, { says = saysCompany, steps, ...how }] of [...Object.entries(S
     const stepOf = (step, marks) => (typeof steps[step] === "function" ? steps[step](marks) : steps[step]);
     days.push(await lived(START + 5000 * 86_400_000, steps.length, (step, marks) => { const one = stepOf(step, marks); return [one[0], name, one.slice(1, 6), one[6]]; }, { says, ...how }));
 }
-// In two files, one after the other: PHP 7.4 has no room for both at once.
-for (const [name, what] of Object.entries({ "vectors.json": { siteKey: SITE_KEY, small }, "vectors-days.json": { texts, days } })) {
-    fs.writeFileSync(path.join(root, "php/test", name), JSON.stringify(what, (_name, value) => (typeof value === "string" ? value.toWellFormed() : value)));
+const written = (what) => JSON.stringify(what, (_name, value) => (typeof value === "string" ? value.toWellFormed() : value));
+// In two files, and each day a text of its own, opened when it is played: all of them at once take PHP 7.4 most of a gigabyte.
+for (const [name, what] of Object.entries({ "vectors.json": { siteKey: SITE_KEY, small }, "vectors-days.json": { texts, days: days.map(written) } })) {
+    fs.writeFileSync(path.join(root, "php/test", name), written(what));
 }
 const all = days.flatMap(({ steps }) => steps);
 const by = (whose) => all.filter((step) => step[7] === whose).length;

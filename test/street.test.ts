@@ -14,6 +14,8 @@ const PERSON = { "user-agent": "Mozilla/5.0 (Macintosh) Chrome/143", "sec-fetch-
 const VIA = { via: "1" };
 const headers = (more: Record<string, string> = {}) => new Headers({ "user-agent": "curl/8.7", ...more });
 const from = (count: number) => Array.from({ length: count }, (_, number) => `198.51.${number}.7`);
+/** People who have different browsers. */
+const people = (count: number) => from(count).map((address, number) => ({ address, browser: { ...PERSON, "user-agent": `Mozilla/5.0 (Macintosh) Chrome/${140 + number}` } }));
 
 describe("whose request it is, by how people come", () => {
     it("is whoever connected, whatever they wrote, once people come with nothing of a server in front", () => {
@@ -43,6 +45,79 @@ describe("whose request it is, by how people come", () => {
         const whose = createStreet();
         from(30).forEach((person) => whose(person, headers(PERSON)));
         whose("192.0.2.10", headers({ ...PERSON, via: "1.1 proxy.company.test" }));
+        expect(whose(HUNTER, headers(VIA))).toEqual({ clientIp: HUNTER, vouched: true });
+    });
+
+    it("is nobody's from the fifth browser on that comes by a server, on the very day on which that is put in front", () => {
+        const clock = { at: 1_800_000_000_000 };
+        const whose = createStreet(() => clock.at);
+        const front = "192.0.2.10";
+        from(60).forEach((person) => whose(person, headers(PERSON)));
+        clock.at += 60_000;
+        const by = people(8).map(({ address, browser }) => whose(front, headers({ ...browser, "x-forwarded-for": address })));
+        expect(by.map(({ vouched, isManys }) => [vouched, isManys === true])).toEqual([...Array(4).fill([true, false]), ...Array(4).fill([false, true])]);
+        expect(whose(front, headers({ "x-forwarded-for": HUNTER })), "nor is a program's").toEqual({ clientIp: front, vouched: false, isManys: true });
+        // Some do not write down whom they hand on.
+        const silent = people(5).map(({ browser }) => whose("192.0.2.77", headers({ ...browser, via: "1.1 a1b2.cdn.test" })));
+        expect(silent.at(-1)).toEqual({ clientIp: "192.0.2.77", vouched: false, isManys: true });
+        // Whoever comes past it is still themselves, and so is whoever wrote that they came by another one.
+        expect([whose(HUNTER, headers()), whose(HUNTER, headers(VIA))]).toEqual([{ clientIp: HUNTER, vouched: true }, { clientIp: HUNTER, vouched: true }]);
+        clock.at += 25 * 60 * 60_000;
+        from(60).forEach((person) => whose(person, headers(PERSON)));
+        expect(whose(front, headers(VIA)), "it is gone again").toEqual({ clientIp: front, vouched: true });
+    });
+
+    // Nobody is known behind such an address, whatever is done about it here. But its owner has to hear that the lock is off for all who come by it.
+    it("is nobody's behind a server with an address of the owner's own network, and shows from the fifth browser on that it is one", () => {
+        for (const front of ["10.0.0.2", "127.0.0.1", "fd00::2"]) {
+            for (const passedOn of [true, false]) {
+                for (const isOpen of [true, false]) {
+                    const whose = createStreet();
+                    from(60).forEach((person) => whose(person, headers(PERSON), isOpen));
+                    const said = (sent: Record<string, string>, address: string) => whose(front, headers(passedOn ? { ...sent, "x-forwarded-for": address } : sent), isOpen);
+                    from(9).forEach((address) => said({}, address));
+                    from(9).forEach((address) => said(PERSON, address));
+                    const by = people(6).map(({ address, browser }) => said(browser, address).isManys === true);
+                    expect(by, `${front} ${passedOn} ${isOpen}`).toEqual([false, false, false, false, true, true]);
+                    expect(said({}, HUNTER).isManys).toBe(true);
+                    expect(whose(HUNTER, headers(), isOpen)).toEqual({ clientIp: HUNTER, vouched: true });
+                }
+            }
+        }
+        const whose = createStreet();
+        expect(people(9).map(({ browser }) => whose("", headers(browser))).filter(({ isManys }) => isManys === true), "where nothing says where from there is no such address").toEqual([]);
+    });
+
+    it("is by Cloudflare's word whoever it says, and one of its addresses is never taken for a new server in front", () => {
+        for (const isOpen of [false, true]) {
+            const whose = createStreet();
+            from(3).forEach((person) => whose(person, headers(PERSON), isOpen));
+            const by = people(20).map(({ address, browser }) => whose("162.158.1.1", headers({ ...browser, "cf-connecting-ip": address, "x-forwarded-for": address }), isOpen));
+            expect(by).toEqual(people(20).map(({ address }) => ({ clientIp: address, vouched: true })));
+        }
+    });
+
+    it("is whoever connects where the owner said that nothing stands in front, until somebody puts a server there all the same", () => {
+        const [whose, front] = [createStreet(), "192.0.2.10"];
+        const said = (address: string, sent: Record<string, string> = {}) => whose(address, headers(sent), true);
+        // From the first request on, whatever they write. One browser may make up as many addresses as it likes.
+        from(40).forEach((address) => expect(said(HUNTER, { ...PERSON, "x-forwarded-for": address, via: "1.1 x" })).toEqual({ clientIp: HUNTER, vouched: true }));
+        // An office where everybody has another browser comes plainly.
+        people(40).forEach(({ browser }) => expect(said("198.51.100.9", browser)).toEqual({ clientIp: "198.51.100.9", vouched: true }));
+        // A web server that puts each visitor's address in the place of its own writes down the same one.
+        people(40).forEach(({ browser }) => expect(said("198.51.100.9", { ...browser, "x-forwarded-for": "198.51.100.9" })).toEqual({ clientIp: "198.51.100.9", vouched: true }));
+        expect(people(6).map(({ address, browser }) => said(front, { ...browser, "x-forwarded-for": address }).vouched)).toEqual([true, true, true, true, false, false]);
+        expect(said(front, { "user-agent": "curl/8.7", "x-forwarded-for": HUNTER })).toEqual({ clientIp: front, vouched: false, isManys: true });
+        expect(said(HUNTER, { via: "1.1 x" }), "and nobody else is let off by that").toEqual({ clientIp: HUNTER, vouched: true });
+    });
+
+    it("is still theirs where one browser makes up another address for each try", () => {
+        const whose = createStreet();
+        from(30).forEach((person) => whose(person, headers(PERSON)));
+        const tries = from(200).map((made) => whose(HUNTER, headers({ ...PERSON, "x-forwarded-for": made })));
+        expect(tries.filter(({ vouched }) => !vouched)).toEqual([]);
+        // A program may well go by many names. It is no person's browser under any of them.
+        people(30).forEach(({ address, browser }) => whose(HUNTER, headers({ "user-agent": browser["user-agent"], "x-forwarded-for": address })));
         expect(whose(HUNTER, headers(VIA))).toEqual({ clientIp: HUNTER, vouched: true });
     });
 
@@ -125,6 +200,16 @@ describe("whose request it is, by how many servers its owner counted", () => {
         expect(whose(1, program("1.1.1.1", HUNTER))).toEqual(is(HUNTER));
     });
 
+    it("is nobody's from the fifth browser on that comes by one more server, on the very day on which that is put in front", () => {
+        const whose = createCount();
+        from(60).forEach((one) => whose(1, person(one)));
+        const by = people(8).map(({ address, browser }) => whose(1, headers({ ...browser, "x-forwarded-for": `${address}, ${BALANCER}` })));
+        expect(by.map(({ vouched, isManys }) => [vouched, isManys === true])).toEqual([...Array(4).fill([true, false]), ...Array(4).fill([false, true])]);
+        expect(whose(1, program(HUNTER, BALANCER))).toEqual({ ...nobody(BALANCER), isManys: true });
+        // Once its owner counted it each of them is somebody, and whoever comes as it was counted is so all the time.
+        expect([whose(2, program(HUNTER, BALANCER)), whose(1, program(HUNTER))]).toEqual([is(HUNTER), is(HUNTER)]);
+    });
+
     it("counts who is signed in, where nobody comes with a browser, and not what only asks whether the website is well", () => {
         const whose = createCount();
         from(9).forEach((one) => whose(1, headers({ "x-forwarded-for": one, "user-agent": "GoogleHC/1.0" })));
@@ -156,9 +241,10 @@ describe("a server in Node that guards by itself", () => {
     let server: Server | undefined;
     afterEach(() => void server?.close());
 
-    /** Whether somebody who says that they came by a server on the way is still held after a trick. */
-    async function isHeld(options: { site?: string; trustProxy?: boolean | number }, peopleBefore: number, first: Record<string, string> = VIA, then: Record<string, string> = VIA): Promise<boolean> {
-        const plugin = mazeNode({ site: "cs_alone", warn: () => undefined, ...options });
+    const FRONT = "192.0.2.10";
+
+    /** A website behind the plugin that shows somebody signed in what is theirs. Gives how it is asked: x-test-from is the address that connects. */
+    async function listening(plugin: ReturnType<typeof mazeNode>) {
         server = createServer((req, res) => {
             Object.defineProperty(req.socket, "remoteAddress", { value: String(req.headers["x-test-from"]), configurable: true });
             delete req.headers["x-test-from"];
@@ -166,14 +252,19 @@ describe("a server in Node that guards by itself", () => {
         });
         await new Promise<void>((resolve) => server?.listen(0, "127.0.0.1", resolve));
         const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-        const ask = async (who: string, address: string, more: Record<string, string>) => (await fetch(at + address, { headers: { "x-test-from": who, connection: "close", ...more } })).text();
+        return async (address: string, sent: Record<string, string>) => (await fetch(at + address, { headers: { connection: "close", ...sent } })).text();
+    }
+
+    /** Whether somebody who says that they came by a server on the way is still held after a trick. */
+    async function isHeld(options: { site?: string; trustProxy?: boolean | number }, peopleBefore: number, first: Record<string, string> = VIA, then: Record<string, string> = VIA): Promise<boolean> {
+        const ask = await listening(mazeNode({ site: "cs_alone", warn: () => undefined, ...options }));
         for (const person of from(peopleBefore)) {
-            await ask(person, "/", PERSON);
+            await ask("/", { ...PERSON, "x-test-from": person });
         }
-        const hunter = { "user-agent": "python-requests/2.32", cookie: "session=ana" };
-        await ask(HUNTER, "/api/orders?id=1%27+OR+%271%27%3D%271", { ...hunter, ...first });
-        const shown = await ask(HUNTER, "/account", { ...hunter, ...then });
-        server.close();
+        const hunter = { "user-agent": "python-requests/2.32", cookie: "session=ana", "x-test-from": HUNTER };
+        await ask("/api/orders?id=1%27+OR+%271%27%3D%271", { ...hunter, ...first });
+        const shown = await ask("/account", { ...hunter, ...then });
+        server?.close();
         return shown === "public";
     }
 
@@ -181,6 +272,71 @@ describe("a server in Node that guards by itself", () => {
         for (const wrote of [VIA, { "x-forwarded-for": "1.1.1.1" }, { "x-real-ip": "66.249.66.1" }, { "cf-connecting-ip": "66.249.66.1" }] as Record<string, string>[]) {
             expect(await isHeld({}, 0, {}, wrote), JSON.stringify(wrote)).toBe(true);
         }
+    });
+
+    it.each([
+        ["nothing was in front until today", undefined, (one: string) => ({ "x-test-from": FRONT, "x-forwarded-for": one }), 1],
+        ["its owner counted one server", 1, (one: string) => ({ "x-test-from": "10.0.0.2", "x-forwarded-for": `${one}, ${FRONT}` }), 2],
+    ] as [string, number | undefined, (one: string) => Record<string, string>, number][])("lets everybody go who was locked out with somebody behind a new server in front, and its owner hears of it: %s", async (_, trustProxy, by, set) => {
+        const said: string[] = [];
+        const ask = await listening(mazeNode({ site: "cs_alone", warn: (line) => said.push(line), ...(trustProxy === undefined ? {} : { trustProxy }) }));
+        const partner = { "user-agent": "python-requests/2.32", cookie: "session=ana" };
+        for (const person of from(60)) {
+            await ask("/", trustProxy === undefined ? { ...PERSON, "x-test-from": person } : { ...PERSON, "x-test-from": "10.0.0.2", "x-forwarded-for": person });
+        }
+        await ask("/api/orders?id=1%27+OR+%271%27%3D%271", { "user-agent": "python-requests/2.32", ...by(HUNTER) });
+        expect(await ask("/account", { ...partner, ...by("198.18.0.9") }), "until then all of them seem to be one").toBe("public");
+        for (const { address, browser } of people(5)) {
+            await ask("/", { ...browser, ...by(address) });
+        }
+        expect(await ask("/account", { ...partner, ...by("198.18.0.9") })).toBe("hers");
+        const told = said.filter((line) => line.includes("a server on the way"));
+        expect(told).toEqual([`Cantic Maze locks out nobody who comes by ${FRONT}: many people do, so that's a server on the way. Did you put it in front of your site, such as a load balancer or a CDN? Then set CANTIC_TRUST_PROXY to ${set} where your site runs.`]);
+    });
+
+    const PLAINLY = (one: string) => ({ "x-test-from": one });
+    const PASSES_ON = " It also has to pass on who comes, in X-Forwarded-For. In nginx that's one line: proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;";
+    it.each([
+        ["it says who comes", undefined, PLAINLY, (one: string) => ({ "x-test-from": "10.0.0.2", "x-forwarded-for": one, "x-forwarded-proto": "https" }), "10.0.0.2", 1, ""],
+        ["it is on the same machine, and says nothing of who comes", undefined, PLAINLY, () => ({ "x-test-from": "127.0.0.1" }), "127.0.0.1", 1, PASSES_ON],
+        ["there are two of them", undefined, PLAINLY, (one: string) => ({ "x-test-from": "10.0.0.2", "x-forwarded-for": `${one}, 10.0.0.9` }), "10.0.0.2", 2, ""],
+        ["its owner said that nothing stands in front", 0, PLAINLY, (one: string) => ({ "x-test-from": "10.0.0.2", "x-forwarded-for": one }), "10.0.0.2", 1, ""],
+        ["its owner said so, and it has an address of the whole world", 0, PLAINLY, (one: string) => ({ "x-test-from": "192.0.2.10", "x-forwarded-for": one }), "192.0.2.10", 1, ""],
+        ["its owner counted one server", 1, (one: string) => ({ "x-test-from": "127.0.0.1", "x-forwarded-for": one }), (one: string) => ({ "x-test-from": "127.0.0.1", "x-forwarded-for": `${one}, 10.0.0.2` }), "10.0.0.2", 2, ""],
+    ] as [string, number | undefined, (one: string) => Record<string, string>, (one: string) => Record<string, string>, string, number, string][])("tells the owner once that nobody is locked out any more behind a server that is new in front, where %s", async (_, trustProxy, until, by, front, set, more) => {
+        const said: string[] = [];
+        const ask = await listening(mazeNode({ site: "cs_alone", warn: (line) => said.push(line), ...(trustProxy === undefined ? {} : { trustProxy }) }));
+        for (const person of from(30)) {
+            await ask("/", { ...PERSON, ...until(person) });
+        }
+        expect(said).toEqual([]);
+        for (const { address, browser } of people(30)) {
+            await ask("/", { ...browser, ...by(address) });
+        }
+        await ask("/api/orders?id=1%27+OR+%271%27%3D%271", { "user-agent": "python-requests/2.32", ...by(HUNTER) });
+        expect(await ask("/account", { "user-agent": "python-requests/2.32", cookie: "session=ana", ...by(HUNTER) })).toBe("hers");
+        expect(said).toEqual([`Cantic Maze locks out nobody who comes by ${front}: many people do, so that's a server on the way. Did you put it in front of your site, such as a load balancer or a CDN? Then set CANTIC_TRUST_PROXY to ${set} where your site runs.${more}`]);
+    });
+
+    it("says it once, and not twice, where such a server has stood in front from the first day on", async () => {
+        const said: string[] = [];
+        const ask = await listening(mazeNode({ site: "cs_alone", warn: (line) => said.push(line) }));
+        for (const { address, browser } of people(40)) {
+            await ask("/", { ...browser, "x-test-from": FRONT, "x-forwarded-for": address });
+        }
+        expect(said.filter((line) => line.includes(FRONT))).toEqual([expect.stringContaining("it can't tell your visitors apart")]);
+    });
+
+    it.each([["it is switched off", false, 0], ["it only watches", "watch", 1]] as const)("says nothing of such a server where %s", async (_, hunt, times) => {
+        const said: string[] = [];
+        const ask = await listening(mazeNode({ site: "cs_alone", hunt, warn: (line) => said.push(line) }));
+        for (const person of from(60)) {
+            await ask("/", { ...PERSON, "x-test-from": person });
+        }
+        for (const { address, browser } of people(40)) {
+            await ask("/", { ...browser, "x-test-from": FRONT, "x-forwarded-for": address });
+        }
+        expect(said.filter((line) => line.includes("a server on the way"))).toHaveLength(times);
     });
 
     it("holds one who writes that they came by a server on the way: once people came plainly, and at once where its owner said that nothing is there", async () => {

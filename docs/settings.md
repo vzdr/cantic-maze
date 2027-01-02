@@ -23,6 +23,8 @@ You don't need any of these to start. Set them where your site runs, like any ot
 | `CANTIC_SESSION_COOKIES=name` | Not for logins: that's `CANTIC_LOGIN_COOKIE`. This one skips every request with this cookie. Anyone who knows the name can use it to get past the plugin, so only set it if you have to |
 | `CANTIC_FOLLOW=off` | Only for Cloudflare's free plan: checks the first 128 KB of what's sent and no more, to save processor time |
 
+**In PHP-FPM's own files, put a word in quotation marks:** `env[CANTIC_SITE_KEY] = "off"`. Without them PHP-FPM takes `off` for nothing at all, and doesn't start.
+
 ## Which cookie says who's logged in?
 
 Log in to your site and look at its cookies in your browser. Delete one, and load the page again. The one that logs you out is it.

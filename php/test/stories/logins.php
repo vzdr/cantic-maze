@@ -484,6 +484,35 @@ foreach ($SITES as $what => [$address, $wrong, $right]) {
         $who[] = $at($store, '203.0.113.70', $address, $PYTHON, $wrong + ['sent' => "email=ana&password=guess-$guess"])[0];
     }
     check("$what: a script is stopped after ten wrong passwords", array_count_values($who), ['website' => 10, 'plugin' => 4]);
+    // A website that knows nobody for a while says so to a whole office, and all of them have the very same browser there.
+    [$store, $people] = [$opened(), range(1, 27)];
+    $types = static function (int $person, array $says, string $password) use ($at, $address, $CHROME, &$store): string {
+        return $at($store, '203.0.113.75', $address, $CHROME, $says + ['sent' => "email=person-$person&password=$password"])[0];
+    };
+    $was = count($told);
+    $who = array_map(static function (int $person) use ($types, $wrong): string {
+        return $types($person, $wrong, "of-$person");
+    }, $people);
+    check("$what: a whole office is told that theirs are wrong", [array_count_values($who), array_column(array_slice($told, $was), 'tripped')], [['website' => 27], [['sign-in']]]);
+    check("$what: and the first right one lets all of them back in", array_count_values(array_map(static function (int $person) use ($types, $right): string {
+        return $types($person, $right, "of-$person");
+    }, $people)), ['website' => 27]);
+    $store = $opened();
+    $tries = static function (int $from) use ($types, $wrong): array {
+        return array_count_values(array_map(static function (int $name) use ($types, $wrong): string {
+            return $types($name, $wrong, 'summer');
+        }, range($from, $from + 39)));
+    };
+    check("$what: whoever tries one password for each name is stopped all the same, in a browser after twenty-five and three more", $tries(1), ['website' => 28, 'plugin' => 12]);
+    $clock += 89;
+    check("$what: and has none more within a minute and a half", $tries(41), ['plugin' => 40]);
+    $clock += 1;
+    check("$what: and three more after that", $tries(81), ['website' => 3, 'plugin' => 37]);
+    $clock += 90;
+    check("$what: an office that tried in vain as often is let back in by the first right one then", array_count_values(array_map(static function (int $person) use ($types, $right): string {
+        return $types($person, $right, "of-$person");
+    }, $people)), ['website' => 27]);
+    $clock -= 180;
     $store = $opened();
     $who = [];
     foreach (range(1, 40) as $person) {
@@ -512,6 +541,34 @@ foreach ($SITES as $what => [$address, $wrong, $right]) {
     }
     check("$what: a script that looks around, and signs in with a name of its own in between, is stopped after ten as well", array_count_values($who), ['website' => 10, 'plugin' => 4]);
 }
+// By whatever word a website asks who somebody is, an office is an office, and one name that somebody guesses the password of is one name.
+[$address, $wrong, $right] = $SITES['the way back'];
+foreach (['dni=WHO', 'expediente=WHO&centro=12', 'customer%5Bcard_no%5D=WHO', 'brugernavn=WHO&lang=da'] as $field) {
+    $types = static function (string $who, array $says, string $password) use ($at, $address, $field, $CHROME, &$store): string {
+        return $at($store, '203.0.113.76', $address, $CHROME, $says + ['sent' => str_replace('WHO', $who, $field) . "&password=$password"])[0];
+    };
+    [$store, $who] = [$opened(), []];
+    foreach ([$wrong, $right] as $says) {
+        foreach (range(1, 27) as $person) {
+            $who[] = $types("person-$person", $says, "of-$person");
+        }
+    }
+    check("an office that signs in with $field is let back in by the first right password", array_count_values($who), ['website' => 54]);
+    [$store, $who] = [$opened(), []];
+    foreach (range(1, 30) as $guess) {
+        $who[] = $types('ana', $wrong, "guess-$guess");
+    }
+    $who[] = $types('ana', $right, 'right');
+    check("and whoever guesses the password of one person there is not: $field", array_count_values($who), ['website' => 25, 'plugin' => 6]);
+}
+// Beside the password there may be something that is no name at all.
+[$store, $who] = [$opened(), []];
+foreach (range(1, 60) as $try) {
+    $at($store, '203.0.113.77', '/news', $CHROME, ['type' => 'text/html', 'text' => '<h1>News</h1>']);
+    $at($store, '203.0.113.77', '/timetable', $CHROME, ['type' => 'text/html', 'text' => '<h1>Monday</h1>']);
+    $who[] = $at($store, '203.0.113.77', '/login', $CHROME, ['status' => 401, 'sent' => "class=5b&password=theirs-$try"])[0];
+}
+check('a class that only says which one it is, and where everybody has a password, is not taken for one pupil', array_count_values($who), ['website' => 60]);
 // Whoever guesses may do it through the website's own front end. That one asks for data, and never for a page.
 $store = $opened();
 foreach (['products', 'categories', 'banner'] as $what) {
@@ -548,6 +605,32 @@ foreach ([[], [$name]] as $light) {
 }
 $pack = [];
 check('nobody here knows what was shown to the other copy: a colleague may sign in only where that one holds it for no more', $may, ['plugin', 'website']);
+
+// A copy that locked out a whole office may be gone a minute later. The others only hear that it is held for little.
+/** How many sign-ins get through in so many minutes, with one every twenty seconds, for somebody who is held like that. */
+$tries = static function (string $from, array $headers, string $kind, int $minutes) use ($opened, $at, $now, &$clock, &$pack, $CHROME, $SITES): array {
+    $store = $opened();
+    $name = substr(hash('sha256', "cantic-decoy-visitor:cd_logins:$from\n{$headers['user-agent']}$kind"), 0, 16);
+    $pack = ['held' => [$name], 'light' => [$name]];
+    $clock += 61;
+    $at($store, '198.51.100.9', '/', $CHROME);
+    [$address, $wrong, $right] = $SITES['the way back'];
+    $who = [];
+    foreach (range(1, 3 * $minutes) as $person) {
+        $who[] = $at($store, $from, $address, $headers, $wrong + ['sent' => "email=person-$person&password=of-$person"])[0];
+        $clock += 20;
+    }
+    [$since, $refused] = [$clock, 0];
+    for ($person = 1; $person <= 200 && $at($store, $from, $address, $headers, $right + ['cookies' => ['sid=' . str_repeat('aB3', 9) . "$person; Path=/; HttpOnly"], 'sent' => "email=person-$person&password=of-$person"])[0] !== 'website'; $person++) {
+        $clock += 20;
+    }
+    $pack = [];
+    return [array_count_values($who), $clock - $since];
+};
+[$through, $waited] = $tries('203.0.113.49', $CHROME, "\nbrowser", 6);
+check('an office is back in a minute and a half after its login works again at the latest, also where more of them tried in vain meanwhile', [$through['website'], $waited <= 90], [12, true]);
+[$through, $waited] = $tries('203.0.113.50', $PYTHON, '', 6);
+check('a program has no more tries than it always had', [$through['website'], $waited > 1800], [3, true]);
 
 // ---- what an older version of the plugin wrote down
 
@@ -677,16 +760,20 @@ foreach (['a cookie' => [$cookieOf, 403], 'a token' => [$tokenOf, 404], 'a cooki
         foreach (['only noted' => $asTheyAre, 'locked out for' => $withALock] as $what => $rules) {
             Rules::goBy($rules);
             [$pack, $isNoted, $about] = [['takes' => $takes], $rules === $asTheyAre, "$what, with $by"];
-            [$store, $told, $there] = [$opened(), [], $anywhere()];
+            [$store, $told, $there, $lines] = [$opened(), [], $anywhere(), []];
+            $because = ['because' => new Because(new Memory($now), $now, static function (string $line) use (&$lines): void {
+                $lines[] = $line;
+            }, '', '')];
             foreach (['anna', 'ben'] as $who) {
                 $signsIn($store, $there, $PYTHON, $who, $drawn($who), $shownBy === $tokenOf ? $inToken($who) : []);
             }
             $signsIn($store, $anywhere(), $CHROME, 'ben', $drawn('ben at home'));
-            $goesOn = static function () use ($reads, $store, $there, $shownBy, $PYTHON, $bensWay, $no): array {
-                return array_merge($reads($store, $there, $shownBy('anna') + $PYTHON, 'anna', [1001, 1002, 1003]), $reads($store, $there, $shownBy('ben') + $PYTHON, 'ben', $bensWay, ['status' => $no]));
+            $goesOn = static function () use ($reads, $store, $there, $shownBy, $PYTHON, $bensWay, $no, $because): array {
+                return array_merge($reads($store, $there, $shownBy('anna') + $PYTHON, 'anna', [1001, 1002, 1003], [], $because), $reads($store, $there, $shownBy('ben') + $PYTHON, 'ben', $bensWay, ['status' => $no], $because));
             };
             check("Anna's letters are asked for, and then with Ben's login: $about", $goesOn(), array_fill(0, 7, 'website'));
-            $no === 401 && check('that counts once the website says who Ben is after all', $at($store, $there, '/api/me', $shownBy('ben') + $PYTHON)[0], 'website');
+            $no === 401 && check('that counts once the website says who Ben is after all', $at($store, $there, '/api/me', $shownBy('ben') + $PYTHON, [], $because)[0], 'website');
+            check("the website's log says so where that is all there is, and whether anything happened: $about", $lines, ["Cantic Maze " . ($isNoted ? 'noticed' : 'locked out') . " $there (python-requests/2.32)" . ($isNoted ? '' : ' for an hour') . ", because it tried to reach one person's things with another person's login." . ($isNoted ? ' It locks out nobody for that alone, so nothing happened.' : '')]);
             check("the service is told of it once, in a word that it knows, and of whom only where they are out: $about", array_map(static function (array $one): array {
                 return [$one['tripped'], $one['held'], $one['watch'], $one['visitor'] === '', $one['address'] === ''];
             }, array_values(array_filter($told, $isAccounts))), [[[$takes === [] ? 'harvest' : 'accounts'], !$isNoted, $isNoted, $isNoted, true]]);

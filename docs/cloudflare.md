@@ -80,10 +80,14 @@ www.yoursite.com=cd_...,app.yoursite.com=cd_...,test.yoursite.com=cd_...
 
 Then give each website its route to the same Worker.
 
-- **One more website later?** Run the same line with its address added. The others keep their keys.
+- **One more website later?** Run the installer with its address, in the same folder on the same computer. You get the line anew, with all keys in it. The others keep theirs.
+- **One less?** Run `npx @cantic/maze@latest remove test.yoursite.com` in that folder. You get the line without it. The website keeps its key and its page.
+- **Does one of them have more names?** `yoursite.com` and `www.yoursite.com` are the same website in that line. Add any other name yourself, with the same key: `yoursite.co.uk=cd_...`. The installer doesn't know that name, so add it again whenever you get a new line.
+- **Does one of them get a new name?** Open its page, and press **Use** with the new name there. Then run the line once more, with the new name in it: the Worker goes by the names.
+- **Did you move or rename the Worker's folder?** Run the installer there with the address of one of its websites. The others come along.
 - **Leave one alone for now?** Write `test.yoursite.com=off` in that line.
 - **More than about fifty?** Cloudflare takes 5 KB in one secret. So the installer makes more lines of it, for `CANTIC_SITE_KEY`, `CANTIC_SITE_KEY_2` and so on.
-- **See all of them at once:** `npx @cantic/maze@latest open` opens every private page. From then on **All websites** shows them in one list. There you can also have Slack, Teams or [your own system](your-own-system.md) tell you about all of them at once.
+- **One private link for all of them:** the installer gives you that, too. A website you add to the same line later joins it. Messages about all of them can go to one place. [How it works](many-websites.md)
 
 A website that isn't in the line is passed on as it is, and the Worker's log says so.
 

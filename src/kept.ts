@@ -11,9 +11,9 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import type { Surroundings } from "./cli.js";
+import type { Options, Surroundings } from "./cli.js";
 import { DEFAULT_ENDPOINT } from "./core.js";
-import { exists, read } from "./folders.js";
+import { exists, isSameFolder, read } from "./folders.js";
 
 /** What a website goes by where anybody may read it (keys.ts, where this is worked out as every platform can). */
 export const numberOf = (key: string): string => `cs_${createHash("sha256").update(`cantic-maze-site:${key}`).digest("hex").slice(0, 32)}`;
@@ -29,10 +29,14 @@ export interface Kept {
     folder?: string;
     /** Whether its owner was told what to do, and nothing in that folder says that it was done. */
     isByHand?: boolean;
-    /** Whether the Worker in that folder stands in front of other websites as well. */
+    /** Whether its key is for the Worker in that folder, which stands in front of it, and not for the website's own code. */
+    isForWorker?: boolean;
+    /** Whether that Worker stands in front of other websites as well. */
     isOneOfMany?: boolean;
     /** The maze service that it is signed up at, where that is not ours. */
     endpoint?: string;
+    /** The private link of the list that it is on, as far as this computer knows. It is empty where its owner wants it on none, and left out as long as nobody has asked. */
+    list?: string;
 }
 
 export const markOf = (key: string): string => createHash("sha256").update(`cantic-decoy-kept:${key}`).digest("hex").slice(0, 16);
@@ -210,14 +214,28 @@ export const keep = (around: Surroundings, one: Kept): boolean => change(around,
 /** Keeps a website's private page no longer: it is there no more. */
 export const forget = (around: Surroundings, gone: Kept): boolean => change(around, (all) => all.filter(({ key }) => key !== gone.key));
 
-/** The websites that were signed up for one Worker together (initMany), as they were given. */
-export const manyHere = (around: Surroundings, dir: string): Kept[] =>
-    kept(around)
-        .filter(({ folder, isOneOfMany, siteKey }) => folder === dir && isOneOfMany === true && siteKey !== undefined)
-        .reverse();
+/** Writes down what has changed of websites that are kept. Everything else of them stays as it is by now: another installer may have changed that. */
+export const renew = (around: Surroundings, news: [one: Kept, what: Partial<Kept>][]): boolean =>
+    news.length === 0 ||
+    change(around, (all) => {
+        const of = new Map(news.map(([{ key }, what]) => [key, what]));
+        return all.map((one) => ({ ...one, ...of.get(one.key) }));
+    });
+
+/** Notes which list websites are on, or that their owner wants them on none. */
+export const noteList = (around: Surroundings, those: Kept[], list: string): boolean => renew(around, those.map((one) => [one, { list }]));
+
+/** Whether a Worker stands in front of a website, and has its key. */
+export const isBehindWorker = ({ isForWorker, isOneOfMany, siteKey }: Kept): boolean => siteKey !== undefined && (isForWorker === true || isOneOfMany === true);
+/** Whether a website was last noted for this folder, in whatever way that is written. */
+export const isNotedFor = ({ folder }: Kept, dir: string): boolean => folder !== undefined && isSameFolder(folder, dir);
+/** Those that one Worker stands in front of together and that have a private page here, as they were given. */
+export const manyHere = (around: Surroundings, dir: string): Kept[] => kept(around).filter((one) => one.isOneOfMany === true && one.ownerUrl !== "" && isNotedFor(one, dir)).reverse();
 /** The maze service that a website was signed up at. An older version did not write that down, but its private page is there. */
 export const serviceOf = ({ endpoint, ownerUrl }: Kept): string => endpoint ?? (URL.canParse(ownerUrl) ? new URL(ownerUrl).origin : DEFAULT_ENDPOINT);
 /** The one to ask about a website: the one that was named, or else the one that it was signed up at, where this computer remembers it. No other has anything to do with its key. */
 export const serviceFor = (named: string, mine?: Kept): string => (named || (mine === undefined ? DEFAULT_ENDPOINT : serviceOf(mine))).replace(/\/+$/, "");
+/** The one to ask about a website: where it is a new one, and is to go onto a list, that is where the list is kept. */
+export const serviceWith = ({ endpoint, onto }: Options, mine?: Kept): string => serviceFor(endpoint || (mine === undefined ? (onto?.list.endpoint ?? "") : ""), mine);
 /** A website's address without what everybody leaves out. */
 export const inShort = (site: string): string => site.replace(/^https?:\/\//, "").replace(/\/+$/, "");

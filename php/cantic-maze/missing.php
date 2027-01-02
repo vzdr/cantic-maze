@@ -2,6 +2,8 @@
 // What is asked for and is not there. On a website that never hears of such addresses the web server comes here with them, if Setup.php or its owner told
 // it to: so the plugin sees them as well. Where one is nothing of the maze's, the answer is what the website said before.
 //
+// What the website said is in not-found.php beside this file. Where nothing stays beside it, as in Composer's folder, the page that loads this one says so: define('CANTIC_MAZE_MISSING', '/404.html').
+//
 // Like standalone.php this says nothing that an old PHP cannot read.
 
 if (isset($_SERVER['REDIRECT_REQUEST_METHOD'])) {
@@ -12,7 +14,7 @@ if (isset($_SERVER['REDIRECT_REQUEST_METHOD'])) {
 require __DIR__ . '/standalone.php';
 
 $canticMazePage = call_user_func(static function () {
-    $is = (is_file(__DIR__ . '/not-found.php') ? (array) require __DIR__ . '/not-found.php' : array()) + array('said' => null, 'page' => null);
+    $is = (is_file(__DIR__ . '/not-found.php') ? (array) require __DIR__ . '/not-found.php' : array()) + array('said' => defined('CANTIC_MAZE_MISSING') ? CANTIC_MAZE_MISSING : null, 'page' => null);
     $said = (string) $is['said'];
     http_response_code(404);
     $address = (string) strtok($said, '?#');

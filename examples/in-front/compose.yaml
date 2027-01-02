@@ -6,7 +6,7 @@ services:
     volumes: ["./shop.py:/shop.py:ro"]
     networks: [inside]
   maze:
-    image: ghcr.io/vzdr/cantic-maze:0.16.0
+    image: ghcr.io/vzdr/cantic-maze:0.17.0
     # cs_alone means only the lock. It never contacts us or anybody else.
     command: cs_alone shop:8000
     environment:

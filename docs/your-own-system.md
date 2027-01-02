@@ -11,11 +11,7 @@ On your private page, open **Settings**, then **Alerts**, **Somewhere else** and
 3. Tick **Tell it of everybody who is caught** if you want one message for each of them. Too much noise? Most of them only ask for `/.env` and leave. So pick [how deep somebody has to get](#how-deep-somebody-has-to-get) first. You can change both later.
 4. Press **Connect**, then **Send a test**.
 
-Many websites? Open **All websites** and press **Hear of all of them in one place**. Every message says which website it's from.
-
-That saves the same for every website on that page, and replaces what each of them had. If you change one website afterwards, only that one changes. A website you add later isn't included, so save it there once more.
-
-To change only how deep somebody has to get, use **Whom your own system hears of** on the same page. That goes to every website that already writes to a system of yours, with nothing to paste again.
+Many websites? Make [one private link for all of them](many-websites.md), and save the address once in the **Settings** of that page. It counts for every website there, also for those you add later. Every message says which website it's from.
 
 We never show the address or a header's value again. To change one, press **Change** and paste both again. So nobody who gets hold of your page can have your token sent to themselves.
 
@@ -27,19 +23,23 @@ You don't get one for every request. Somebody who is caught may send thousands.
 |---|---|
 | `caught` | Somebody was caught, or got as deep as you picked. Once for each visitor, the moment it happens. Only if you ticked it |
 | `caught-more` | More than 60 were caught within ten minutes. The others are counted in `count` |
-| `hunter` | Somebody worth looking at: an AI agent, someone who keeps at it, or someone in a browser who was locked out |
+| `hunter` | Somebody worth looking at: an AI agent, someone who keeps at it, someone in a browser who was locked out, or an attacker with many addresses |
 | `hunters` | How many more of those there were, at most every six hours. The number is in `count` |
 | `door-open` | One of your addresses gives personal data or a key to anyone who asks |
 | `door-kept` | Somebody was kept from such an address |
 | `plugin-gone`, `plugin-back` | The plugin stopped answering, or works again |
 | `update` | An update you shouldn't put off |
-| `page` | Your private page got a passkey or a new link |
-| `week` | The week in a few sentences |
+| `page` | Your private page can be opened in a new way, such as by a passkey, a new link or a list. Or a website was removed from Cantic Maze |
+| `week` | The week in a few sentences. If your websites share one link, it's one message about all of them |
 | `test` | You pressed **Send a test** |
 
 `hunter` comes on top of `caught`, however deep you picked. If you count attackers, count the different `visitor.id`s in `caught`.
 
-**Want an alarm for single events only?** Leave out every message with `"summary": true`. If you ticked **Tell it of everybody who is caught**, you don't miss anyone in a browser that way: each one who's locked out comes as a `hunter`. What's only counted in `hunters` are programs that didn't get as deep as you picked.
+**An attacker that reads the maze from thousands of addresses is one visitor.** You get `caught` for the first few, until it's clear that they belong together. Then one `hunter` tells you so, with the number in `visitor.addresses`. One that only walks into traps looks like many, and each address counts for itself.
+
+If it goes by the name of a browser, a customer at one of its addresses may get locked out with it. The message says so. If it only starts that later, you get one more.
+
+**Want an alarm for single events only?** Leave out every message with `"summary": true`. If you ticked **Tell it of everybody who is caught**, you don't miss anyone in a browser that way: whoever is locked out comes as a `hunter`. What's only counted in `hunters` are programs that didn't get as deep as you picked.
 
 ## How deep somebody has to get
 
@@ -84,7 +84,7 @@ Pick 2, and you hear of somebody the moment they open the hidden area. Whoever o
 |---|---|
 | `id` | The same each time a message is sent again. Use it to drop duplicates |
 | `summary` | `true` in `caught-more`, `hunters` and `week`, which only sum things up. `false` in all others |
-| `website` | Which of your websites |
+| `website` | Which of your websites. Empty where a message is about all of them |
 | `text` | The same in words, for a person |
 | `at`, `timestamp` | When it happened: as text, and in milliseconds since 1970 |
 | `visitor` | Who it's about. Only in `caught` and `hunter` |
@@ -96,6 +96,7 @@ About a visitor:
 |---|---|
 | `id` | A number for this visitor, the same in every message about them. After a quiet day they get a new one |
 | `ip`, `userAgent` | Where they came from, and what their browser or program calls itself |
+| `addresses` | How many addresses they came from so far. Only there if they keep changing it. `ip` is one of them then |
 | `kind` | `program`, `browser`, or `ai-agent` if it gave itself away |
 | `lockedOut` | Whether they're locked out. `false` while your website only watches, and after a first attack from a browser: [that takes three](how-it-works.md#2-telling-visitors-apart) |
 | `path` | The address they asked for |
@@ -117,6 +118,7 @@ These messages have IP addresses in them. Whoever can read your logs can read th
 | `accounts` | Had several people's logins, and tried to reach one person's things with another's. For that alone you get no message: it's only shown on your private page |
 | `forged` | Showed a login that it had made up or changed |
 | `sign-in` | Tried one wrong password after another |
+| `many-names` | Tried a wrong password for one name after another, in a browser. It can also be [a whole office while your login is broken](limits.md#who-it-can-hit-by-mistake) |
 | `stolen` | Used a key from the maze |
 | `marked`, `followed` | Was caught before, and came back as somebody else |
 | `disguise`, `mask`, `verb`, `bare-admin`, `probe` | Did several odd things that no visitor does |
@@ -147,6 +149,8 @@ export function isFromCantic(body, header, secret) {
     return given.length === right.length && timingSafeEqual(given, right);
 }
 ```
+
+**One private link for all your websites?** Then there's a second signature, made with one secret for all of them: `X-Cantic-Signature-All`. The secret is in the **Settings** of that page, and it's the same for websites you add later. A message about all of them only has this one.
 
 The messages come from the addresses at [maze.cantic.ai/ips.txt](https://maze.cantic.ai/ips.txt).
 

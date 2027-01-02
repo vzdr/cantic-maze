@@ -61,16 +61,49 @@ it("passes everybody on where a website has no key, or where that says off, and 
     const warned: string[] = [];
     const worker = withMaze({ warn: (said) => warned.push(said) });
     for (let nth = 0; nth < 3; nth++) {
-        expect(await ask(worker, "ana.example", "/?q=1+union+select+1,2,3--")).toBe("Ana's page");
+        expect(await ask(worker, "blog.ana.example", "/?q=1+union+select+1,2,3--")).toBe("Ana's page");
         expect(await ask(worker, "uat.ben.example", "/?q=1+union+select+1,2,3--")).toBe("Ana's page");
     }
-    expect(warned).toEqual(["Cantic Maze does nothing for ana.example: CANTIC_SITE_KEY has keys for www.ana.example, shop.ben.example, uat.ben.example, and none for this one."]);
+    expect(warned).toEqual(["Cantic Maze does nothing for blog.ana.example: CANTIC_SITE_KEY has keys for www.ana.example, shop.ben.example, uat.ben.example, and none for this one."]);
     expect(asked).toEqual([]);
     // Anybody can come by a name that they made up, where a Worker stands in front of all names there are.
     for (let nth = 0; nth < 100; nth++) {
         await ask(worker, `made-up-${nth}.ben.example`, "/");
     }
     expect(warned).toHaveLength(20);
+});
+
+it("takes a website for the same one with and without www, unless the line has both", async () => {
+    const warned: string[] = [];
+    const worker = withMaze({ warn: (said) => said.includes("does nothing") && warned.push(said) });
+    const packs = () => [...new Set(asked.filter((one) => one.endsWith("/v1/pack")).map((one) => one.split(" ")[0]))].sort();
+    for (const host of ["ana.example", "www.shop.ben.example", "www.uat.ben.example"]) {
+        await ask(worker, host, "/");
+    }
+    await vi.waitFor(() => expect(packs()).toEqual([ANAS, BENS]));
+    expect(warned).toEqual([]);
+    // Whoever is caught at the one name is no stranger at the other.
+    await ask(worker, "ana.example", "/pricing?ref=1+union+select+1,2,3--");
+    expect(await ask(worker, "www.ana.example", "/account")).toBe("sign in first");
+    expect(await ask(worker, "www.uat.ben.example", "/?q=1+union+select+1,2,3--"), "it is switched off").toBe("Ana's page");
+    asked.length = 0;
+    const apart = `${BOTH} ana.example=off www.shop.ben.example=cd_others`;
+    expect(await ask(worker, "ana.example", "/?q=1+union+select+1,2,3--", apart)).toBe("Ana's page");
+    await ask(worker, "www.shop.ben.example", "/", apart);
+    await vi.waitFor(() => expect(packs()).toEqual(["cd_others"]));
+});
+
+it("knows whoever it caught at every name that has the same key, and at no other website", async () => {
+    const worker = withMaze({ warn: () => undefined });
+    const set = `www.ana.example=${ANAS},ana.test=${ANAS},one.example=alone:the same long text,two.example=alone:the same long text`;
+    for (const host of ["www.ana.example", "one.example"]) {
+        await ask(worker, host, "/", set);
+        await settled();
+        await ask(worker, host, "/pricing?ref=1+union+select+1,2,3--", set);
+        expect(await ask(worker, host, "/account", set), host).toBe("sign in first");
+    }
+    expect(await ask(worker, "ana.test", "/account", set)).toBe("sign in first");
+    expect(await ask(worker, "two.example", "/account", set)).toBe("Ana's page");
 });
 
 it("goes by the keys that are set now", async () => {

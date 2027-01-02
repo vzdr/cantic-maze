@@ -8,12 +8,12 @@ import type { AddressInfo } from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import ts from "typescript";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { main, parse, type Surroundings } from "../src/cli.js";
 import { nameOf, OUTSIDE, runDemo, startDemo, whatToTry } from "../src/demo.js";
 import { ACCOUNTS, companyAt, MADE_UP_KEY, sessionOf, shopSays } from "../src/shop.js";
+import { buildInto } from "./built.js";
 
 const CURL = "curl/8.7.1";
 const PYTHON = "python-requests/2.32.3";
@@ -425,14 +425,9 @@ describe.skipIf(process.platform === "win32")("the real program", () => {
     let child: ChildProcess | undefined;
     beforeAll(() => {
         top = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-demo-"));
-        const src = path.join(import.meta.dirname, "..", "src");
         fs.writeFileSync(path.join(top, "package.json"), '{ "type": "module" }');
-        fs.mkdirSync(path.join(top, "dist"));
         fs.mkdirSync(path.join(top, "empty"));
-        for (const name of fs.readdirSync(src)) {
-            const { outputText } = ts.transpileModule(fs.readFileSync(path.join(src, name), "utf8"), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } });
-            fs.writeFileSync(path.join(top, "dist", name.replace(/\.ts$/, ".js")), outputText);
-        }
+        buildInto(path.join(top, "dist"));
     });
     afterAll(() => {
         child?.kill("SIGKILL");

@@ -12,14 +12,21 @@ const OURS = /^@php -r "@include '\.\/[^']*\/again\.php';"(?: \S+)+$/;
 /** What writes a website's first page whenever Composer installs. */
 const WRITES_IT = /^(?:drupal\/core-composer-scaffold|typo3\/cms-(?:core|composer-installers)|magento\/magento-composer-installer|(?:magento|mage-os)\/product-(?:community|enterprise)-edition)$/;
 
-/** The names of the packages that a website needs where it runs. */
-export function requiredBy(composer: string | null): string[] {
+/** What stands in a composer.json, as far as it matters here. */
+function manifest(composer: string | null): { require?: Record<string, string>; config?: { "vendor-dir"?: string } } {
     try {
-        return Object.keys((JSON.parse(composer ?? "{}") as { require?: Record<string, string> }).require ?? {});
+        return (JSON.parse(composer ?? "{}") ?? {}) as ReturnType<typeof manifest>;
     } catch {
-        return []; // Nobody can say what it needs.
+        return {}; // Nobody can say what a website needs then.
     }
 }
+
+/** The names of the packages that a website needs where it runs. */
+export const requiredBy = (composer: string | null): string[] => Object.keys(manifest(composer).require ?? {});
+
+/** The plugin's name for Composer, and the folder that it lies in where Composer has put it into a website (php/composer). Undefined where it has not. */
+export const COMPOSERS_NAME = "cantic/maze";
+export const byComposer = (composer: string | null): string | undefined => (requiredBy(composer).includes(COMPOSERS_NAME) ? `${manifest(composer).config?.["vendor-dir"] ?? "vendor"}/${COMPOSERS_NAME}/maze` : undefined);
 
 export const writesFirstPage = (composer: string): boolean => requiredBy(composer).some((name) => WRITES_IT.test(name));
 

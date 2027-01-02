@@ -109,6 +109,8 @@ const WITH_A_KEY = 2;
  * one after the other.
  */
 const RUN_OUT_AT_ONCE = 500;
+/** So many different passwords people try for their own name, one with another, who are told that each of them is wrong. */
+const TRIES_FOR_ONE_NAME = 3;
 /** So many things of one folder that a visitor was given make it one where it looks things up. */
 const BESIDE_EACH_OTHER = 3;
 /**
@@ -271,6 +273,12 @@ export function createScales(now: () => number, whose: "enough" | "people" = "en
         }
     }
 
+    /**
+     * Whether the wrong sign-ins were for many names, with a few passwords for each. A website that knows nobody for a while says so to a whole office, and every one of them types their own. Whoever tries
+     * one password for each name that there is looks just like it, so it is a sign all the same. But it is one that a right sign-in makes up for.
+     */
+    const isOfMany = ({ signIns, triedFor, runOut }: Tally): boolean => runOut.size < RUN_OUT_AT_ONCE && triedFor.size * TRIES_FOR_ONE_NAME >= signIns.size;
+
     /** What is in a tally, leaving out every address that has since turned out to be ordinary. because is told what it goes by, where that may turn out to be ordinary later. */
     function verdict(tally: Tally, { hasKey = false, suspect = false, mostGiven = Number.POSITIVE_INFINITY, walked = 0, pathname, isOnes = false, isAnApps, readsPages = false }: Asked, isGiven: boolean, because: (things: string[], least: number, mayBeThere?: boolean) => void): Sign | null {
         /** How much is enough: for something that looks like a hunter of a while ago, a third. */
@@ -292,14 +300,14 @@ export function createScales(now: () => number, whose: "enough" | "people" = "en
         const mostly = (turnedAway: number) => turnedAway >= usual.timesServed * served;
         // Nothing but wrong sign-ins: where a website's own server passes its visitors' sign-ins on, some are right.
         if ((tally.signIns.size + tally.unknown.size >= enough("signIns") || tally.runOut.size >= RUN_OUT_AT_ONCE) && tally.signedIn.length === 0 && served <= 1) {
-            return "sign-in";
+            return whose === "people" && isOfMany(tally) ? "many-names" : "sign-in";
         }
         // Whatever else somebody is given, they guess all the same. Only a front end on a server of the website's own passes on what its visitors type, and one that guesses may be among
         // them: that is a program that is given data here, and never a page.
         if (isOnes && !(whose === "enough" && served > 1 && !readsPages)) {
             const passwords = [...tally.triedFor].map(([name, tried]) => ({ name, count: tried.size }));
             // So many for one name are nobody's who knows theirs. That another sign-in was right says nothing: whoever guesses may have a name of their own here.
-            if (passwords.some(({ name, count }) => name !== "" && count >= enough("signIns"))) {
+            if (passwords.some(({ name, count }) => name !== "" && !name.startsWith("?") && count >= enough("signIns"))) {
                 return "sign-in";
             }
             // One for each of many names: that goes for what somebody runs by hand. Where a website knows nobody for a while, a whole office of people is told that all of theirs are wrong.

@@ -1,4 +1,4 @@
-Every request of npm run compare, and every answer, on Node. Version 0.16.0, 2027-01-01.
+Every request of npm run compare, and every answer, on Node. Version 0.17.0, 2027-01-02.
 
 demo/compare.mjs wrote this file. "without" is the shop as it is, and "with" the same shop with the plugin.
 Both were asked the same, one after the other. Long answers are cut. All names in them are made up.

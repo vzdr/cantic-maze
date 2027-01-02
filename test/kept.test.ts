@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Surroundings } from "../src/cli.js";
-import { forget, isKeptDamaged, keep, type Kept, kept, whyShut } from "../src/kept.js";
+import { forget, isKeptDamaged, keep, type Kept, kept, renew, whyShut } from "../src/kept.js";
 import { buildInto } from "./built.js";
 
 /** What was given to somebody, by the names it was opened by. Only root may give anything away, and these tests are not run by root. */
@@ -63,6 +63,15 @@ describe("what is kept", () => {
         expect(forget(around, a("ben"))).toBe(true);
         expect(names()).toEqual(["cid", "ana"]);
         expect(fs.readdirSync(home), "and nothing else is left there").toEqual(["websites.json"]);
+    });
+
+    it("changes only in what somebody changes: an installer that runs at the same time may have written the rest", () => {
+        const { around } = computer();
+        keep(around, a("ana"));
+        const [asItWas] = kept(around);
+        renew(around, [[asItWas, { list: "https://maze.cantic.ai/a/cg_0a" }]]);
+        renew(around, [[asItWas, { isOneOfMany: true, folder: undefined }]]);
+        expect(kept(around)).toEqual([{ ...a("ana"), list: "https://maze.cantic.ai/a/cg_0a", isOneOfMany: true }]);
     });
 
     it("stays where its owner has put it, with a link to it in its place", () => {

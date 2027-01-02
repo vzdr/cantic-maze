@@ -234,7 +234,9 @@ final class Setup
         if (!class_exists(Files::class, false)) {
             require_once __DIR__ . '/Store.php';
         }
-        foreach (method_exists(Files::class, 'outsideWordPress') ? Files::outsideWordPress(self::real(dirname($folder)) . '/' . basename($folder), $key) : [] as $kept) {
+        $at = self::real(dirname($folder)) . '/' . basename($folder);
+        // What is wrong with the settings is written down without the key, which stands in them (Settings.php).
+        foreach (method_exists(Files::class, 'outsideWordPress') ? array_unique(array_merge(Files::outsideWordPress($at, $key), Files::outsideWordPress($at, ''))) : [] as $kept) {
             $there = new Files($kept);
             if (@is_dir($kept) && $there->isOurs()) {
                 $there->clear();

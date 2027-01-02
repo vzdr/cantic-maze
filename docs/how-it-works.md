@@ -29,7 +29,7 @@ Someone without a login is three things together: the address, the browser, and 
 - **People aren't locked out for sharing an address** with an attacker. A customer who is logged in stays logged in, even with exactly the same browser on the same network. If they weren't logged in, or in some cases if your site was restarted since, [they log in](limits.md#who-it-can-hit-by-mistake).
 - **If a login is stolen,** and the thief attacks with it, that login stops working for both of them. The owner sees your site logged out, logs in again and carries on.
 
-**When someone without a login comes back from another address,** they're recognised if they kept their cookies, or if they use a fake key from the maze. If they threw everything away, they start as a stranger. An attack they send is still refused, like anyone's.
+**When someone without a login comes back from another address,** they're recognised if they kept their cookies, or if they use a fake key from the maze. If they threw everything away, they start as a stranger. An attack they send is still refused, like anyone's. And if they keep changing their address while they read the maze, your private page soon shows all those addresses as one attacker.
 
 What's still open is in [What it can't do](limits.md#what-can-get-past-it).
 

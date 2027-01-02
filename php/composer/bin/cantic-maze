@@ -1,0 +1,110 @@
+#!/usr/bin/env php
+<?php
+// Says in a website which one it is, so that it finds its private page:
+//
+//   composer exec cantic-maze cs_...
+//
+// It writes that number into cantic-maze.php beside composer.json. All else that stands in there stays as it is.
+
+/** Reads a settings file for another one of these ($whatIsIn): why it gives back no list, which names are in that, and the key. It says so behind a mark, for the file may say something as well. */
+$reads = static function (string $file, string $mark): void {
+    // Many such a file ends whoever opens it by itself.
+    define('CANTIC_MAZE', true);
+    [$list, $why] = [null, ''];
+    register_shutdown_function(static function () use (&$list, &$why, $mark): void {
+        $last = error_get_last();
+        while (ob_get_level() > 0 && @ob_end_clean()) {
+            // What it said besides is not for anybody.
+        }
+        if ($why === '' && !is_array($list)) {
+            $why = $last !== null && in_array($last['type'], [E_ERROR, E_COMPILE_ERROR], true) ? "$last[message] on line $last[line]" : 'it gives back no list';
+        }
+        $key = $list['key'] ?? null;
+        echo $mark, json_encode(['why' => $why, 'names' => array_map('strval', array_keys((array) $list)), 'key' => is_scalar($key) ? (string) $key : ''], JSON_PARTIAL_OUTPUT_ON_ERROR);
+    });
+    ob_start();
+    try {
+        $list = (static function () {
+            return include func_get_arg(0);
+        })($file);
+    } catch (\Throwable $error) {
+        $why = $error->getMessage() . ' on line ' . $error->getLine();
+    }
+};
+
+$writes = static function (string $number): void {
+    $stop = static function (string $why): void {
+        fwrite(STDERR, "$why\n");
+        exit(1);
+    };
+    if (preg_match('/^cs_[0-9a-f]{32}$/D', $number) !== 1) {
+        $stop("Add your website on https://maze.cantic.ai. Its private page shows the line to run here:\n  composer exec cantic-maze cs_...");
+    }
+    // load.php knows where the plugin looks for that file. Composer may have to be asked for it, and says itself where it is.
+    $vendor = isset($GLOBALS['_composer_autoload_path']) ? dirname($GLOBALS['_composer_autoload_path']) : dirname(__DIR__, 3);
+    is_file("$vendor/composer/InstalledVersions.php") && require_once "$vendor/composer/InstalledVersions.php";
+    require_once dirname(__DIR__) . '/load.php';
+
+    $folder = dirname(CANTIC_MAZE_CONFIG);
+    $file = (realpath($folder) ?: $folder) . '/' . basename(CANTIC_MAZE_CONFIG);
+    /**
+     * What stands in a settings file. Another PHP reads it: a file that has a function of its own in it can't be read twice by the same one, and with some mistakes PHP ends whoever reads it.
+     * Null where this one can't have another do so.
+     */
+    $whatIsIn = static function (string $file): ?array {
+        [$mark, $nowhere] = [bin2hex(random_bytes(8)), DIRECTORY_SEPARATOR === '\\' ? 'NUL' : '/dev/null'];
+        $other = function_exists('proc_open') && PHP_BINARY !== '' ? @proc_open([PHP_BINARY, __FILE__, '--reads', $file, $mark], [['file', $nowhere, 'r'], ['pipe', 'w'], ['file', $nowhere, 'w']], $pipes) : false;
+        if (!is_resource($other)) {
+            return null;
+        }
+        $said = explode($mark, (string) stream_get_contents($pipes[1]), 2)[1] ?? '';
+        fclose($pipes[1]);
+        proc_close($other);
+        return json_decode($said, true);
+    };
+    $entry = "'key' => '$number'";
+    /** The number that a website has by its key. */
+    $numberOf = static function (string $key): string {
+        return strncmp($key, 'cd_', 3) === 0 ? 'cs_' . substr(hash('sha256', "cantic-maze-site:$key"), 0, 32) : $key;
+    };
+    $byHand = static function () use ($stop, $file, $entry): void {
+        $stop(is_file($file) ? "Put this into the list in $file:\n  $entry," : "Make the file $file with this in it:\n  <?php return [$entry];");
+    };
+    [$was, $text, $changed] = [null, "<?php\n// Which website this is, for Cantic Maze. The number opens nothing, so it may be in your repository.\nreturn [$entry];\n", 1];
+    if (is_file($file)) {
+        $was = $whatIsIn($file);
+        $was === null && $byHand();
+        $was['why'] === '' || $stop("PHP can't read your settings in $file: $was[why]. Mend that file or delete it, and run this once more.");
+        $before = (string) file_get_contents($file);
+        $text = in_array('key', $was['names'], true)
+            ? preg_replace('/([\'"])key\1\s*=>\s*([\'"])[^\'"]*\2/', $entry, $before, -1, $changed)
+            : preg_replace('/\breturn\s*(?:\[|array\s*\()/', "$0$entry, ", $before, -1, $changed);
+    }
+    if (($was['key'] ?? '') !== $number) {
+        // It may only be a link to the one that all deployments share, and be open to nobody else.
+        $its = realpath($file) ?: $file;
+        $new = "$its.new";
+        $isThere = $changed === 1 && @file_put_contents($new, $text) !== false && (!is_file($its) || @chmod($new, fileperms($its) & 0777));
+        $is = $isThere && $was !== null ? $whatIsIn($new) : null;
+        // All that it said before it has to say now as well. Where there was no such file it is known what is in it.
+        $isRight = $was === null ? $isThere : $is !== null && $is['why'] === '' && $is['key'] === $number && array_diff($was['names'], $is['names']) === [];
+        if (!$isRight || !@rename($new, $its)) {
+            $isThere && @unlink($new);
+            $byHand();
+        }
+    }
+    echo basename($file), " says which website this is.\n";
+    $before = $numberOf($was['key'] ?? '');
+    if (preg_match('/^cs_[0-9a-f]{32}$/D', $before) === 1 && $before !== $number) {
+        echo "Until now it named another one, $before. Is that one gone, or the same under its old address? Then all is well.\n",
+            "Do both run from this folder? Then the other one has lost its private page. Name both, with the address of the new one, in the place of that 'key' in $file:\n",
+            "  'key' => (\$_SERVER['HTTP_HOST'] ?? '') === 'the-new-website.com' ? '$number' : '$before',\n";
+    }
+    // Put in by hand, or by the one file, before (docs/php.md): whichever is loaded first runs, and that is most often the older one.
+    foreach (array_merge(glob(dirname($file) . '/cantic-maze*/standalone.php') ?: [], glob(dirname($file) . '/*/cantic-maze*/standalone.php') ?: []) as $older) {
+        echo "The plugin is in this website already, in ", dirname($older), ". Delete that folder, or the one from Composer does nothing.\n";
+    }
+    echo "Commit it with composer.json and composer.lock, and deploy your website the way you always do.\nYour private page says by itself once it is connected.\n";
+};
+
+($argv[1] ?? '') === '--reads' ? $reads($argv[2] ?? '', $argv[3] ?? '') : $writes(trim($argv[1] ?? ''));

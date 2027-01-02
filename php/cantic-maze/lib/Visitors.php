@@ -213,10 +213,18 @@ final class Visitors
         [$address, $vouched] = self::behind($connected, $headers);
         $hops = self::publicHops($headers);
         $wrote = $hops !== [] ? end($hops) : self::saidToBe($headers);
-        if (!$vouched || $address !== $connected || ($wrote === '' && array_intersect(self::CAME_THROUGH, array_keys($headers)) === [])) {
+        if (!$vouched || $address !== $connected || !self::isHandedOn($headers)) {
             return [$address, $vouched];
         }
         return [$address, $wrote !== '' && self::network($wrote) === self::network($connected)];
+    }
+
+    /** Whether a request says that a server on the way handed it on. Anybody can write that. */
+    public static function isHandedOn(array $headers): bool
+    {
+        return self::publicHops($headers) !== [] || self::saidToBe($headers) !== '' || array_filter(self::CAME_THROUGH, static function (string $name) use ($headers): bool {
+            return trim($headers[$name] ?? '') !== '';
+        }) !== [];
     }
 
     /**

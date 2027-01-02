@@ -236,6 +236,8 @@ describe("what a website tells a program, added up", () => {
             const { weigh: noNames } = scales("people");
             run(noNames, "office", PAGES, 200);
             expect(none(run(noNames, "office", tries(64, () => ""), 401))).toBe(true);
+            // Nor by one of which nobody can say whether there is a name in it.
+            expect(none(run(noNames, "office", tries(64, () => "?department=north"), 401))).toBe(true);
             const { weigh: guesser } = scales("people");
             run(guesser, "guesser", PAGES, 200);
             const said = run(guesser, "guesser", tries(26, () => "ana"), 401);
